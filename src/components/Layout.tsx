@@ -27,8 +27,17 @@ const SITE_PAGES_INDEX = [
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  const { pathname, navigate, bootstrap, loadingBootstrap, user, logout, notice, clearNotice } =
-    useApp();
+  const {
+    pathname,
+    navigate,
+    resolveHref,
+    bootstrap,
+    loadingBootstrap,
+    user,
+    logout,
+    notice,
+    clearNotice,
+  } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -162,14 +171,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
           <div className="flex items-center gap-4 shrink-0">
             <a
-              href="/author-guidelines"
+              href={resolveHref('/author-guidelines')}
               onClick={(e) => handleLink(e, '/author-guidelines')}
               className="hidden md:inline text-[#CBD5E1] hover:text-[#E8D9B5] editorial-transition whitespace-nowrap"
             >
               Writing Guide
             </a>
             <a
-              href="/editorial-board"
+              href={resolveHref('/editorial-board')}
               onClick={(e) => handleLink(e, '/editorial-board')}
               className="hidden md:inline text-[#CBD5E1] hover:text-[#E8D9B5] editorial-transition whitespace-nowrap"
             >
@@ -183,7 +192,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </a>
             {!user && (
               <a
-                href="/auth"
+                href={resolveHref('/auth')}
                 onClick={(e) => handleLink(e, '/auth')}
                 className="text-[#FAF8F3] hover:text-[#E8D9B5] underline underline-offset-2 whitespace-nowrap"
               >
@@ -199,7 +208,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Single-line Brand Wordmark + Crest */}
           <a
-            href="/"
+            href={resolveHref('/')}
             onClick={(e) => handleLink(e, '/')}
             className="flex items-center gap-3 whitespace-nowrap shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C8A45D]"
             aria-label="JurisNova Law Review Home"
@@ -220,7 +229,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               return (
                 <a
                   key={item.to}
-                  href={item.to}
+                  href={resolveHref(item.to)}
                   onClick={(e) => handleLink(e, item.to)}
                   className={`whitespace-nowrap shrink-0 py-1 editorial-transition border-b ${
                     active
@@ -287,7 +296,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             ].map((item) => (
               <a
                 key={item.to}
-                href={item.to}
+                href={resolveHref(item.to)}
                 onClick={(e) => handleLink(e, item.to)}
                 className="block py-2.5 text-sm font-medium text-[#E2E8F0] hover:text-[#E8D9B5] border-b border-white/10"
               >
@@ -392,7 +401,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     {searchResults.papers.map((paper) => (
                       <a
                         key={paper.id}
-                        href={`/paper/${paper.slug}`}
+                        href={resolveHref(`/paper/${paper.slug}`)}
                         onClick={(e) => handleLink(e, `/paper/${paper.slug}`)}
                         className="flex items-start justify-between gap-3 p-3 bg-[#FAF8F3] border border-[#E5DEC9] hover:border-[#0B192C] transition-colors"
                       >
@@ -424,7 +433,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     {searchResults.pages.map((pg) => (
                       <a
                         key={pg.to}
-                        href={pg.to}
+                        href={resolveHref(pg.to)}
                         onClick={(e) => handleLink(e, pg.to)}
                         className="flex items-center justify-between px-3 py-2 text-xs font-medium text-[#0B192C] border border-[#E5DEC9] hover:bg-[#FAF8F3] hover:border-[#0B192C] transition-colors"
                       >
@@ -446,7 +455,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     {searchResults.categories.map((cat) => (
                       <a
                         key={cat}
-                        href={`/archive?category=${encodeURIComponent(cat)}`}
+                        href={resolveHref(`/archive?category=${encodeURIComponent(cat)}`)}
                         onClick={(e) => handleLink(e, `/archive?category=${encodeURIComponent(cat)}`)}
                         className="px-3 py-1.5 text-xs bg-[#FAF8F3] border border-[#E5DEC9] text-[#0B192C] hover:border-[#0B192C] transition-colors"
                       >
@@ -545,7 +554,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 ].map(([label, to]) => (
                   <li key={to}>
                     <a
-                      href={to}
+                      href={resolveHref(to)}
                       onClick={(e) => handleLink(e, to)}
                       className="hover:text-[#E8D9B5] editorial-transition"
                     >
@@ -574,7 +583,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 ].map(([label, to]) => (
                   <li key={to}>
                     <a
-                      href={to}
+                      href={resolveHref(to)}
                       onClick={(e) => handleLink(e, to)}
                       className="hover:text-[#E8D9B5] editorial-transition"
                     >
@@ -602,7 +611,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 ].map(([label, to]) => (
                   <li key={to}>
                     <a
-                      href={to}
+                      href={resolveHref(to)}
                       onClick={(e) => handleLink(e, to)}
                       className="hover:text-[#E8D9B5] editorial-transition"
                     >
@@ -620,7 +629,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </p>
             <div className="flex items-center gap-5">
               <a
-                href="/founder-console"
+                href={resolveHref('/founder-console')}
                 onClick={(e) => handleLink(e, '/founder-console')}
                 className="text-[#C8A45D] hover:text-[#E8D9B5] editorial-transition"
               >

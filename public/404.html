@@ -22,9 +22,12 @@
             break;
           }
         }
-        var base = routeIdx !== -1
-          ? parts.slice(0, routeIdx).join('/')
-          : l.pathname.replace(/\/+$/, '');
+        var base = '';
+        if (routeIdx !== -1) {
+          base = parts.slice(0, routeIdx).join('/');
+        } else if (l.hostname.toLowerCase().endsWith('.github.io') && parts.length > 1 && parts[1]) {
+          base = '/' + parts[1];
+        }
         var target = routeIdx !== -1
           ? '/' + parts.slice(routeIdx).join('/') + l.search + l.hash
           : '/' + l.search + l.hash;

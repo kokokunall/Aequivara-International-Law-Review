@@ -728,6 +728,17 @@ export function PaperDetailPage({ slug }: { slug: string }) {
       });
     };
 
+    if (bootstrap?.isStaticFallback) {
+      const localMatch = bootstrap.publishedPapers.find((p) => p.slug === slug);
+      if (localMatch) {
+        applyPaper(localMatch);
+      } else {
+        setError('Published paper not found.');
+      }
+      setLoading(false);
+      return;
+    }
+
     apiRequest<{ paper: PaperSummary }>(`/api/public/papers/${encodeURIComponent(slug)}`)
       .then((res) => {
         if (!active) return;

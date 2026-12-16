@@ -90,12 +90,63 @@ function RouterView() {
   );
 }
 
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: unknown) {
+    return {
+      hasError: true,
+      message: error instanceof Error ? error.message : 'An unexpected display error occurred.',
+    };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#FAF8F3] text-[#161B24] flex items-center justify-center p-6">
+          <div className="max-w-lg w-full bg-white border border-[#E5DEC9] p-8 space-y-4 text-center shadow-sm">
+            <h1 className="font-serif text-3xl font-semibold text-[#0B192C]">
+              JurisNova Law Review
+            </h1>
+            <p className="text-sm text-[#5B6676]">
+              The page encountered an unexpected issue while rendering. Please reload or return to
+              the journal homepage.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false, message: '' });
+                  window.location.hash = '#/';
+                  window.location.reload();
+                }}
+                className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+              >
+                Return to Homepage
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
-    <AppProvider>
-      <Layout>
-        <RouterView />
-      </Layout>
-    </AppProvider>
+    <AppErrorBoundary>
+      <AppProvider>
+        <Layout>
+          <RouterView />
+        </Layout>
+      </AppProvider>
+    </AppErrorBoundary>
   );
 }

@@ -7,14 +7,44 @@ import {
 } from '../lib/api';
 import { BRAND } from '../lib/constants';
 
-function shouldUseHashRouting(): boolean {
+function getMountBase(): string {
+  if (typeof window === 'undefined') return '';
+  const envBase = import.meta.env.BASE_URL;
+  if (typeof envBase === 'string' && envBase.startsWith('/') && envBase !== '/') {
+    return envBase.replace(/\/+$/, '');
+  }
+  if (typeof document !== 'undefined') {
+    const scripts = document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]');
+    for (const script of scripts) {
+      try {
+        const parsed = new URL(script.src, window.location.href);
+        const assetsIdx = parsed.pathname.indexOf('/assets/');
+        if (assetsIdx > 0) {
+          return parsed.pathname.slice(0, assetsIdx).replace(/\/+$/, '');
+        }
+      } catch {
+        // ignore invalid script src
+      }
+    }
+  }
+  return '';
+}
+
+function isStaticDeployment(): boolean {
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname.toLowerCase();
+  const staticFlag = (import.meta.env as Record<string, unknown>).VITE_STATIC_MODE === 'true';
   return (
+    staticFlag ||
     host.endsWith('.github.io') ||
     window.location.protocol === 'file:' ||
-    window.location.hash.startsWith('#/')
+    getMountBase() !== ''
   );
+}
+
+function shouldUseHashRouting(): boolean {
+  if (typeof window === 'undefined') return false;
+  return isStaticDeployment() || window.location.hash.startsWith('#/');
 }
 
 function readCurrentRoute(): { pathname: string; search: string } {
@@ -24,11 +54,16 @@ function readCurrentRoute(): { pathname: string; search: string } {
     const [p, q] = raw.split('?');
     return { pathname: p || '/', search: q ? `?${q}` : '' };
   }
-  if (shouldUseHashRouting()) {
+  let pathname = window.location.pathname || '/';
+  const mountBase = getMountBase();
+  if (mountBase && (pathname === mountBase || pathname.startsWith(`${mountBase}/`))) {
+    pathname = pathname.slice(mountBase.length) || '/';
+  }
+  if (shouldUseHashRouting() && (pathname === '' || pathname === '/')) {
     return { pathname: '/', search: window.location.search || '' };
   }
   return {
-    pathname: window.location.pathname || '/',
+    pathname: pathname || '/',
     search: window.location.search || '',
   };
 }
@@ -53,7 +88,7 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
     callForPapersSummary:
       'JurisNova Law Review invites original, unpublished research papers, case commentaries, legislative analyses, and legal articles from scholars, practitioners, and students of law across all fifteen core domains of legal research.',
     paymentInstructions:
-      'Website publication on JurisNova Law Review is 100% FREE (₹0). For the optional ₹399 External Platform Visibility Assistance service, contact Kunal2005singhh@gmail.com for UPI / Bank details and submit your payment confirmation.',
+      'Website publication on JurisNova Law Review is 100% FREE (₹0). For optional External Platform Visibility Assistance (₹399 per every 7 academic platforms), scan the official UPI QR Code, pay directly to UPI ID kunalgameing20050830@oksbi, or transfer via Bank IMPS/NEFT and submit your UTR payment reference.',
   },
   issues: [
     {
@@ -119,6 +154,7 @@ interface AppContextValue {
   pathname: string;
   search: string;
   navigate: (to: string) => void;
+  resolveHref: (to: string) => string;
   bootstrap: PublicBootstrapData | null;
   loadingBootstrap: boolean;
   refreshBootstrap: () => Promise<void>;
@@ -134,12 +170,24 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const initialRoute = readCurrentRoute();
+  const staticMode = isStaticDeployment();
   const [pathname, setPathname] = useState<string>(initialRoute.pathname);
   const [search, setSearch] = useState<string>(initialRoute.search);
-  const [bootstrap, setBootstrap] = useState<PublicBootstrapData | null>(null);
-  const [loadingBootstrap, setLoadingBootstrap] = useState<boolean>(true);
+  const [bootstrap, setBootstrap] = useState<PublicBootstrapData | null>(
+    staticMode ? STATIC_FALLBACK_BOOTSTRAP : null
+  );
+  const [loadingBootstrap, setLoadingBootstrap] = useState<boolean>(!staticMode);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const resolveHref = useCallback((to: string) => {
+    const [nextPath, nextSearch] = to.split('?');
+    const normalizedPath = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
+    const normalizedSearch = nextSearch ? `?${nextSearch}` : '';
+    return shouldUseHashRouting()
+      ? `#${normalizedPath}${normalizedSearch}`
+      : `${normalizedPath}${normalizedSearch}`;
+  }, []);
 
   const navigate = useCallback((to: string) => {
     const [nextPath, nextSearch] = to.split('?');
@@ -170,6 +218,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshBootstrap = useCallback(async () => {
+    if (isStaticDeployment()) {
+      setBootstrap(STATIC_FALLBACK_BOOTSTRAP);
+      setLoadingBootstrap(false);
+      return;
+    }
     try {
       const data = await apiRequest<PublicBootstrapData>('/api/public/bootstrap');
       if (data && data.settings) {
@@ -224,6 +277,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pathname,
         search,
         navigate,
+        resolveHref,
         bootstrap,
         loadingBootstrap,
         refreshBootstrap,
