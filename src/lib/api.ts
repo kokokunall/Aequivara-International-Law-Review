@@ -146,8 +146,15 @@ export async function apiRequest<T = any>(
     body: options.formData ? options.formData : options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+  const data = isJson ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
+    if (!isJson) {
+      throw new Error(
+        'Backend server could not be reached at this address. Please ensure the live JurisNova server is running.'
+      );
+    }
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data as T;

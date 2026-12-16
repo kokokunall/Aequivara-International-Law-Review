@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { BRAND } from '../lib/constants';
 import { apiRequest, type UserProfile } from '../lib/api';
 import { applySeoMetadata } from '../lib/seo';
@@ -9,26 +9,40 @@ import { JurisNovaMonogram } from '../components/BrandMark';
 export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'register' }) {
   const { search, navigate, setSession, showNotice, bootstrap } = useApp();
   const [mode, setMode] = useState<'login' | 'register' | 'otp' | 'reset'>(defaultTab);
-  const [registerWithOtp, setRegisterWithOtp] = useState(false);
   const smtpReady = Boolean(bootstrap?.smtpConfigured);
-  const isStatic = Boolean(bootstrap?.isStaticFallback);
   const editorialEmail = bootstrap?.settings.editorialEmail || BRAND.defaultEditorialEmail;
 
   // Shared fields
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [affiliation, setAffiliation] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [magicToken, setMagicToken] = useState('');
   const [otpSentMsg, setOtpSentMsg] = useState('');
+
+  // No-mail temporary code registration state
+  const [regTempCode, setRegTempCode] = useState('');
+  const [regExpiresMinutes, setRegExpiresMinutes] = useState(10);
+  const [regCodeInput, setRegCodeInput] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    const params = new URLSearchParams(search);
+    const tabParam = params.get('tab');
+    const emailParam = params.get('email');
+    if (tabParam === 'register') setMode('register');
+    if (tabParam === 'login') setMode('login');
+    if (emailParam) setEmail(emailParam);
+  }, [search]);
+
+  useEffect(() => {
     applySeoMetadata({
       title: mode === 'register' ? 'Author Registration' : 'Author & Editorial Sign In',
-      description: `Email sign in, registration, and passwordless OTP verification for ${BRAND.fullName} (${BRAND.abbreviation}).`,
+      description: `Email sign in and quick temporary-code registration for ${BRAND.fullName} (${BRAND.abbreviation}).`,
       path: '/auth',
     });
   }, [mode]);
@@ -108,27 +122,59 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
     }
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
+  const handleRequestTempRegCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setOtpSentMsg('');
-
-    if (registerWithOtp) {
-      await handleRequestOtp('register');
+    if (!email.trim()) {
+      setError('Please enter your email address.');
       return;
     }
+    setLoading(true);
+    try {
+      const res = await apiRequest<{
+        sent: boolean;
+        temporaryCode: string;
+        expiresInMinutes: number;
+        message: string;
+      }>('/api/auth/register/request-code', {
+        method: 'POST',
+        body: { email, fullName, affiliation },
+      });
+      setRegTempCode(res.temporaryCode);
+      setRegExpiresMinutes(res.expiresInMinutes || 10);
+      setRegCodeInput('');
+      setOtpSentMsg(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to generate temporary registration code.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  const handleCompleteTempReg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
     setLoading(true);
     try {
       const res = await apiRequest<{ token: string; user: UserProfile; message: string }>(
-        '/api/auth/register',
-        { method: 'POST', body: { fullName, email, password, affiliation } }
+        '/api/auth/register/complete',
+        {
+          method: 'POST',
+          body: {
+            email,
+            code: regCodeInput.trim(),
+            password,
+            fullName,
+            affiliation,
+          },
+        }
       );
       setSession(res.token, res.user);
       showNotice('success', res.message);
       redirectForRole(res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to register.');
+      setError(err instanceof Error ? err.message : 'Unable to complete registration.');
     } finally {
       setLoading(false);
     }
@@ -197,53 +243,20 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
           </div>
           <h1 className="font-serif text-3xl font-semibold text-[#0B192C]">
             {mode === 'register'
-              ? 'Author Email Registration'
+              ? 'Author Registration'
               : mode === 'otp'
                 ? 'Passwordless Email Sign In'
                 : mode === 'reset'
-                  ? 'Reset Password via Email'
+                  ? 'Reset Password'
                   : 'Sign In to JurisNova'}
           </h1>
           <p className="text-xs text-[#5B6676]">
-            Simple email-based authentication for {BRAND.fullName} ({BRAND.abbreviation}).
+            {mode === 'register'
+              ? 'Enter your email to get an instant temporary code on-screen, then choose a password to register and sign in.'
+              : `Email & password authentication for ${BRAND.fullName} (${BRAND.abbreviation}).`}
           </p>
         </div>
 
-        {isStatic ? (
-          <div className="space-y-4">
-            <div className="p-5 bg-[#FAF8F3] border border-[#C8A45D]/60 space-y-2.5 text-sm text-[#333D4B] leading-relaxed">
-              <p className="font-serif text-lg font-semibold text-[#0B192C]">
-                Public Static Edition Notice
-              </p>
-              <p className="text-xs leading-relaxed">
-                You are currently viewing the public static edition of {BRAND.fullName} (
-                {BRAND.abbreviation}). Reading published papers, archives, daily legal blogs,
-                author guidelines, and editorial information is always available here.
-              </p>
-              <p className="text-xs leading-relaxed">
-                Interactive author registration, sign-in, and direct manuscript portal uploads
-                require the live JurisNova backend server. You may also send your manuscript or
-                account request directly to the Editorial Office below.
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <a
-                href={`mailto:${editorialEmail}?subject=${encodeURIComponent(`Manuscript / Author Inquiry — ${BRAND.fullName}`)}`}
-                className="flex-1 text-center px-4 py-3 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845]"
-              >
-                Email Editorial Office ({editorialEmail})
-              </a>
-              <button
-                type="button"
-                onClick={() => navigate('/author-guidelines')}
-                className="px-4 py-3 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
-              >
-                Author Guidelines
-              </button>
-            </div>
-          </div>
-        ) : (
-        <>
         {/* Mode Switcher */}
         <div
           className={`grid ${smtpReady ? 'grid-cols-3' : 'grid-cols-2'} gap-1 bg-[#FAF8F3] p-1 border border-[#E5DFD3] text-xs font-medium`}
@@ -325,15 +338,25 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
               <label htmlFor="login-password" className="block text-xs font-medium text-[#0B192C] mb-1">
                 Password
               </label>
-              <input
-                id="login-password"
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-              />
+              <div className="relative">
+                <input
+                  id="login-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-3.5 py-2.5 pr-10 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5B6676] hover:text-[#0B192C] cursor-pointer"
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
             </div>
             <button
               type="submit"
@@ -375,129 +398,128 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
 
         {mode === 'register' && (
           <div className="space-y-4">
-            {smtpReady && (
-              <div className="flex gap-1 bg-[#FAF8F3] p-1 border border-[#E5DFD3] text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegisterWithOtp(false);
-                    setOtpSentMsg('');
-                    setError('');
-                  }}
-                  className={`flex-1 py-1.5 cursor-pointer ${
-                    !registerWithOtp ? 'bg-[#0B192C] text-[#FAF8F3]' : 'text-[#333D4B]'
-                  }`}
-                >
-                  Email + Password (Instant)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegisterWithOtp(true);
-                    setOtpSentMsg('');
-                    setError('');
-                  }}
-                  className={`flex-1 py-1.5 cursor-pointer ${
-                    registerWithOtp ? 'bg-[#0B192C] text-[#FAF8F3]' : 'text-[#333D4B]'
-                  }`}
-                >
-                  Passwordless Email OTP / Link
-                </button>
-              </div>
-            )}
-
-            <form onSubmit={handleRegister} className="space-y-4">
-              <div>
-                <label htmlFor="reg-email" className="block text-xs font-medium text-[#0B192C] mb-1">
-                  Email Address *
-                </label>
-                <input
-                  id="reg-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="author@university.edu"
-                  className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                />
-              </div>
-              <div>
-                <label htmlFor="reg-name" className="block text-xs font-medium text-[#0B192C] mb-1">
-                  Full Name (Optional — defaults from your email)
-                </label>
-                <input
-                  id="reg-name"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Your name as displayed on submissions"
-                  className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                />
-              </div>
-              <div>
-                <label htmlFor="reg-affil" className="block text-xs font-medium text-[#0B192C] mb-1">
-                  University / Institution / Practice (Optional)
-                </label>
-                <input
-                  id="reg-affil"
-                  value={affiliation}
-                  onChange={(e) => setAffiliation(e.target.value)}
-                  placeholder="e.g. Faculty of Law / Advocate"
-                  className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                />
-              </div>
-              {!registerWithOtp && (
+            {!regTempCode ? (
+              <form onSubmit={handleRequestTempRegCode} className="space-y-4">
                 <div>
-                  <label htmlFor="reg-pass" className="block text-xs font-medium text-[#0B192C] mb-1">
-                    Password * (minimum 8 characters, letters &amp; numbers)
+                  <label htmlFor="reg-email" className="block text-xs font-medium text-[#0B192C] mb-1">
+                    Email Address *
                   </label>
                   <input
-                    id="reg-pass"
-                    type="password"
+                    id="reg-email"
+                    type="email"
                     required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="author@university.edu"
                     className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
                   />
                 </div>
-              )}
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
-              >
-                {loading
-                  ? registerWithOtp
-                    ? 'Sending Verification Email...'
-                    : 'Creating Author Account...'
-                  : registerWithOtp
-                    ? 'Send Email Verification Code & Magic Link'
-                    : 'Register with Email'}
-              </button>
-            </form>
-
-            {registerWithOtp && otpSentMsg && (
-              <form onSubmit={(e) => handleVerifyOtp(e, 'register')} className="space-y-3 pt-3 border-t border-[#E5DFD3]">
                 <div>
-                  <label htmlFor="reg-otp-code" className="block text-xs font-medium text-[#0B192C] mb-1">
-                    Enter 6-Digit Email Verification Code *
+                  <label htmlFor="reg-name" className="block text-xs font-medium text-[#0B192C] mb-1">
+                    Full Name (Optional — defaults from your email)
                   </label>
                   <input
-                    id="reg-otp-code"
-                    required
-                    maxLength={6}
-                    placeholder="000000"
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm font-mono tracking-[0.3em] border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                    id="reg-name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Your name as displayed on submissions"
+                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="reg-affil" className="block text-xs font-medium text-[#0B192C] mb-1">
+                    University / Institution / Practice (Optional)
+                  </label>
+                  <input
+                    id="reg-affil"
+                    value={affiliation}
+                    onChange={(e) => setAffiliation(e.target.value)}
+                    placeholder="e.g. Faculty of Law / Advocate"
+                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-2.5 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] cursor-pointer"
+                  className="w-full py-3 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
                 >
-                  Verify Email &amp; Create Author Account
+                  {loading ? 'Generating Temporary Code...' : 'Get Temporary Verification Code'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleCompleteTempReg} className="space-y-4">
+                <div className="p-4 bg-[#FAF8F3] border-2 border-[#C8A45D] text-center space-y-1.5">
+                  <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-[#9C7932]">
+                    Your Temporary Registration Code (No Email Access Needed)
+                  </p>
+                  <div className="text-3xl font-mono font-bold tracking-[0.35em] text-[#0B192C] select-all">
+                    {regTempCode}
+                  </div>
+                  <p className="text-[11px] text-[#5B6676]">
+                    For <strong>{email}</strong> · Valid for {regExpiresMinutes} minutes. Enter
+                    this code and choose your password below to complete registration.
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="reg-temp-code" className="block text-xs font-medium text-[#0B192C] mb-1">
+                    Enter 6-Digit Temporary Code *
+                  </label>
+                  <input
+                    id="reg-temp-code"
+                    required
+                    maxLength={6}
+                    placeholder="000000"
+                    value={regCodeInput}
+                    onChange={(e) => setRegCodeInput(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm font-mono tracking-[0.3em] border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="reg-pass" className="block text-xs font-medium text-[#0B192C] mb-1">
+                    Create Password * (minimum 8 characters, letters &amp; numbers)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="reg-pass"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 pr-10 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5B6676] hover:text-[#0B192C] cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
+                >
+                  {loading ? 'Registering & Signing In...' : 'Verify Code, Register & Sign In'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegTempCode('');
+                    setRegCodeInput('');
+                    setOtpSentMsg('');
+                    setError('');
+                  }}
+                  className="w-full py-2 text-xs text-[#5B6676] hover:text-[#0B192C] underline cursor-pointer"
+                >
+                  Change email or request a new code
                 </button>
               </form>
             )}
@@ -513,8 +535,8 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
                 </p>
                 <p>
                   {mode === 'reset'
-                    ? `Automated password reset emails are currently unavailable. Please email the Editorial Office (${editorialEmail}) from your registered email address for account recovery.`
-                    : 'Please sign in or create an author account using your email address and password.'}
+                    ? `Please email the Editorial Office (${editorialEmail}) from your registered email address for account recovery, or register a new author account using the temporary code flow.`
+                    : 'Please sign in or register using your email address and the instant temporary code flow.'}
                 </p>
               </div>
               <button
@@ -531,7 +553,6 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
             </div>
           ) : (
           <form onSubmit={(e) => handleVerifyOtp(e)} className="space-y-4">
-
             <div>
               <label htmlFor="otp-email" className="block text-xs font-medium text-[#0B192C] mb-1">
                 Registered Email Address *
@@ -606,8 +627,6 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
             </button>
           </form>
           )
-        )}
-        </>
         )}
 
         <div className="pt-4 border-t border-[#E5DFD3] text-xs text-[#5B6676] flex items-center justify-between gap-2">

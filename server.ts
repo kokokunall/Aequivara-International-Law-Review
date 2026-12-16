@@ -714,10 +714,10 @@ app.get('/api/public/editorial-applications/track', (req, res) => {
   res.json({ application: row });
 });
 
-// Public Research Visibility Assistance Order (₹399)
+// Paid Research Visibility Assistance Order (₹399 per 7 platforms — requires registration/sign-in)
 app.post(
   '/api/public/visibility-orders',
-  authenticateOptional,
+  requireAuth,
   rateLimit('visibility_order', 10, 30 * 60 * 1000),
   visibilityUpload.fields([
     { name: 'paperFile', maxCount: 1 },
@@ -878,6 +878,9 @@ app.post('/api/auth/register', rateLimit('auth_register', 15, 15 * 60 * 1000), a
     .run(cleanEmail, displayName, passwordHash, String(affiliation || '').trim().slice(0, 200));
 
   const userId = Number(result.lastInsertRowid);
+  db.prepare(
+    'UPDATE submissions SET author_id = ? WHERE author_id IS NULL AND LOWER(author_email) = ?'
+  ).run(userId, cleanEmail);
   const session = createSession(userId);
   const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
   const user = mapUserRow(userRow);
@@ -1232,6 +1235,11 @@ app.post('/api/auth/otp/verify', rateLimit('auth_otp_verify', 15, 15 * 60 * 1000
     });
   }
 
+  if (validPurpose === 'register') {
+    db.prepare(
+      'UPDATE submissions SET author_id = ? WHERE author_id IS NULL AND LOWER(author_email) = ?'
+    ).run(userRow.id, cleanEmail);
+  }
   const session = createSession(userRow.id);
   const user = mapUserRow(userRow);
 
@@ -1244,6 +1252,177 @@ app.post('/api/auth/otp/verify', rateLimit('auth_otp_verify', 15, 15 * 60 * 1000
         : validPurpose === 'reset'
           ? 'Your password has been reset and you are now signed in.'
           : 'Email verification succeeded. You are now signed in.',
+  });
+});
+
+// No-Mail-Required Registration: Step 1 -> Put email, site issues temporary 6-digit code
+app.post('/api/auth/register/request-code', rateLimit('auth_reg_code', 20, 15 * 60 * 1000), async (req, res) => {
+  const { email, fullName = '', affiliation = '' } = req.body ?? {};
+  if (!isValidEmail(String(email || ''))) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+
+  const cleanEmail = String(email).trim().toLowerCase();
+  if (isFounderEmail(cleanEmail)) {
+    res.status(403).json({
+      error: 'This email address is reserved for the Private Founder Console.',
+    });
+    return;
+  }
+
+  const existingUser = db
+    .prepare('SELECT id FROM users WHERE LOWER(email) = ?')
+    .get(cleanEmail) as { id: number } | undefined;
+  if (existingUser) {
+    res.status(409).json({
+      error: 'An account with this email address already exists. Please sign in with your password.',
+    });
+    return;
+  }
+
+  const cleanName = String(fullName || '').trim().slice(0, 120) || deriveDisplayNameFromEmail(cleanEmail);
+  const cleanAffil = String(affiliation || '').trim().slice(0, 200);
+
+  const code = generateSixDigitOtp();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+  db.prepare(
+    `INSERT INTO email_otps (email, code_hash, magic_token_hash, purpose, pending_name, pending_affiliation, expires_at)
+     VALUES (?, ?, '', 'register', ?, ?, ?)`
+  ).run(cleanEmail, sha256(code), cleanName, cleanAffil, expiresAt);
+
+  let emailed = false;
+  if (isSmtpConfigured()) {
+    const mailResult = await sendJournalEmail({
+      to: cleanEmail,
+      recipientRole: 'author',
+      subject: `Your Temporary Registration Code — ${BRAND.fullName}`,
+      templateKey: 'otp_register',
+      heading: 'Temporary Registration Code',
+      lines: [
+        `Dear ${cleanName},`,
+        `Your 6-digit temporary registration code is: ${code}`,
+        'Enter this temporary code and set your password to activate your author account.',
+      ],
+    });
+    emailed = mailResult.deliveryStatus === 'sent';
+  }
+
+  res.json({
+    sent: true,
+    temporaryCode: code,
+    emailed,
+    expiresInMinutes: 10,
+    message: emailed
+      ? 'Temporary verification code generated and sent. Enter the code and choose your password below.'
+      : 'Temporary verification code generated. Enter this code and choose your password below to register and sign in.',
+  });
+});
+
+// No-Mail-Required Registration: Step 2 -> Verify temporary code + set password -> auto login
+app.post('/api/auth/register/complete', rateLimit('auth_reg_complete', 20, 15 * 60 * 1000), async (req, res) => {
+  const { email, code, password, fullName = '', affiliation = '' } = req.body ?? {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanCode = String(code || '').trim();
+
+  if (!isValidEmail(cleanEmail)) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+  if (!/^\d{6}$/.test(cleanCode)) {
+    res.status(400).json({ error: 'Please enter the 6-digit temporary verification code.' });
+    return;
+  }
+  if (isFounderEmail(cleanEmail)) {
+    res.status(403).json({
+      error: 'This email address is reserved for the Private Founder Console.',
+    });
+    return;
+  }
+  const passwordErr = validatePasswordStrength(String(password || ''));
+  if (passwordErr) {
+    res.status(400).json({ error: passwordErr });
+    return;
+  }
+
+  const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(cleanEmail);
+  if (existing) {
+    res.status(409).json({
+      error: 'An account with this email already exists. Please sign in with your password.',
+    });
+    return;
+  }
+
+  const otpRow = db
+    .prepare(
+      `SELECT * FROM email_otps
+       WHERE LOWER(email) = ? AND purpose = 'register' AND used_at IS NULL AND code_hash = ?
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(cleanEmail, sha256(cleanCode)) as any;
+
+  if (!otpRow || new Date(otpRow.expires_at).getTime() <= Date.now()) {
+    res.status(400).json({
+      error: 'Invalid or expired temporary code. Click "Get Temporary Code" to generate a fresh code.',
+    });
+    return;
+  }
+
+  db.prepare("UPDATE email_otps SET used_at = datetime('now') WHERE id = ?").run(otpRow.id);
+
+  const displayName =
+    String(fullName || '').trim().slice(0, 120) ||
+    otpRow.pending_name ||
+    deriveDisplayNameFromEmail(cleanEmail);
+  const cleanAffil = String(affiliation || '').trim().slice(0, 200) || otpRow.pending_affiliation || '';
+  const passwordHash = hashPassword(String(password));
+
+  const result = db
+    .prepare(
+      `INSERT INTO users (email, full_name, password_hash, role, permissions_json, affiliation, status, last_login_at)
+       VALUES (?, ?, ?, 'author', '[]', ?, 'active', datetime('now'))`
+    )
+    .run(cleanEmail, displayName, passwordHash, cleanAffil);
+
+  const userId = Number(result.lastInsertRowid);
+  db.prepare(
+    'UPDATE submissions SET author_id = ? WHERE author_id IS NULL AND LOWER(author_email) = ?'
+  ).run(userId, cleanEmail);
+
+  const session = createSession(userId);
+  const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
+  const user = mapUserRow(userRow);
+
+  logAudit({
+    actorId: userId,
+    actorName: user.fullName,
+    actorRole: 'author',
+    action: 'user_registered_temp_code',
+    entityType: 'user',
+    entityId: userId,
+    details: { email: cleanEmail },
+  });
+
+  await sendJournalEmail({
+    to: cleanEmail,
+    recipientRole: 'author',
+    subject: `Welcome to ${BRAND.fullName} (${BRAND.abbreviation})`,
+    templateKey: 'user_registration',
+    heading: 'Author Account Created Successfully',
+    lines: [
+      `Dear ${user.fullName},`,
+      `Your author account at ${BRAND.fullName} (${BRAND.abbreviation}) is now active.`,
+      'You can now submit manuscripts, track editorial status, and access paid external visibility assistance.',
+    ],
+    ctaLabel: 'Open Author Dashboard',
+    ctaPath: '/dashboard/author',
+  });
+
+  res.status(201).json({
+    token: session.token,
+    user,
+    message: 'Account verified and registered! Welcome to JurisNova Law Review.',
   });
 });
 
@@ -1931,6 +2110,196 @@ app.post(
         status === 'draft'
           ? `Draft saved (${trackingId}).`
           : `Manuscript submitted successfully. Tracking ID: ${trackingId}`,
+    });
+  }
+);
+
+// Direct Free Website Manuscript Submission (No login or registration required; Paid Visibility still requires registration)
+app.post(
+  '/api/public/submissions',
+  authenticateOptional,
+  rateLimit('public_submit', 15, 30 * 60 * 1000),
+  docUpload.single('manuscript'),
+  async (req, res) => {
+    const {
+      authorName,
+      authorEmail,
+      authorAffiliation,
+      authorBio,
+      title,
+      contentType = 'research_paper',
+      category,
+      abstract,
+      keywords,
+      bodyText,
+      coAuthors,
+      publicationTier = 'free_website',
+      isDailyNews,
+      newsDate,
+    } = req.body ?? {};
+
+    const validTier: PublicationTier =
+      publicationTier === 'paid_visibility' ? 'paid_visibility' : 'free_website';
+
+    if (validTier === 'paid_visibility' && !req.user) {
+      res.status(401).json({
+        error: 'Author registration and sign-in are required for Paid External Platform Visibility Assistance.',
+      });
+      return;
+    }
+
+    const resolvedName = req.user?.fullName || String(authorName || '').trim().slice(0, 120);
+    const resolvedEmail = req.user?.email || String(authorEmail || '').trim().toLowerCase();
+
+    if (!resolvedName) {
+      res.status(400).json({ error: 'Please enter the author full name.' });
+      return;
+    }
+    if (!isValidEmail(resolvedEmail)) {
+      res.status(400).json({ error: 'Please enter a valid author email address.' });
+      return;
+    }
+    if (!title?.trim() || !isValidCategory(String(category || '')) || !abstract?.trim()) {
+      res.status(400).json({
+        error: 'Please enter a title, select a valid legal research category, and provide an abstract.',
+      });
+      return;
+    }
+
+    const validType: ContentType =
+      contentType === 'legal_article' || contentType === 'legal_blog'
+        ? contentType
+        : 'research_paper';
+
+    const parsedCoAuthors = Array.isArray(coAuthors)
+      ? coAuthors.map(String).filter(Boolean)
+      : String(coAuthors || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+    const matchedUser = req.user
+      ? { id: req.user.id, bio: req.user.bio, affiliation: req.user.affiliation }
+      : (db
+          .prepare('SELECT id, bio, affiliation FROM users WHERE LOWER(email) = ? LIMIT 1')
+          .get(resolvedEmail) as { id: number; bio: string; affiliation: string } | undefined);
+
+    const ownerUserId = matchedUser?.id ?? null;
+
+    let fileId: string | null = null;
+    let fileName = '';
+    if (req.file) {
+      const saved = registerUploadedFile(req.file, ownerUserId, 'private');
+      fileId = saved.id;
+      fileName = saved.originalName;
+    }
+
+    const cleanBio = String(authorBio || matchedUser?.bio || '').trim().slice(0, 2000);
+    const cleanAffiliation = String(authorAffiliation || matchedUser?.affiliation || '').trim().slice(0, 200);
+    const dailyNewsFlag =
+      validType === 'legal_blog' && (isDailyNews === true || isDailyNews === 'true' || isDailyNews === '1')
+        ? 1
+        : 0;
+    const cleanNewsDate = dailyNewsFlag
+      ? String(newsDate || new Date().toISOString().slice(0, 10)).slice(0, 20)
+      : '';
+
+    const trackingId = getNextTrackingId();
+    const slug = getUniqueSlug(title.trim());
+
+    const result = db
+      .prepare(
+        `INSERT INTO submissions (
+          tracking_id, slug, author_id, author_name, author_email, author_affiliation, author_bio,
+          co_authors_json, content_type, category, title, abstract, keywords, body_text,
+          file_id, file_name, publication_tier, payment_status, payment_reference, is_daily_news, news_date, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_applicable', '', ?, ?, 'submitted')`
+      )
+      .run(
+        trackingId,
+        slug,
+        ownerUserId,
+        resolvedName,
+        resolvedEmail,
+        cleanAffiliation,
+        cleanBio,
+        JSON.stringify(parsedCoAuthors),
+        validType,
+        category,
+        title.trim().slice(0, 300),
+        abstract.trim().slice(0, 6000),
+        String(keywords || '').trim().slice(0, 400),
+        String(bodyText || '').trim().slice(0, 60000),
+        fileId,
+        fileName,
+        'free_website',
+        dailyNewsFlag,
+        cleanNewsDate
+      );
+
+    const submissionId = Number(result.lastInsertRowid);
+    if (fileId) {
+      db.prepare(
+        `INSERT INTO submission_revisions (submission_id, version_number, file_id, file_name, notes)
+         VALUES (?, 1, ?, ?, 'Direct manuscript upload')`
+      ).run(submissionId, fileId, fileName);
+    }
+
+    logAudit({
+      actorId: ownerUserId,
+      actorName: resolvedName,
+      actorRole: req.user?.role || 'guest_author',
+      action: 'public_manuscript_submitted',
+      entityType: 'submission',
+      entityId: trackingId,
+      details: { contentType: validType, category, publicationTier: 'free_website', title: title.trim() },
+    });
+
+    await sendJournalEmail({
+      to: resolvedEmail,
+      recipientRole: 'author',
+      subject: `Manuscript Submission Confirmation (${trackingId}) — ${BRAND.fullName}`,
+      templateKey: 'manuscript_submission_confirmation',
+      heading: 'Manuscript Submission Received',
+      lines: [
+        `Dear ${resolvedName},`,
+        `Thank you for submitting your work to ${BRAND.fullName} (${BRAND.abbreviation}).`,
+        `Tracking ID: ${trackingId}`,
+        `Title: ${title.trim()}`,
+        `Category: ${category}`,
+        'Publication Option: Free Website Publication (₹0)',
+        'Your submission has entered initial editorial screening. You may register anytime with this email address to view status updates in your Author Dashboard.',
+      ],
+      ctaLabel: 'Open Author Portal',
+      ctaPath: '/auth',
+    });
+
+    const typeLabel =
+      validType === 'research_paper'
+        ? 'Research Paper'
+        : validType === 'legal_article'
+          ? 'Legal Article'
+          : dailyNewsFlag
+            ? 'Daily Legal News Blog'
+            : 'Legal Blog';
+
+    await notifyFounderActivity({
+      prefKey: 'manuscript_submission',
+      activityType: `New ${typeLabel} Submission (${trackingId})`,
+      userName: resolvedName,
+      userEmail: resolvedEmail,
+      itemTitle: title.trim(),
+      extraDetails: `Category: ${category} · Option: free_website (direct) · Tracking ID: ${trackingId}`,
+      dashboardPath: '/founder-console',
+    });
+
+    res.status(201).json({
+      id: submissionId,
+      trackingId,
+      status: 'submitted',
+      publicationTier: 'free_website',
+      paymentStatus: 'not_applicable',
+      message: `Manuscript submitted successfully without login! Your Tracking ID is ${trackingId}.`,
     });
   }
 );

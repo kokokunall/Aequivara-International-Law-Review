@@ -146,7 +146,16 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Inline Email Auth state (when uploading without being logged in yet)
+  // Guest Author fields (used when submitting Free Website Publication without logging in)
+  const [guestName, setGuestName] = useState('');
+  const [guestEmail, setGuestEmail] = useState('');
+  const [guestSuccess, setGuestSuccess] = useState<{
+    trackingId: string;
+    title: string;
+    authorEmail: string;
+  } | null>(null);
+
+  // Inline Email Auth state (required when choosing Paid External Platform Visibility without being signed in)
   const [inlineAuthMode, setInlineAuthMode] = useState<'register' | 'login' | 'otp'>('register');
   const [authName, setAuthName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
@@ -154,6 +163,9 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [authAffil, setAuthAffil] = useState('');
   const [authOtp, setAuthOtp] = useState('');
   const [authOtpMsg, setAuthOtpMsg] = useState('');
+  const [inlineTempCode, setInlineTempCode] = useState('');
+  const [inlineRegCode, setInlineRegCode] = useState('');
+  const [inlineExpiresMin, setInlineExpiresMin] = useState(10);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
 
@@ -247,6 +259,40 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     }
   };
 
+  const handleInlineRequestTempCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthOtpMsg('');
+    if (!authEmail.trim()) {
+      setAuthError('Please enter your email address first.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res = await apiRequest<{
+        sent: boolean;
+        temporaryCode: string;
+        expiresInMinutes: number;
+        message: string;
+      }>('/api/auth/register/request-code', {
+        method: 'POST',
+        body: {
+          email: authEmail,
+          fullName: authName || guestName,
+          affiliation: authAffil || authorAffiliation,
+        },
+      });
+      setInlineTempCode(res.temporaryCode);
+      setInlineExpiresMin(res.expiresInMinutes || 10);
+      setInlineRegCode('');
+      setAuthOtpMsg(res.message);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to generate temporary code.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const handleInlineAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
@@ -261,22 +307,23 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           }
         );
         setSession(res.token, res.user);
-        showNotice('success', `${res.message} You may now upload your manuscript below.`);
+        showNotice('success', `${res.message} You may now submit with External Platform Visibility.`);
       } else if (inlineAuthMode === 'register') {
         const res = await apiRequest<{ token: string; user: UserProfile; message: string }>(
-          '/api/auth/register',
+          '/api/auth/register/complete',
           {
             method: 'POST',
             body: {
-              fullName: authName,
               email: authEmail,
+              code: inlineRegCode.trim(),
               password: authPassword,
+              fullName: authName || guestName,
               affiliation: authAffil || authorAffiliation,
             },
           }
         );
         setSession(res.token, res.user);
-        showNotice('success', `${res.message} You may now upload your manuscript below.`);
+        showNotice('success', `${res.message} You may now submit your manuscript below.`);
       } else {
         const res = await apiRequest<{ token: string; user: UserProfile; message: string }>(
           '/api/auth/login',
@@ -286,7 +333,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           }
         );
         setSession(res.token, res.user);
-        showNotice('success', `${res.message} You may now upload your manuscript below.`);
+        showNotice('success', `${res.message} You may now submit your manuscript below.`);
       }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
@@ -297,15 +344,26 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
 
   const handleSubmitPaper = async (saveAsDraft: boolean) => {
     setFormError('');
-    if (!user) {
-      setFormError('Please sign in or register using the account section above before uploading your manuscript.');
+    setGuestSuccess(null);
+
+    if (!user && publicationTier === 'paid_visibility') {
+      setFormError(
+        'Author registration or sign-in is required for Paid External Platform Visibility (₹399 / 7 platforms). Please enter your email above to get a temporary code and set your password, or select Free Website Publication (₹0) to submit directly without logging in.'
+      );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+
+    if (!user && (!guestName.trim() || !guestEmail.trim())) {
+      setFormError('Please enter your Author Full Name and Email Address.');
+      return;
+    }
+
     if (!title.trim() || !abstract.trim()) {
       setFormError('Title and abstract are required.');
       return;
     }
+
     setSubmitting(true);
     try {
       const fd = new FormData();
@@ -323,9 +381,33 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         fd.append('newsDate', newsDate);
       }
       fd.append('bodyText', bodyText);
-      fd.append('saveAsDraft', String(saveAsDraft));
       if (file) fd.append('manuscript', file);
 
+      if (!user) {
+        fd.append('authorName', guestName.trim());
+        fd.append('authorEmail', guestEmail.trim());
+
+        const res = await apiRequest<{ trackingId: string; message: string }>(
+          '/api/public/submissions',
+          { method: 'POST', formData: fd }
+        );
+        showNotice('success', res.message);
+        setGuestSuccess({
+          trackingId: res.trackingId,
+          title: title.trim(),
+          authorEmail: guestEmail.trim(),
+        });
+        setTitle('');
+        setAbstract('');
+        setKeywords('');
+        setCoAuthors('');
+        setBodyText('');
+        setFile(null);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      fd.append('saveAsDraft', String(saveAsDraft));
       const res = await apiRequest<{ trackingId: string; message: string }>(
         '/api/author/submissions',
         { method: 'POST', formData: fd }
@@ -405,58 +487,60 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   };
 
   const smtpReady = Boolean(bootstrap?.smtpConfigured);
-  const isStatic = Boolean(bootstrap?.isStaticFallback);
-  const editorialEmail = bootstrap?.settings.editorialEmail || BRAND.defaultEditorialEmail;
 
   const renderSubmissionForm = () => {
-    if (isStatic && !user) {
-      return (
-        <div className="bg-white border-2 border-[#0B192C] p-8 space-y-5 max-w-3xl">
-          <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-            Manuscript Submission · Static Public Edition
-          </p>
-          <h2 className="font-serif text-3xl font-semibold text-[#0B192C]">
-            Submit Your Research to {BRAND.fullName}
-          </h2>
-          <p className="text-sm text-[#333D4B] leading-relaxed">
-            You are browsing the static public edition of {BRAND.fullName} ({BRAND.abbreviation}).
-            Direct portal file uploads and author accounts require the full-stack JurisNova server.
-            Authors viewing this edition may submit manuscripts directly to the Editorial Office by
-            email for double-blind peer review (website publication is 100% free).
-          </p>
-          <div className="flex flex-wrap gap-3 pt-1">
-            <a
-              href={`mailto:${editorialEmail}?subject=${encodeURIComponent(`Manuscript Submission — ${BRAND.fullName}`)}`}
-              className="px-5 py-3 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845]"
-            >
-              Email Manuscript to {editorialEmail}
-            </a>
-            <button
-              type="button"
-              onClick={() => navigate('/author-guidelines')}
-              className="px-5 py-3 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
-            >
-              Review Author Guidelines &amp; Format
-            </button>
-          </div>
-        </div>
-      );
-    }
-
     return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Main Manuscript Submission Column */}
       <div className="lg:col-span-8 space-y-6">
-        {/* Inline Email Login / Register Prompt when NOT signed in */}
-        {!user && (
+        {/* Direct Free Submission Success Confirmation Banner */}
+        {!user && guestSuccess && (
+          <div className="bg-white border-2 border-[#0B192C] p-6 sm:p-8 space-y-4">
+            <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
+              Manuscript Submitted Successfully · Free Website Publication
+            </p>
+            <h2 className="font-serif text-3xl font-semibold text-[#0B192C]">
+              Tracking ID: <span className="font-mono">{guestSuccess.trackingId}</span>
+            </h2>
+            <p className="text-sm text-[#333D4B] leading-relaxed">
+              Your manuscript <strong>“{guestSuccess.title}”</strong> has entered initial editorial
+              screening under <strong>{guestSuccess.authorEmail}</strong>. You did not need an
+              account to submit for Free Website Publication (₹0). If you wish to track peer-review
+              status or upload revisions later, you may register anytime using{' '}
+              <strong>{guestSuccess.authorEmail}</strong> (via instant temporary code) and this
+              submission will automatically appear in your Author Dashboard.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setGuestSuccess(null)}
+                className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
+              >
+                Submit Another Manuscript
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(`/auth?tab=register&email=${encodeURIComponent(guestSuccess.authorEmail)}`)
+                }
+                className="px-5 py-2.5 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
+              >
+                Register with Temporary Code to Track Status
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Inline Registration / Sign In Prompt ONLY when Paid Visibility is selected & user is NOT signed in */}
+        {!user && publicationTier === 'paid_visibility' && (
           <div className="bg-white border-2 border-[#0B192C] p-6 sm:p-8 space-y-5">
             <div className="border-b border-[#E5DFD3] pb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-                  Step 1 · Author Email Account Required to Upload
+                  Registration Required for Paid External Visibility (₹399 / 7 Platforms)
                 </p>
                 <h2 className="font-serif text-2xl font-semibold text-[#0B192C] mt-0.5">
-                  Register or Sign In with Email While Uploading
+                  Register with Temporary Code or Sign In
                 </h2>
               </div>
               <div className="flex gap-1 bg-[#FAF8F3] p-1 border border-[#E5DFD3] text-xs">
@@ -473,7 +557,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                       : 'text-[#333D4B]'
                   }`}
                 >
-                  Register Email
+                  Register (Temp Code)
                 </button>
                 <button
                   type="button"
@@ -522,19 +606,34 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               </div>
             )}
 
-            <form onSubmit={handleInlineAuth} className="space-y-3.5">
-              {inlineAuthMode === 'register' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                      Full Name (Optional)
-                    </label>
-                    <input
-                      value={authName}
-                      onChange={(e) => setAuthName(e.target.value)}
-                      placeholder="Your full name"
-                      className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                    />
+            {inlineAuthMode === 'register' ? (
+              !inlineTempCode ? (
+                <form onSubmit={handleInlineRequestTempCode} className="space-y-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                        Email Address *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={authEmail}
+                        onChange={(e) => setAuthEmail(e.target.value)}
+                        placeholder="author@university.edu"
+                        className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                        Full Name (Optional)
+                      </label>
+                      <input
+                        value={authName}
+                        onChange={(e) => setAuthName(e.target.value)}
+                        placeholder="Your full name"
+                        className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                      />
+                    </div>
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-[#0B192C] mb-1">
@@ -547,80 +646,154 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                       className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
                     />
                   </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-[#0B192C] mb-1">Email Address *</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="email"
-                      required
-                      value={authEmail}
-                      onChange={(e) => setAuthEmail(e.target.value)}
-                      className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                    />
-                    {inlineAuthMode === 'otp' && (
-                      <button
-                        type="button"
-                        disabled={authBusy}
-                        onClick={handleInlineRequestOtp}
-                        className="px-3 py-2 text-xs font-semibold border border-[#0B192C] text-[#0B192C] whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        Send Code
-                      </button>
-                    )}
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
+                  >
+                    <Lock size={13} />
+                    <span>{authBusy ? 'Generating Code...' : 'Get Temporary Verification Code'}</span>
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleInlineAuth} className="space-y-4">
+                  <div className="p-4 bg-[#FAF8F3] border-2 border-[#C8A45D] text-center space-y-1">
+                    <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#9C7932]">
+                      Temporary Registration Code for {authEmail} (Expires in {inlineExpiresMin}m)
+                    </p>
+                    <div className="text-2xl font-mono font-bold tracking-[0.35em] text-[#0B192C] select-all">
+                      {inlineTempCode}
+                    </div>
                   </div>
-                </div>
-                {inlineAuthMode === 'otp' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                        Enter 6-Digit Temporary Code *
+                      </label>
+                      <input
+                        required
+                        maxLength={6}
+                        placeholder="000000"
+                        value={inlineRegCode}
+                        onChange={(e) => setInlineRegCode(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-mono tracking-[0.25em] border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                        Create Password * (8+ chars, letters &amp; numbers)
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="submit"
+                      disabled={authBusy}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
+                    >
+                      <Lock size={13} />
+                      <span>
+                        {authBusy
+                          ? 'Registering...'
+                          : 'Verify Code, Register & Sign In'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInlineTempCode('');
+                        setInlineRegCode('');
+                        setAuthOtpMsg('');
+                        setAuthError('');
+                      }}
+                      className="text-xs text-[#5B6676] underline hover:text-[#0B192C] cursor-pointer"
+                    >
+                      Change email
+                    </button>
+                  </div>
+                </form>
+              )
+            ) : (
+              <form onSubmit={handleInlineAuth} className="space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                      6-Digit Email Code *
+                      Email Address *
                     </label>
-                    <input
-                      required
-                      maxLength={6}
-                      placeholder="000000"
-                      value={authOtp}
-                      onChange={(e) => setAuthOtp(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono tracking-[0.25em] border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="email"
+                        required
+                        value={authEmail}
+                        onChange={(e) => setAuthEmail(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                      />
+                      {inlineAuthMode === 'otp' && (
+                        <button
+                          type="button"
+                          disabled={authBusy}
+                          onClick={handleInlineRequestOtp}
+                          className="px-3 py-2 text-xs font-semibold border border-[#0B192C] text-[#0B192C] whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          Send Code
+                        </button>
+                      )}
+                    </div>
                   </div>
-                ) : (
-                  <div>
-                    <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                      Password * {inlineAuthMode === 'register' ? '(8+ chars, letters & numbers)' : ''}
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={inlineAuthMode === 'register' ? 8 : 1}
-                      value={authPassword}
-                      onChange={(e) => setAuthPassword(e.target.value)}
-                      className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                    />
-                  </div>
-                )}
-              </div>
+                  {inlineAuthMode === 'otp' ? (
+                    <div>
+                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                        6-Digit Email Code *
+                      </label>
+                      <input
+                        required
+                        maxLength={6}
+                        placeholder="000000"
+                        value={authOtp}
+                        onChange={(e) => setAuthOtp(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-mono tracking-[0.25em] border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                        Password *
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                      />
+                    </div>
+                  )}
+                </div>
 
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
-              >
-                <Lock size={13} />
-                <span>
-                  {authBusy
-                    ? 'Authenticating...'
-                    : inlineAuthMode === 'otp'
-                      ? 'Verify Code & Unlock Upload'
-                      : inlineAuthMode === 'register'
-                        ? 'Create Author Account & Unlock Upload'
-                        : 'Sign In & Unlock Upload'}
-                </span>
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
+                >
+                  <Lock size={13} />
+                  <span>
+                    {authBusy
+                      ? 'Authenticating...'
+                      : inlineAuthMode === 'otp'
+                        ? 'Verify Code & Unlock Paid Visibility'
+                        : 'Sign In & Unlock Paid Visibility'}
+                  </span>
+                </button>
+              </form>
+            )}
           </div>
         )}
 
@@ -628,15 +801,15 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         <div className="bg-white border border-[#E5DFD3] p-6 sm:p-10 space-y-6">
           <div className="border-b border-[#E5DFD3] pb-4">
             <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-              {user ? 'Manuscript Submission Form' : 'Step 2 · Manuscript Details'}
+              Manuscript Submission Form
             </p>
             <h2 className="font-serif text-3xl font-semibold text-[#0B192C] mt-0.5">
               Submit Legal Scholarship to {BRAND.fullName}
             </h2>
             <p className="text-xs text-[#5B6676] mt-1">
-              Website publication on {BRAND.fullName} is <strong>Free (₹0)</strong>. External
-              academic platform visibility assistance is optional (₹399 per every 7 platforms).
-              Payment never guarantees peer-review acceptance.
+              Website publication on {BRAND.fullName} is <strong>Free (₹0)</strong> and requires{' '}
+              <strong>no login or registration</strong>. Quick temporary-code registration is
+              required only if you select optional External Platform Visibility (₹399 per 7 platforms).
             </p>
           </div>
 
@@ -665,16 +838,19 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                       type="radio"
                       name="pubTier"
                       checked={publicationTier === 'free_website'}
-                      onChange={() => setPublicationTier('free_website')}
+                      onChange={() => {
+                        setPublicationTier('free_website');
+                        setFormError('');
+                      }}
                       className="accent-[#0B192C]"
                     />
                     <span>Free Website Publication</span>
                   </span>
-                  <span className="font-mono text-xs font-semibold text-[#0B192C]">₹0</span>
+                  <span className="font-mono text-xs font-semibold text-[#0B192C]">₹0 · No Login</span>
                 </div>
                 <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
-                  100% Free publication on {BRAND.fullName} website with permanent article page,
-                  formatted Journal PDF, citations, and publication certificate upon approval.
+                  100% Free publication on {BRAND.fullName} website. Submit directly by filling your
+                  details below — no login or registration required.
                 </p>
               </label>
 
@@ -691,7 +867,10 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                       type="radio"
                       name="pubTier"
                       checked={publicationTier === 'paid_visibility'}
-                      onChange={() => setPublicationTier('paid_visibility')}
+                      onChange={() => {
+                        setPublicationTier('paid_visibility');
+                        setFormError('');
+                      }}
                       className="accent-[#0B192C]"
                     />
                     <span>Free Website + External Platform Visibility</span>
@@ -700,8 +879,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 </div>
                 <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
                   Includes free website publication plus optional external academic platform
-                  assistance priced at ₹399 for every 7 platforms (pay via UPI QR, UPI App, or Bank
-                  Transfer).
+                  assistance (₹399 per 7 platforms). Quick account registration required.
                 </p>
               </label>
             </div>
@@ -711,10 +889,53 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 <strong className="text-[#0B192C]">No payment required now:</strong> Your
                 manuscript enters double-blind peer review first at zero cost. Payment details (₹399
                 per 7 platforms via UPI QR, UPI App, or Bank Transfer) appear at the final step in
-                your Author Dashboard only after submission.
+                your Author Dashboard after submission.
               </div>
             )}
           </div>
+
+          {/* Author Details when submitting directly without signing in */}
+          {!user && (
+            <div className="p-4 bg-[#FAF8F3] border border-[#E5DFD3] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#0B192C]">
+                  Author Contact Details (Required for Direct Submission)
+                </p>
+                <span className="text-[11px] font-mono text-[#9C7932]">
+                  {publicationTier === 'free_website' ? 'No Login Required' : 'Account Sync'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="guest-name" className="block text-xs font-medium text-[#0B192C] mb-1">
+                    Author Full Name *
+                  </label>
+                  <input
+                    id="guest-name"
+                    required
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                    placeholder="Your full name as published"
+                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="guest-email" className="block text-xs font-medium text-[#0B192C] mb-1">
+                    Author Email Address *
+                  </label>
+                  <input
+                    id="guest-email"
+                    type="email"
+                    required
+                    value={guestEmail}
+                    onChange={(e) => setGuestEmail(e.target.value)}
+                    placeholder="author@university.edu"
+                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
@@ -899,14 +1120,16 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             >
               {submitting ? 'Submitting...' : 'Submit Manuscript for Review'}
             </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => handleSubmitPaper(true)}
-              className="px-6 py-3 text-sm font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
-            >
-              Save as Draft
-            </button>
+            {user && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleSubmitPaper(true)}
+                className="px-6 py-3 text-sm font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
+              >
+                Save as Draft
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -930,9 +1153,10 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             Submit Your Research Paper or Legal Blog
           </h1>
           <p className="text-sm text-[#333D4B] mt-2 max-w-3xl">
-            Website publication is <strong>free (₹0)</strong>. Register or sign in with your email
-            address right below, review our formatting instructions on the right, and upload your
-            manuscript in minutes.
+            <strong>Free Website Publication (₹0)</strong> requires{' '}
+            <strong>no login or registration</strong> — just fill in your details and upload your
+            manuscript below. Quick registration (enter email → get temporary code → set password)
+            is required only for optional Paid External Platform Visibility (₹399 / 7 platforms).
           </p>
         </div>
         {renderSubmissionForm()}

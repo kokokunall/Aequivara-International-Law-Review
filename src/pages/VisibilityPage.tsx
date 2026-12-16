@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ExternalLink, ShieldAlert, Upload } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Lock, ShieldAlert, Upload } from 'lucide-react';
 import {
   ACADEMIC_PLATFORMS_21,
   BRAND,
   VISIBILITY_DISCLAIMER,
   type AcademicPlatformItem,
 } from '../lib/constants';
-import { apiRequest } from '../lib/api';
+import { apiRequest, type UserProfile } from '../lib/api';
 import { calculateVisibilityFee } from '../lib/workflow';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
@@ -102,7 +102,7 @@ function PlatformBrandTile({ platform }: { platform: AcademicPlatformItem }) {
 }
 
 export function VisibilityPage() {
-  const { user, bootstrap, showNotice } = useApp();
+  const { user, bootstrap, setSession, showNotice } = useApp();
   const formRef = useRef<HTMLDivElement>(null);
 
   const [showOrderForm, setShowOrderForm] = useState(true);
@@ -121,6 +121,15 @@ export function VisibilityPage() {
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  // Inline registration / sign-in state for Paid Visibility Step 2
+  const [visAuthMode, setVisAuthMode] = useState<'register' | 'login'>('register');
+  const [visAuthPassword, setVisAuthPassword] = useState('');
+  const [visTempCode, setVisTempCode] = useState('');
+  const [visRegCode, setVisRegCode] = useState('');
+  const [visAuthBusy, setVisAuthBusy] = useState(false);
+  const [visAuthError, setVisAuthError] = useState('');
+
   const [orderResult, setOrderResult] = useState<{
     referenceId: string;
     amountInr: number;
@@ -129,6 +138,13 @@ export function VisibilityPage() {
   } | null>(null);
 
   const pricing = calculateVisibilityFee(selectedPlatforms.length);
+
+  useEffect(() => {
+    if (user) {
+      if (!authorName && user.fullName) setAuthorName(user.fullName);
+      if (!email && user.email) setEmail(user.email);
+    }
+  }, [user, authorName, email]);
 
   useEffect(() => {
     applySeoMetadata({
@@ -181,9 +197,72 @@ export function VisibilityPage() {
     }, 40);
   };
 
+  const handleVisRequestTempCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVisAuthError('');
+    setVisAuthBusy(true);
+    try {
+      const res = await apiRequest<{ temporaryCode: string; message: string }>(
+        '/api/auth/register/request-code',
+        {
+          method: 'POST',
+          body: { email, fullName: authorName },
+        }
+      );
+      setVisTempCode(res.temporaryCode);
+      setVisRegCode('');
+    } catch (err) {
+      setVisAuthError(err instanceof Error ? err.message : 'Unable to generate temporary code.');
+    } finally {
+      setVisAuthBusy(false);
+    }
+  };
+
+  const handleVisCompleteAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVisAuthError('');
+    setVisAuthBusy(true);
+    try {
+      if (visAuthMode === 'register') {
+        const res = await apiRequest<{ token: string; user: UserProfile; message: string }>(
+          '/api/auth/register/complete',
+          {
+            method: 'POST',
+            body: {
+              email,
+              code: visRegCode.trim(),
+              password: visAuthPassword,
+              fullName: authorName,
+            },
+          }
+        );
+        setSession(res.token, res.user);
+        showNotice('success', res.message);
+      } else {
+        const res = await apiRequest<{ token: string; user: UserProfile; message: string }>(
+          '/api/auth/login',
+          {
+            method: 'POST',
+            body: { email, password: visAuthPassword },
+          }
+        );
+        setSession(res.token, res.user);
+        showNotice('success', res.message);
+      }
+    } catch (err) {
+      setVisAuthError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setVisAuthBusy(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!user) {
+      setError('Please register or sign in first before confirming your paid visibility request.');
+      return;
+    }
     if (!consentConfirmed) {
       setError('You must confirm author consent and copyright compliance before submitting.');
       return;
@@ -739,6 +818,211 @@ export function VisibilityPage() {
                   </button>
                 </div>
               </form>
+            ) : !user ? (
+              <div className="space-y-6">
+                <div className="p-5 bg-[#FAF8F3] border border-[#C8A45D] space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DFD3] pb-3">
+                    <div>
+                      <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#9C7932]">
+                        Author Registration Required for Paid Visibility (₹{pricing.amountInr})
+                      </p>
+                      <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
+                        Quick Registration (Email → Temporary Code → Password) or Sign In
+                      </h3>
+                    </div>
+                    <div className="flex gap-1 bg-white p-1 border border-[#E5DFD3] text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVisAuthMode('register');
+                          setVisAuthError('');
+                        }}
+                        className={`px-3 py-1.5 cursor-pointer ${
+                          visAuthMode === 'register'
+                            ? 'bg-[#0B192C] text-[#FAF8F3]'
+                            : 'text-[#333D4B]'
+                        }`}
+                      >
+                        Register (Temp Code)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVisAuthMode('login');
+                          setVisAuthError('');
+                        }}
+                        className={`px-3 py-1.5 cursor-pointer ${
+                          visAuthMode === 'login'
+                            ? 'bg-[#0B192C] text-[#FAF8F3]'
+                            : 'text-[#333D4B]'
+                        }`}
+                      >
+                        Sign In
+                      </button>
+                    </div>
+                  </div>
+
+                  {visAuthError && (
+                    <div className="p-3 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
+                      {visAuthError}
+                    </div>
+                  )}
+
+                  {visAuthMode === 'register' ? (
+                    !visTempCode ? (
+                      <form onSubmit={handleVisRequestTempCode} className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                              Email Address *
+                            </label>
+                            <input
+                              type="email"
+                              required
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                              Full Name
+                            </label>
+                            <input
+                              value={authorName}
+                              onChange={(e) => setAuthorName(e.target.value)}
+                              className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                            />
+                          </div>
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={visAuthBusy}
+                          className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
+                        >
+                          <Lock size={13} />
+                          <span>
+                            {visAuthBusy
+                              ? 'Generating Temporary Code...'
+                              : 'Get Temporary Verification Code'}
+                          </span>
+                        </button>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleVisCompleteAuth} className="space-y-4">
+                        <div className="p-4 bg-white border-2 border-[#C8A45D] text-center space-y-1">
+                          <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#9C7932]">
+                            Your Temporary Registration Code for {email}
+                          </p>
+                          <div className="text-2xl font-mono font-bold tracking-[0.35em] text-[#0B192C] select-all">
+                            {visTempCode}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                              Enter 6-Digit Temporary Code *
+                            </label>
+                            <input
+                              required
+                              maxLength={6}
+                              placeholder="000000"
+                              value={visRegCode}
+                              onChange={(e) => setVisRegCode(e.target.value)}
+                              className="w-full px-3.5 py-2.5 text-sm font-mono tracking-[0.25em] border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                              Create Password * (8+ chars, letters &amp; numbers)
+                            </label>
+                            <input
+                              type="password"
+                              required
+                              minLength={8}
+                              value={visAuthPassword}
+                              onChange={(e) => setVisAuthPassword(e.target.value)}
+                              className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <button
+                            type="submit"
+                            disabled={visAuthBusy}
+                            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
+                          >
+                            <Lock size={13} />
+                            <span>
+                              {visAuthBusy
+                                ? 'Registering...'
+                                : 'Verify Code, Register & Proceed to Payment'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVisTempCode('');
+                              setVisRegCode('');
+                            }}
+                            className="text-xs text-[#5B6676] underline cursor-pointer"
+                          >
+                            Change email
+                          </button>
+                        </div>
+                      </form>
+                    )
+                  ) : (
+                    <form onSubmit={handleVisCompleteAuth} className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                            Registered Email *
+                          </label>
+                          <input
+                            type="email"
+                            required
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                            Password *
+                          </label>
+                          <input
+                            type="password"
+                            required
+                            value={visAuthPassword}
+                            onChange={(e) => setVisAuthPassword(e.target.value)}
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={visAuthBusy}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
+                      >
+                        <Lock size={13} />
+                        <span>{visAuthBusy ? 'Signing In...' : 'Sign In & Proceed to Payment'}</span>
+                      </button>
+                    </form>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setCheckoutStep(1);
+                  }}
+                  className="px-4 py-2.5 text-xs font-medium border border-[#D8D0C1] text-[#333D4B] hover:border-[#0B192C] cursor-pointer"
+                >
+                  ← Back to Edit Details
+                </button>
+              </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-6">
                 {error && (
