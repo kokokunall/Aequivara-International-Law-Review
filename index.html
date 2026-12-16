@@ -51,23 +51,29 @@
       }
     </script>
   </head>
-  <body class="bg-[#FAF8F3] text-[#161B24] antialiased selection:bg-[#0B192C] selection:text-[#F4E6C3]">
+  <body class="bg-[#FAF8F3] text-[#161B24] antialiased selection:bg-[#0B192C] selection:text-[#F4E6C3]" style="margin:0;background-color:#FAF8F3;color:#161B24;">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
     <script>
-      window.setTimeout(function () {
+      window.__showJnlrPagesNotice = function () {
         if (window.__JNLR_MOUNTED__) return;
         var root = document.getElementById('root');
         if (!root || root.children.length > 0) return;
         root.innerHTML =
           '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#FAF8F3;font-family:Georgia,serif;color:#161B24;">' +
-          '<div style="max-width:560px;background:#FFFFFF;border:1px solid #C8A45D;padding:32px;box-shadow:0 4px 20px rgba(11,25,44,0.08);">' +
+          '<div style="max-width:580px;background:#FFFFFF;border:1px solid #C8A45D;padding:32px;box-shadow:0 4px 20px rgba(11,25,44,0.08);">' +
           '<div style="font-family:Arial,sans-serif;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#9C7932;margin-bottom:8px;">JurisNova Law Review (JNLR)</div>' +
-          '<h1 style="margin:0 0 12px;font-size:28px;color:#0B192C;">GitHub Pages Build Source Check</h1>' +
-          '<p style="margin:0 0 12px;font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#333D4B;">The compiled site bundle did not load. If you deployed this repository to GitHub Pages, make sure <strong>Settings &rarr; Pages &rarr; Source</strong> is set to <strong>GitHub Actions</strong> (not <em>Deploy from a branch</em>) so the built site is served.</p>' +
-          '<button type="button" onclick="window.location.reload()" style="margin-top:8px;padding:10px 18px;background:#0B192C;color:#FAF8F3;border:none;font-family:Arial,sans-serif;font-size:12px;font-weight:600;cursor:pointer;">Reload Page</button>' +
+          '<h1 style="margin:0 0 12px;font-size:26px;color:#0B192C;">GitHub Pages Setup Required</h1>' +
+          '<p style="margin:0 0 12px;font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#333D4B;">GitHub Pages is currently serving raw source files instead of the compiled site bundle.</p>' +
+          '<ol style="margin:0 0 16px;padding-left:20px;font-family:Arial,sans-serif;font-size:13px;line-height:1.7;color:#333D4B;">' +
+          '<li>Open your GitHub repository <strong>Settings &rarr; Pages</strong>.</li>' +
+          '<li>Set <strong>Build and deployment &rarr; Source</strong> to <strong>GitHub Actions</strong>.</li>' +
+          '<li>Run (or re-run) the <strong>Deploy JurisNova Law Review to GitHub Pages</strong> workflow in the <strong>Actions</strong> tab.</li>' +
+          '</ol>' +
+          '<button type="button" onclick="window.location.reload()" style="padding:10px 18px;background:#0B192C;color:#FAF8F3;border:none;font-family:Arial,sans-serif;font-size:12px;font-weight:600;cursor:pointer;">Reload Page</button>' +
           '</div></div>';
-      }, 3500);
+      };
+      window.setTimeout(window.__showJnlrPagesNotice, 1500);
     </script>
+    <script type="module" src="/src/main.tsx" onerror="window.__showJnlrPagesNotice && window.__showJnlrPagesNotice()"></script>
   </body>
 </html>

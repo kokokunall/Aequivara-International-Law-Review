@@ -26,14 +26,6 @@ jobs:
         with:
           node-version: 22
 
-      - name: Ensure GitHub Pages uses GitHub Actions
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api -X PUT "repos/${{ github.repository }}/pages" -f build_type=workflow >/dev/null 2>&1 || \
-          gh api -X POST "repos/${{ github.repository }}/pages" -f build_type=workflow >/dev/null 2>&1 || true
-
       - name: Configure GitHub Pages
         id: pages
         uses: actions/configure-pages@v5
