@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>JurisNova Law Review (JNLR)</title>
+    <script>
+      (function () {
+        var l = window.location;
+        var routes = [
+          'about', 'aims-and-scope', 'editorial-board', 'author-guidelines', 'internships',
+          'publication-ethics', 'peer-review-policy', 'publication-charges', 'privacy-policy',
+          'terms', 'copyright-policy', 'plagiarism-policy', 'retraction-policy', 'founder',
+          'contact', 'apply-editor', 'visibility-assistance', 'current-issue', 'previous-issues',
+          'archive', 'articles', 'paper', 'auth', 'login', 'register', 'founder-activation',
+          'activate-editor', 'submit', 'dashboard', 'founder-console'
+        ];
+        var parts = l.pathname.split('/');
+        var routeIdx = -1;
+        for (var i = 0; i < parts.length; i++) {
+          if (routes.indexOf(parts[i]) !== -1) {
+            routeIdx = i;
+            break;
+          }
+        }
+        var base = routeIdx !== -1
+          ? parts.slice(0, routeIdx).join('/')
+          : l.pathname.replace(/\/+$/, '');
+        var target = routeIdx !== -1
+          ? '/' + parts.slice(routeIdx).join('/') + l.search + l.hash
+          : '/' + l.search + l.hash;
+        window.location.replace(l.origin + base + '/#' + target);
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

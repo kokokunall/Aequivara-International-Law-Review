@@ -1,0 +1,6 @@
+{
+  "name": "JurisNova Law Review",
+  "description": "JurisNova Law Review (JNLR) — Independent Academic Legal Research Journal published by Koko Legal Publications. Advancing Law. Shaping Tomorrow.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,101 @@
+import React from 'react';
+import { AppProvider, useApp } from './context/AppContext';
+import { Layout } from './components/Layout';
+import { HomePage } from './pages/HomePage';
+import {
+  ArchivePage,
+  CurrentIssuePage,
+  PaperDetailPage,
+  PreviousIssuesPage,
+} from './pages/JournalPages';
+import { VisibilityPage } from './pages/VisibilityPage';
+import {
+  AboutPage,
+  AimsScopePage,
+  AuthorGuidelinesPage,
+  ContactPage,
+  EditorialBoardPage,
+  FounderProfilePage,
+  InternshipsPage,
+  PolicyDocumentPage,
+} from './pages/InstitutionalPages';
+import { ApplyEditorPage } from './pages/ApplyEditorPage';
+import {
+  AuthPage,
+  EditorActivationPage,
+  FounderActivationPage,
+} from './pages/AuthPages';
+import { AuthorDashboard } from './pages/AuthorDashboard';
+import { EditorDashboard } from './pages/EditorDashboard';
+import { FounderDashboard } from './pages/FounderDashboard';
+
+function RouterView() {
+  const { pathname, navigate } = useApp();
+  const cleanPath = pathname.replace(/\/+$/, '') || '/';
+
+  if (cleanPath === '/') return <HomePage />;
+  if (cleanPath === '/about') return <AboutPage />;
+  if (cleanPath === '/aims-and-scope') return <AimsScopePage />;
+  if (cleanPath === '/editorial-board') return <EditorialBoardPage />;
+  if (cleanPath === '/author-guidelines') return <AuthorGuidelinesPage />;
+  if (cleanPath === '/internships') return <InternshipsPage />;
+  if (cleanPath === '/publication-ethics') return <PolicyDocumentPage type="ethics" />;
+  if (cleanPath === '/peer-review-policy') return <PolicyDocumentPage type="peer-review" />;
+  if (cleanPath === '/publication-charges') return <PolicyDocumentPage type="charges" />;
+  if (cleanPath === '/privacy-policy') return <PolicyDocumentPage type="privacy" />;
+  if (cleanPath === '/terms') return <PolicyDocumentPage type="terms" />;
+  if (cleanPath === '/copyright-policy') return <PolicyDocumentPage type="copyright" />;
+  if (cleanPath === '/plagiarism-policy') return <PolicyDocumentPage type="plagiarism" />;
+  if (cleanPath === '/retraction-policy') return <PolicyDocumentPage type="retraction" />;
+  if (cleanPath === '/founder') return <FounderProfilePage />;
+  if (cleanPath === '/contact') return <ContactPage />;
+  if (cleanPath === '/apply-editor') return <ApplyEditorPage />;
+  if (cleanPath === '/visibility-assistance') return <VisibilityPage />;
+  if (cleanPath === '/current-issue') return <CurrentIssuePage />;
+  if (cleanPath === '/previous-issues') return <PreviousIssuesPage />;
+  if (cleanPath === '/archive') return <ArchivePage />;
+  if (cleanPath === '/articles') return <ArchivePage onlyArticles />;
+
+  if (cleanPath.startsWith('/paper/')) {
+    const slug = decodeURIComponent(cleanPath.slice('/paper/'.length));
+    return <PaperDetailPage slug={slug} />;
+  }
+
+  if (cleanPath === '/auth' || cleanPath === '/login') return <AuthPage defaultTab="login" />;
+  if (cleanPath === '/register') return <AuthPage defaultTab="register" />;
+  if (cleanPath === '/founder-activation') return <FounderActivationPage />;
+  if (cleanPath === '/activate-editor') return <EditorActivationPage />;
+
+  if (cleanPath === '/submit') return <AuthorDashboard openSubmitImmediately />;
+  if (cleanPath === '/dashboard' || cleanPath === '/dashboard/author') return <AuthorDashboard />;
+  if (cleanPath === '/dashboard/editor') return <EditorDashboard />;
+  if (cleanPath === '/founder-console' || cleanPath === '/dashboard/founder') {
+    return <FounderDashboard />;
+  }
+
+  return (
+    <div className="max-w-xl mx-auto px-4 py-20 text-center space-y-4">
+      <h1 className="font-serif text-4xl font-semibold text-[#0B192C]">Page Not Found</h1>
+      <p className="text-sm text-[#5B6676]">
+        The requested JurisNova Law Review page could not be located.
+      </p>
+      <button
+        type="button"
+        onClick={() => navigate('/')}
+        className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+      >
+        Return to Homepage
+      </button>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AppProvider>
+      <Layout>
+        <RouterView />
+      </Layout>
+    </AppProvider>
+  );
+}
