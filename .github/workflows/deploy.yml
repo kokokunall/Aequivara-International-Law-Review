@@ -50,15 +50,9 @@ jobs:
 
       - name: Build production bundle
         env:
-          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          VITE_BASE_PATH: "./"
           VITE_STATIC_MODE: "true"
-        run: |
-          if [ -n "$PAGES_BASE_PATH" ] && [ "$PAGES_BASE_PATH" != "/" ]; then
-            export VITE_BASE_PATH="${PAGES_BASE_PATH%/}/"
-          else
-            export VITE_BASE_PATH="./"
-          fi
-          npm run build
+        run: npm run build
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
