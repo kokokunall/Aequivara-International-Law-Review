@@ -56,6 +56,8 @@
     <script>
       window.__showJnlrPagesNotice = function () {
         if (window.__JNLR_MOUNTED__) return;
+        var host = (window.location.hostname || '').toLowerCase();
+        if (!host.endsWith('.github.io')) return;
         var root = document.getElementById('root');
         if (!root || root.children.length > 0) return;
         root.innerHTML =
@@ -72,7 +74,9 @@
           '<button type="button" onclick="window.location.reload()" style="padding:10px 18px;background:#0B192C;color:#FAF8F3;border:none;font-family:Arial,sans-serif;font-size:12px;font-weight:600;cursor:pointer;">Reload Page</button>' +
           '</div></div>';
       };
-      window.setTimeout(window.__showJnlrPagesNotice, 1500);
+      if ((window.location.hostname || '').toLowerCase().endsWith('.github.io')) {
+        window.setTimeout(window.__showJnlrPagesNotice, 5000);
+      }
     </script>
     <script type="module" src="/src/main.tsx" onerror="window.__showJnlrPagesNotice && window.__showJnlrPagesNotice()"></script>
   </body>
