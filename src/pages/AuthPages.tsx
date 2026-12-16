@@ -10,6 +10,9 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
   const { search, navigate, setSession, showNotice, bootstrap } = useApp();
   const [mode, setMode] = useState<'login' | 'register' | 'otp' | 'reset'>(defaultTab);
   const [registerWithOtp, setRegisterWithOtp] = useState(false);
+  const smtpReady = Boolean(bootstrap?.smtpConfigured);
+  const isStatic = Boolean(bootstrap?.isStaticFallback);
+  const editorialEmail = bootstrap?.settings.editorialEmail || BRAND.defaultEditorialEmail;
 
   // Shared fields
   const [fullName, setFullName] = useState('');
@@ -206,8 +209,45 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
           </p>
         </div>
 
+        {isStatic ? (
+          <div className="space-y-4">
+            <div className="p-5 bg-[#FAF8F3] border border-[#C8A45D]/60 space-y-2.5 text-sm text-[#333D4B] leading-relaxed">
+              <p className="font-serif text-lg font-semibold text-[#0B192C]">
+                Public Static Edition Notice
+              </p>
+              <p className="text-xs leading-relaxed">
+                You are currently viewing the public static edition of {BRAND.fullName} (
+                {BRAND.abbreviation}). Reading published papers, archives, daily legal blogs,
+                author guidelines, and editorial information is always available here.
+              </p>
+              <p className="text-xs leading-relaxed">
+                Interactive author registration, sign-in, and direct manuscript portal uploads
+                require the live JurisNova backend server. You may also send your manuscript or
+                account request directly to the Editorial Office below.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <a
+                href={`mailto:${editorialEmail}?subject=${encodeURIComponent(`Manuscript / Author Inquiry — ${BRAND.fullName}`)}`}
+                className="flex-1 text-center px-4 py-3 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845]"
+              >
+                Email Editorial Office ({editorialEmail})
+              </a>
+              <button
+                type="button"
+                onClick={() => navigate('/author-guidelines')}
+                className="px-4 py-3 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
+              >
+                Author Guidelines
+              </button>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Mode Switcher */}
-        <div className="grid grid-cols-3 gap-1 bg-[#FAF8F3] p-1 border border-[#E5DFD3] text-xs font-medium">
+        <div
+          className={`grid ${smtpReady ? 'grid-cols-3' : 'grid-cols-2'} gap-1 bg-[#FAF8F3] p-1 border border-[#E5DFD3] text-xs font-medium`}
+        >
           <button
             type="button"
             onClick={() => {
@@ -234,21 +274,23 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
           >
             Register Author
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('otp');
-              setError('');
-              setOtpSentMsg('');
-            }}
-            className={`py-2 transition-colors cursor-pointer ${
-              mode === 'otp' || mode === 'reset'
-                ? 'bg-[#0B192C] text-[#FAF8F3]'
-                : 'text-[#333D4B] hover:text-[#0B192C]'
-            }`}
-          >
-            Email OTP / Link
-          </button>
+          {smtpReady && (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('otp');
+                setError('');
+                setOtpSentMsg('');
+              }}
+              className={`py-2 transition-colors cursor-pointer ${
+                mode === 'otp' || mode === 'reset'
+                  ? 'bg-[#0B192C] text-[#FAF8F3]'
+                  : 'text-[#333D4B] hover:text-[#0B192C]'
+              }`}
+            >
+              Email OTP / Link
+            </button>
+          )}
         </div>
 
         {error && (
@@ -312,60 +354,55 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
                 }}
                 className="underline hover:text-[#0B192C] cursor-pointer"
               >
-                Forgot password? Reset via email
+                Forgot password?
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('otp');
-                  setError('');
-                  setOtpSentMsg('');
-                }}
-                className="underline hover:text-[#0B192C] cursor-pointer"
-              >
-                Use passwordless Email OTP / Magic Link
-              </button>
+              {smtpReady && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('otp');
+                    setError('');
+                    setOtpSentMsg('');
+                  }}
+                  className="underline hover:text-[#0B192C] cursor-pointer"
+                >
+                  Use passwordless Email OTP / Magic Link
+                </button>
+              )}
             </div>
           </form>
         )}
 
         {mode === 'register' && (
           <div className="space-y-4">
-            <div className="flex gap-1 bg-[#FAF8F3] p-1 border border-[#E5DFD3] text-[11px]">
-              <button
-                type="button"
-                onClick={() => {
-                  setRegisterWithOtp(false);
-                  setOtpSentMsg('');
-                  setError('');
-                }}
-                className={`flex-1 py-1.5 cursor-pointer ${
-                  !registerWithOtp ? 'bg-[#0B192C] text-[#FAF8F3]' : 'text-[#333D4B]'
-                }`}
-              >
-                Email + Password (Instant)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRegisterWithOtp(true);
-                  setOtpSentMsg('');
-                  setError('');
-                }}
-                className={`flex-1 py-1.5 cursor-pointer ${
-                  registerWithOtp ? 'bg-[#0B192C] text-[#FAF8F3]' : 'text-[#333D4B]'
-                }`}
-              >
-                Passwordless Email OTP / Link
-              </button>
-            </div>
-
-            {registerWithOtp && !bootstrap?.smtpConfigured && (
-              <div className="p-3 bg-[#FAF8F3] border border-[#D8D0C1] text-[11px] text-[#333D4B]">
-                Note: Live Email OTP &amp; Magic-Link delivery requires server SMTP configuration (
-                <code className="font-mono">SMTP_HOST</code>, <code className="font-mono">SMTP_USER</code>,{' '}
-                <code className="font-mono">SMTP_PASS</code>). You can register instantly using{' '}
-                <strong>Email + Password</strong> above.
+            {smtpReady && (
+              <div className="flex gap-1 bg-[#FAF8F3] p-1 border border-[#E5DFD3] text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegisterWithOtp(false);
+                    setOtpSentMsg('');
+                    setError('');
+                  }}
+                  className={`flex-1 py-1.5 cursor-pointer ${
+                    !registerWithOtp ? 'bg-[#0B192C] text-[#FAF8F3]' : 'text-[#333D4B]'
+                  }`}
+                >
+                  Email + Password (Instant)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegisterWithOtp(true);
+                    setOtpSentMsg('');
+                    setError('');
+                  }}
+                  className={`flex-1 py-1.5 cursor-pointer ${
+                    registerWithOtp ? 'bg-[#0B192C] text-[#FAF8F3]' : 'text-[#333D4B]'
+                  }`}
+                >
+                  Passwordless Email OTP / Link
+                </button>
               </div>
             )}
 
@@ -468,14 +505,32 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
         )}
 
         {(mode === 'otp' || mode === 'reset') && (
-          <form onSubmit={(e) => handleVerifyOtp(e)} className="space-y-4">
-            {!bootstrap?.smtpConfigured && (
-              <div className="p-3 bg-[#FAF8F3] border border-[#D8D0C1] text-[11px] text-[#333D4B]">
-                Live Email OTP &amp; Magic-Link delivery requires server SMTP variables (
-                <code className="font-mono">SMTP_HOST</code>, <code className="font-mono">SMTP_USER</code>,{' '}
-                <code className="font-mono">SMTP_PASS</code>). Once configured, verification codes and magic links are emailed directly to users.
+          !smtpReady && !magicToken ? (
+            <div className="space-y-4">
+              <div className="p-4 bg-[#FAF8F3] border border-[#D8D0C1] text-xs text-[#333D4B] leading-relaxed space-y-2">
+                <p className="font-semibold text-[#0B192C]">
+                  {mode === 'reset' ? 'Password Recovery Assistance' : 'Sign In with Email & Password'}
+                </p>
+                <p>
+                  {mode === 'reset'
+                    ? `Automated password reset emails are currently unavailable. Please email the Editorial Office (${editorialEmail}) from your registered email address for account recovery.`
+                    : 'Please sign in or create an author account using your email address and password.'}
+                </p>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError('');
+                  setOtpSentMsg('');
+                }}
+                className="w-full py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+              >
+                Return to Sign In
+              </button>
+            </div>
+          ) : (
+          <form onSubmit={(e) => handleVerifyOtp(e)} className="space-y-4">
 
             <div>
               <label htmlFor="otp-email" className="block text-xs font-medium text-[#0B192C] mb-1">
@@ -550,6 +605,9 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
               </span>
             </button>
           </form>
+          )
+        )}
+        </>
         )}
 
         <div className="pt-4 border-t border-[#E5DFD3] text-xs text-[#5B6676] flex items-center justify-between gap-2">

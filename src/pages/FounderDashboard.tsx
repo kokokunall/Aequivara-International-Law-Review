@@ -273,6 +273,28 @@ export function FounderDashboard() {
   }
 
   if (!user) {
+    if (bootstrap?.isStaticFallback) {
+      return (
+        <div className="max-w-lg mx-auto px-4 py-14">
+          <div className="bg-white border border-[#C8A45D] p-8 space-y-4 text-center">
+            <h1 className="font-serif text-3xl font-semibold text-[#0B192C]">
+              Founder Console
+            </h1>
+            <p className="text-sm text-[#5B6676] leading-relaxed">
+              The Private Founder Console requires the live JurisNova full-stack server and is
+              unavailable on the read-only GitHub Pages edition.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+            >
+              Return to Homepage
+            </button>
+          </div>
+        </div>
+      );
+    }
     const needsFirstRunClaim = Boolean(
       bootstrap && !bootstrap.founderActivated && !bootstrap.founderPasswordConfigured
     );

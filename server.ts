@@ -1082,8 +1082,8 @@ app.post('/api/auth/otp/request', rateLimit('auth_otp', 10, 15 * 60 * 1000), asy
       sent: false,
       smtpConfigured: isSmtpConfigured(),
       error: isSmtpConfigured()
-        ? `Unable to deliver verification email (${mailResult.errorMessage || 'SMTP error'}). Check SMTP server credentials or use Email & Password.`
-        : 'Email verification service (SMTP) is not yet configured on this server. Configure SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASS in server environment variables to send live Email OTP / Magic Links — or register and sign in using Email & Password.',
+        ? 'Unable to deliver verification email right now. Please sign in or register using your email and password, or contact the editorial office.'
+        : 'Email verification delivery is currently unavailable. Please register or sign in using your email and password.',
     });
     return;
   }

@@ -30,8 +30,14 @@ function getMountBase(): string {
   return '';
 }
 
+function hasConfiguredApiBase(): boolean {
+  const apiBase = (import.meta.env as Record<string, unknown>).VITE_API_BASE_URL;
+  return typeof apiBase === 'string' && /^https?:\/\//i.test(apiBase.trim());
+}
+
 function isStaticDeployment(): boolean {
   if (typeof window === 'undefined') return false;
+  if (hasConfiguredApiBase()) return false;
   const host = window.location.hostname.toLowerCase();
   const staticFlag = (import.meta.env as Record<string, unknown>).VITE_STATIC_MODE === 'true';
   return (
@@ -44,7 +50,14 @@ function isStaticDeployment(): boolean {
 
 function shouldUseHashRouting(): boolean {
   if (typeof window === 'undefined') return false;
-  return isStaticDeployment() || window.location.hash.startsWith('#/');
+  const host = window.location.hostname.toLowerCase();
+  return (
+    isStaticDeployment() ||
+    host.endsWith('.github.io') ||
+    window.location.protocol === 'file:' ||
+    getMountBase() !== '' ||
+    window.location.hash.startsWith('#/')
+  );
 }
 
 function readCurrentRoute(): { pathname: string; search: string } {

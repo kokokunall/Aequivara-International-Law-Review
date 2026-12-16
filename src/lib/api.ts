@@ -114,6 +114,16 @@ export function getAuthToken(): string | null {
   return authToken;
 }
 
+const API_BASE = (
+  ((import.meta.env as Record<string, unknown>).VITE_API_BASE_URL as string | undefined) || ''
+).replace(/\/+$/, '');
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return API_BASE ? `${API_BASE}${cleanPath}` : cleanPath;
+}
+
 export async function apiRequest<T = any>(
   url: string,
   options: {
@@ -130,7 +140,7 @@ export async function apiRequest<T = any>(
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(url, {
+  const res = await fetch(resolveApiUrl(url), {
     method: options.method || 'GET',
     headers,
     body: options.formData ? options.formData : options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -148,7 +158,7 @@ export async function downloadProtectedFile(fileId: string, filename: string): P
   if (authToken) {
     headers['Authorization'] = `Bearer ${authToken}`;
   }
-  const res = await fetch(`/api/files/${encodeURIComponent(fileId)}`, { headers });
+  const res = await fetch(resolveApiUrl(`/api/files/${encodeURIComponent(fileId)}`), { headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error || 'Unable to download file.');

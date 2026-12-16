@@ -404,7 +404,46 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     }
   };
 
-  const renderSubmissionForm = () => (
+  const smtpReady = Boolean(bootstrap?.smtpConfigured);
+  const isStatic = Boolean(bootstrap?.isStaticFallback);
+  const editorialEmail = bootstrap?.settings.editorialEmail || BRAND.defaultEditorialEmail;
+
+  const renderSubmissionForm = () => {
+    if (isStatic && !user) {
+      return (
+        <div className="bg-white border-2 border-[#0B192C] p-8 space-y-5 max-w-3xl">
+          <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
+            Manuscript Submission · Static Public Edition
+          </p>
+          <h2 className="font-serif text-3xl font-semibold text-[#0B192C]">
+            Submit Your Research to {BRAND.fullName}
+          </h2>
+          <p className="text-sm text-[#333D4B] leading-relaxed">
+            You are browsing the static public edition of {BRAND.fullName} ({BRAND.abbreviation}).
+            Direct portal file uploads and author accounts require the full-stack JurisNova server.
+            Authors viewing this edition may submit manuscripts directly to the Editorial Office by
+            email for double-blind peer review (website publication is 100% free).
+          </p>
+          <div className="flex flex-wrap gap-3 pt-1">
+            <a
+              href={`mailto:${editorialEmail}?subject=${encodeURIComponent(`Manuscript Submission — ${BRAND.fullName}`)}`}
+              className="px-5 py-3 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845]"
+            >
+              Email Manuscript to {editorialEmail}
+            </a>
+            <button
+              type="button"
+              onClick={() => navigate('/author-guidelines')}
+              className="px-5 py-3 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
+            >
+              Review Author Guidelines &amp; Format
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Main Manuscript Submission Column */}
       <div className="lg:col-span-8 space-y-6">
@@ -451,21 +490,23 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 >
                   Sign In
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInlineAuthMode('otp');
-                    setAuthError('');
-                    setAuthOtpMsg('');
-                  }}
-                  className={`px-3 py-1.5 cursor-pointer ${
-                    inlineAuthMode === 'otp'
-                      ? 'bg-[#0B192C] text-[#FAF8F3]'
-                      : 'text-[#333D4B]'
-                  }`}
-                >
-                  Email OTP
-                </button>
+                {smtpReady && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInlineAuthMode('otp');
+                      setAuthError('');
+                      setAuthOtpMsg('');
+                    }}
+                    className={`px-3 py-1.5 cursor-pointer ${
+                      inlineAuthMode === 'otp'
+                        ? 'bg-[#0B192C] text-[#FAF8F3]'
+                        : 'text-[#333D4B]'
+                    }`}
+                  >
+                    Email OTP
+                  </button>
+                )}
               </div>
             </div>
 
@@ -875,7 +916,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         <WritingFormatGuideSidebar />
       </div>
     </div>
-  );
+    );
+  };
 
   if (!user) {
     return (
