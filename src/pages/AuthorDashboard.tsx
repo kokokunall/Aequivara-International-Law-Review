@@ -1,16 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Bell,
   BookOpen,
   CheckCircle2,
   CreditCard,
   Download,
+  FileText,
   FileUp,
+  FolderOpen,
+  LayoutDashboard,
   Lock,
   LogOut,
+  Menu,
+  NotebookPen,
   Plus,
   RefreshCw,
+  Settings,
   Upload,
-  User,
+  Users,
+  X,
 } from 'lucide-react';
 import {
   BRAND,
@@ -22,12 +30,38 @@ import {
   type PublicationTier,
   type SubmissionStatus,
 } from '../lib/constants';
-import { apiRequest, downloadProtectedFile, getAuthToken, type UserProfile } from '../lib/api';
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
+import { apiRequest, downloadProtectedFile, getAuthToken } from '../lib/api';
+import { auth } from '../lib/firebase';
+import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseAuthErrors';
 import { applySeoMetadata } from '../lib/seo';
 import { canAuthorEditSubmission } from '../lib/workflow';
+import {
+  ensureWorkspaceUserProfile,
+  subscribeFiles,
+  subscribeFolders,
+  subscribeNotes,
+  subscribeTeamMembers,
+  subscribeWorkspaceUserProfile,
+} from '../lib/workspaceService';
+import type {
+  WorkspaceFile,
+  WorkspaceFolder,
+  WorkspaceNote,
+  WorkspaceSection,
+  WorkspaceTeamMember,
+  WorkspaceUserProfile,
+} from '../lib/workspaceTypes';
 import { useApp } from '../context/AppContext';
 import { PaymentCheckoutPanel } from '../components/PaymentCheckoutPanel';
-import { ProfileSettingsPanel } from '../components/ProfileSettingsPanel';
+import { WorkspaceOverview } from '../components/dashboard/WorkspaceOverview';
+import { MyFilesModule } from '../components/dashboard/MyFilesModule';
+import { MyNotesModule } from '../components/dashboard/MyNotesModule';
+import { TeamMembersModule } from '../components/dashboard/TeamMembersModule';
+import { WorkspaceSettings } from '../components/dashboard/WorkspaceSettings';
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
   not_applicable: 'Free Website Publication (₹0)',
@@ -138,13 +172,22 @@ function WritingFormatGuideSidebar() {
 }
 
 export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitImmediately?: boolean }) {
-  const { user, bootstrap, navigate, setSession, logout, showNotice } = useApp();
-  const [tab, setTab] = useState<'submissions' | 'new' | 'profile' | 'notifications'>(
-    openSubmitImmediately ? 'new' : 'submissions'
-  );
+  const { user, authReady, search, bootstrap, navigate, setSession, logout, showNotice } = useApp();
+  const [tab, setTab] = useState<WorkspaceSection>(openSubmitImmediately ? 'new' : 'overview');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+
+  // Real-time Firebase Workspace state scoped strictly to authenticated firebaseUid
+  const firebaseUid = user?.firebaseUid || auth.currentUser?.uid || null;
+  const [wsProfile, setWsProfile] = useState<WorkspaceUserProfile | null>(null);
+  const [wsFolders, setWsFolders] = useState<WorkspaceFolder[]>([]);
+  const [wsFiles, setWsFiles] = useState<WorkspaceFile[]>([]);
+  const [wsNotes, setWsNotes] = useState<WorkspaceNote[]>([]);
+  const [wsMembers, setWsMembers] = useState<WorkspaceTeamMember[]>([]);
+  const [wsLoading, setWsLoading] = useState(false);
+  const [wsSyncError, setWsSyncError] = useState('');
 
   // Guest Author fields (used when submitting Free Website Publication without logging in)
   const [guestName, setGuestName] = useState('');
@@ -156,16 +199,9 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   } | null>(null);
 
   // Inline Email Auth state (required when choosing Paid External Platform Visibility without being signed in)
-  const [inlineAuthMode, setInlineAuthMode] = useState<'register' | 'login' | 'otp'>('register');
-  const [authName, setAuthName] = useState('');
+  const [inlineAuthMode, setInlineAuthMode] = useState<'register' | 'login'>('register');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
-  const [authAffil, setAuthAffil] = useState('');
-  const [authOtp, setAuthOtp] = useState('');
-  const [authOtpMsg, setAuthOtpMsg] = useState('');
-  const [inlineTempCode, setInlineTempCode] = useState('');
-  const [inlineRegCode, setInlineRegCode] = useState('');
-  const [inlineExpiresMin, setInlineExpiresMin] = useState(10);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
 
@@ -218,8 +254,20 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     });
   }, [openSubmitImmediately]);
 
+  useEffect(() => {
+    if (!openSubmitImmediately && authReady && !user) {
+      navigate('/auth');
+    }
+  }, [openSubmitImmediately, authReady, user, navigate]);
+
   const loadData = useCallback(async () => {
     if (!user) return;
+    if (!getAuthToken()) {
+      setSubmissions([]);
+      setNotifications([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await apiRequest<{ submissions: any[]; notifications: any[] }>(
@@ -235,108 +283,149 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   }, [user, showNotice]);
 
   useEffect(() => {
+    const params = new URLSearchParams(search);
+    const section = params.get('section');
+    if (
+      section === 'overview' ||
+      section === 'files' ||
+      section === 'notes' ||
+      section === 'team' ||
+      section === 'submissions' ||
+      section === 'new' ||
+      section === 'notifications' ||
+      section === 'settings'
+    ) {
+      setTab(section);
+    }
+  }, [search]);
+
+  useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const handleInlineRequestOtp = async () => {
-    setAuthError('');
-    setAuthOtpMsg('');
-    if (!authEmail.trim()) {
-      setAuthError('Enter your email address first.');
+  // Subscribe to UID-scoped Firestore collections and reset cleanly when user logs out
+  useEffect(() => {
+    if (!authReady || !firebaseUid || !user) {
+      setWsProfile(null);
+      setWsFolders([]);
+      setWsFiles([]);
+      setWsNotes([]);
+      setWsMembers([]);
+      setWsLoading(false);
+      setWsSyncError('');
       return;
     }
-    setAuthBusy(true);
-    try {
-      const res = await apiRequest<{ sent: boolean; message: string }>('/api/auth/otp/request', {
-        method: 'POST',
-        body: { email: authEmail, purpose: 'login', fullName: authName, affiliation: authAffil },
-      });
-      setAuthOtpMsg(res.message);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Unable to send OTP.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
 
-  const handleInlineRequestTempCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthOtpMsg('');
-    if (!authEmail.trim()) {
-      setAuthError('Please enter your email address first.');
-      return;
-    }
-    setAuthBusy(true);
-    try {
-      const res = await apiRequest<{
-        sent: boolean;
-        temporaryCode: string;
-        expiresInMinutes: number;
-        message: string;
-      }>('/api/auth/register/request-code', {
-        method: 'POST',
-        body: {
-          email: authEmail,
-          fullName: authName || guestName,
-          affiliation: authAffil || authorAffiliation,
-        },
-      });
-      setInlineTempCode(res.temporaryCode);
-      setInlineExpiresMin(res.expiresInMinutes || 10);
-      setInlineRegCode('');
-      setAuthOtpMsg(res.message);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Unable to generate temporary code.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
+    let active = true;
+    setWsLoading(true);
+    setWsSyncError('');
+
+    const loaded = {
+      folders: false,
+      files: false,
+      notes: false,
+      members: false,
+    };
+
+    const markReady = (key: keyof typeof loaded) => {
+      loaded[key] = true;
+      if (loaded.folders && loaded.files && loaded.notes && loaded.members && active) {
+        setWsLoading(false);
+      }
+    };
+
+    const handleSubError = (key: keyof typeof loaded) => (msg: string) => {
+      if (!active) return;
+      setWsSyncError(msg);
+      markReady(key);
+    };
+
+    void ensureWorkspaceUserProfile({
+      uid: firebaseUid,
+      email: user.email,
+      displayName: wsProfile?.displayName || user.fullName,
+    }).catch((err) => {
+      if (active) {
+        setWsSyncError(err instanceof Error ? err.message : 'Unable to initialize profile.');
+      }
+    });
+
+    const unsubProfile = subscribeWorkspaceUserProfile(
+      firebaseUid,
+      (profile) => {
+        if (active) setWsProfile(profile);
+      },
+      (msg) => {
+        if (active) setWsSyncError(msg);
+      }
+    );
+
+    const unsubFolders = subscribeFolders(
+      firebaseUid,
+      (items) => {
+        if (!active) return;
+        setWsFolders(items);
+        markReady('folders');
+      },
+      handleSubError('folders')
+    );
+
+    const unsubFiles = subscribeFiles(
+      firebaseUid,
+      (items) => {
+        if (!active) return;
+        setWsFiles(items);
+        markReady('files');
+      },
+      handleSubError('files')
+    );
+
+    const unsubNotes = subscribeNotes(
+      firebaseUid,
+      (items) => {
+        if (!active) return;
+        setWsNotes(items);
+        markReady('notes');
+      },
+      handleSubError('notes')
+    );
+
+    const unsubMembers = subscribeTeamMembers(
+      firebaseUid,
+      (items) => {
+        if (!active) return;
+        setWsMembers(items);
+        markReady('members');
+      },
+      handleSubError('members')
+    );
+
+    return () => {
+      active = false;
+      unsubProfile();
+      unsubFolders();
+      unsubFiles();
+      unsubNotes();
+      unsubMembers();
+    };
+  }, [authReady, firebaseUid, user?.email]);
 
   const handleInlineAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
     setAuthBusy(true);
     try {
-      if (inlineAuthMode === 'otp') {
-        const res = await apiRequest<{ token: string; user: UserProfile; message: string }>(
-          '/api/auth/otp/verify',
-          {
-            method: 'POST',
-            body: { email: authEmail, code: authOtp, purpose: 'login' },
-          }
-        );
-        setSession(res.token, res.user);
-        showNotice('success', `${res.message} You may now submit with External Platform Visibility.`);
-      } else if (inlineAuthMode === 'register') {
-        const res = await apiRequest<{ token: string; user: UserProfile; message: string }>(
-          '/api/auth/register/complete',
-          {
-            method: 'POST',
-            body: {
-              email: authEmail,
-              code: inlineRegCode.trim(),
-              password: authPassword,
-              fullName: authName || guestName,
-              affiliation: authAffil || authorAffiliation,
-            },
-          }
-        );
-        setSession(res.token, res.user);
-        showNotice('success', `${res.message} You may now submit your manuscript below.`);
+      if (inlineAuthMode === 'register') {
+        const cred = await createUserWithEmailAndPassword(auth, authEmail.trim(), authPassword);
+        setSession(null, buildFirebaseUserProfile(cred.user));
+        showNotice('success', 'Account created and signed in. You may now submit your manuscript below.');
       } else {
-        const res = await apiRequest<{ token: string; user: UserProfile; message: string }>(
-          '/api/auth/login',
-          {
-            method: 'POST',
-            body: { email: authEmail, password: authPassword },
-          }
-        );
-        setSession(res.token, res.user);
-        showNotice('success', `${res.message} You may now submit your manuscript below.`);
+        const cred = await signInWithEmailAndPassword(auth, authEmail.trim(), authPassword);
+        setSession(null, buildFirebaseUserProfile(cred.user));
+        showNotice('success', 'Signed in successfully. You may now submit your manuscript below.');
       }
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
+      setAuthError(mapFirebaseAuthError(err));
     } finally {
       setAuthBusy(false);
     }
@@ -383,9 +472,9 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       fd.append('bodyText', bodyText);
       if (file) fd.append('manuscript', file);
 
-      if (!user) {
-        fd.append('authorName', guestName.trim());
-        fd.append('authorEmail', guestEmail.trim());
+      if (!user || !getAuthToken()) {
+        fd.append('authorName', guestName.trim() || user?.fullName || user?.email || 'Author');
+        fd.append('authorEmail', guestEmail.trim() || user?.email || '');
 
         const res = await apiRequest<{ trackingId: string; message: string }>(
           '/api/public/submissions',
@@ -395,7 +484,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         setGuestSuccess({
           trackingId: res.trackingId,
           title: title.trim(),
-          authorEmail: guestEmail.trim(),
+          authorEmail: guestEmail.trim() || user?.email || '',
         });
         setTitle('');
         setAbstract('');
@@ -486,8 +575,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     }
   };
 
-  const smtpReady = Boolean(bootstrap?.smtpConfigured);
-
   const renderSubmissionForm = () => {
     return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -505,10 +592,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             <p className="text-sm text-[#333D4B] leading-relaxed">
               Your manuscript <strong>“{guestSuccess.title}”</strong> has entered initial editorial
               screening under <strong>{guestSuccess.authorEmail}</strong>. You did not need an
-              account to submit for Free Website Publication (₹0). If you wish to track peer-review
-              status or upload revisions later, you may register anytime using{' '}
-              <strong>{guestSuccess.authorEmail}</strong> (via instant temporary code) and this
-              submission will automatically appear in your Author Dashboard.
+              account to submit for Free Website Publication (₹0).
             </p>
             <div className="flex flex-wrap gap-3 pt-1">
               <button
@@ -525,7 +609,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 }
                 className="px-5 py-2.5 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
               >
-                Register with Temporary Code to Track Status
+                Register Author Account
               </button>
             </div>
           </div>
@@ -537,10 +621,10 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             <div className="border-b border-[#E5DFD3] pb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-                  Registration Required for Paid External Visibility (₹399 / 7 Platforms)
+                  Authentication Required for Paid External Visibility (₹399 / 7 Platforms)
                 </p>
                 <h2 className="font-serif text-2xl font-semibold text-[#0B192C] mt-0.5">
-                  Register with Temporary Code or Sign In
+                  Sign Up or Sign In with Email &amp; Password
                 </h2>
               </div>
               <div className="flex gap-1 bg-[#FAF8F3] p-1 border border-[#E5DFD3] text-xs">
@@ -549,7 +633,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                   onClick={() => {
                     setInlineAuthMode('register');
                     setAuthError('');
-                    setAuthOtpMsg('');
                   }}
                   className={`px-3 py-1.5 cursor-pointer ${
                     inlineAuthMode === 'register'
@@ -557,14 +640,13 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                       : 'text-[#333D4B]'
                   }`}
                 >
-                  Register (Temp Code)
+                  Sign Up
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setInlineAuthMode('login');
                     setAuthError('');
-                    setAuthOtpMsg('');
                   }}
                   className={`px-3 py-1.5 cursor-pointer ${
                     inlineAuthMode === 'login'
@@ -574,23 +656,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 >
                   Sign In
                 </button>
-                {smtpReady && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInlineAuthMode('otp');
-                      setAuthError('');
-                      setAuthOtpMsg('');
-                    }}
-                    className={`px-3 py-1.5 cursor-pointer ${
-                      inlineAuthMode === 'otp'
-                        ? 'bg-[#0B192C] text-[#FAF8F3]'
-                        : 'text-[#333D4B]'
-                    }`}
-                  >
-                    Email OTP
-                  </button>
-                )}
               </div>
             </div>
 
@@ -600,200 +665,51 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               </div>
             )}
 
-            {authOtpMsg && (
-              <div className="p-3 bg-[#FAF8F3] border border-[#C8A45D] text-xs text-[#0B192C]">
-                {authOtpMsg}
-              </div>
-            )}
-
-            {inlineAuthMode === 'register' ? (
-              !inlineTempCode ? (
-                <form onSubmit={handleInlineRequestTempCode} className="space-y-3.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                        Email Address *
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={authEmail}
-                        onChange={(e) => setAuthEmail(e.target.value)}
-                        placeholder="author@university.edu"
-                        className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                        Full Name (Optional)
-                      </label>
-                      <input
-                        value={authName}
-                        onChange={(e) => setAuthName(e.target.value)}
-                        placeholder="Your full name"
-                        className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                      Institution / Practice (Optional)
-                    </label>
-                    <input
-                      value={authAffil}
-                      onChange={(e) => setAuthAffil(e.target.value)}
-                      placeholder="University / Chamber / Firm"
-                      className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={authBusy}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
-                  >
-                    <Lock size={13} />
-                    <span>{authBusy ? 'Generating Code...' : 'Get Temporary Verification Code'}</span>
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleInlineAuth} className="space-y-4">
-                  <div className="p-4 bg-[#FAF8F3] border-2 border-[#C8A45D] text-center space-y-1">
-                    <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#9C7932]">
-                      Temporary Registration Code for {authEmail} (Expires in {inlineExpiresMin}m)
-                    </p>
-                    <div className="text-2xl font-mono font-bold tracking-[0.35em] text-[#0B192C] select-all">
-                      {inlineTempCode}
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                        Enter 6-Digit Temporary Code *
-                      </label>
-                      <input
-                        required
-                        maxLength={6}
-                        placeholder="000000"
-                        value={inlineRegCode}
-                        onChange={(e) => setInlineRegCode(e.target.value)}
-                        className="w-full px-3 py-2 text-sm font-mono tracking-[0.25em] border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                        Create Password * (8+ chars, letters &amp; numbers)
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={authPassword}
-                        onChange={(e) => setAuthPassword(e.target.value)}
-                        className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="submit"
-                      disabled={authBusy}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
-                    >
-                      <Lock size={13} />
-                      <span>
-                        {authBusy
-                          ? 'Registering...'
-                          : 'Verify Code, Register & Sign In'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInlineTempCode('');
-                        setInlineRegCode('');
-                        setAuthOtpMsg('');
-                        setAuthError('');
-                      }}
-                      className="text-xs text-[#5B6676] underline hover:text-[#0B192C] cursor-pointer"
-                    >
-                      Change email
-                    </button>
-                  </div>
-                </form>
-              )
-            ) : (
-              <form onSubmit={handleInlineAuth} className="space-y-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                      Email Address *
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        type="email"
-                        required
-                        value={authEmail}
-                        onChange={(e) => setAuthEmail(e.target.value)}
-                        className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                      />
-                      {inlineAuthMode === 'otp' && (
-                        <button
-                          type="button"
-                          disabled={authBusy}
-                          onClick={handleInlineRequestOtp}
-                          className="px-3 py-2 text-xs font-semibold border border-[#0B192C] text-[#0B192C] whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          Send Code
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {inlineAuthMode === 'otp' ? (
-                    <div>
-                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                        6-Digit Email Code *
-                      </label>
-                      <input
-                        required
-                        maxLength={6}
-                        placeholder="000000"
-                        value={authOtp}
-                        onChange={(e) => setAuthOtp(e.target.value)}
-                        className="w-full px-3 py-2 text-sm font-mono tracking-[0.25em] border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                      />
-                    </div>
-                  ) : (
-                    <div>
-                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                        Password *
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        value={authPassword}
-                        onChange={(e) => setAuthPassword(e.target.value)}
-                        className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                      />
-                    </div>
-                  )}
+            <form onSubmit={handleInlineAuth} className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                    Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="author@university.edu"
+                    className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                  />
                 </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                    Password *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                  />
+                </div>
+              </div>
 
-                <button
-                  type="submit"
-                  disabled={authBusy}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
-                >
-                  <Lock size={13} />
-                  <span>
-                    {authBusy
-                      ? 'Authenticating...'
-                      : inlineAuthMode === 'otp'
-                        ? 'Verify Code & Unlock Paid Visibility'
-                        : 'Sign In & Unlock Paid Visibility'}
-                  </span>
-                </button>
-              </form>
-            )}
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
+              >
+                <Lock size={13} />
+                <span>
+                  {authBusy
+                    ? 'Authenticating...'
+                    : inlineAuthMode === 'register'
+                      ? 'Sign Up & Unlock Paid Visibility'
+                      : 'Sign In & Unlock Paid Visibility'}
+                </span>
+              </button>
+            </form>
           </div>
         )}
 
@@ -1142,6 +1058,14 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     );
   };
 
+  if (!openSubmitImmediately && (!authReady || !user)) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-16 text-center text-sm text-[#5B6676]">
+        Redirecting to sign in...
+      </div>
+    );
+  }
+
   if (!user) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
@@ -1155,8 +1079,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           <p className="text-sm text-[#333D4B] mt-2 max-w-3xl">
             <strong>Free Website Publication (₹0)</strong> requires{' '}
             <strong>no login or registration</strong> — just fill in your details and upload your
-            manuscript below. Quick registration (enter email → get temporary code → set password)
-            is required only for optional Paid External Platform Visibility (₹399 / 7 platforms).
+            manuscript below. Sign in or create an account with email and password for optional Paid
+            External Platform Visibility (₹399 / 7 platforms).
           </p>
         </div>
         {renderSubmissionForm()}
@@ -1164,37 +1088,168 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     );
   }
 
-  return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-      {/* Header */}
-      <div className="bg-[#0B192C] text-[#FAF8F3] border border-[#C8A45D]/40 p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          {user.photoFileId && (
-            <div className="w-14 h-18 bg-[#06101D] border border-[#C8A45D]/50 shrink-0 overflow-hidden">
+  const workspaceDisplayName =
+    wsProfile?.displayName || user.fullName || user.email.split('@')[0] || 'Author';
+
+  const sectionLabels: Record<WorkspaceSection, string> = {
+    overview: 'Overview',
+    files: 'My Files',
+    notes: 'My Notes',
+    team: 'Team Members',
+    submissions: 'My Manuscripts',
+    new: 'New Submission & Writing Guide',
+    notifications: 'Notifications',
+    settings: 'Settings',
+  };
+
+  const primaryNavItems: Array<{
+    id: WorkspaceSection;
+    label: string;
+    icon: React.ReactNode;
+    count?: number;
+  }> = [
+    { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={15} /> },
+    { id: 'files', label: 'My Files', icon: <FolderOpen size={15} />, count: wsFiles.length },
+    { id: 'notes', label: 'My Notes', icon: <NotebookPen size={15} />, count: wsNotes.length },
+    { id: 'team', label: 'Team Members', icon: <Users size={15} />, count: wsMembers.length },
+  ];
+
+  const journalNavItems: Array<{
+    id: WorkspaceSection;
+    label: string;
+    icon: React.ReactNode;
+    count?: number;
+  }> = [
+    {
+      id: 'submissions',
+      label: 'My Manuscripts',
+      icon: <FileText size={15} />,
+      count: submissions.length,
+    },
+    { id: 'new', label: 'New Submission', icon: <Plus size={15} /> },
+    {
+      id: 'notifications',
+      label: 'Notifications',
+      icon: <Bell size={15} />,
+      count: notifications.length,
+    },
+    { id: 'settings', label: 'Settings', icon: <Settings size={15} /> },
+  ];
+
+  const selectSection = (nextSection: WorkspaceSection) => {
+    setTab(nextSection);
+    setMobileSidebarOpen(false);
+  };
+
+  const renderSidebarNav = () => (
+    <div className="space-y-6">
+      <div className="bg-[#0B192C] text-[#FAF8F3] p-5 border border-[#C8A45D]/40 space-y-3">
+        <div className="flex items-center gap-3">
+          {user.photoFileId ? (
+            <div className="w-11 h-11 bg-[#06101D] border border-[#C8A45D]/50 shrink-0 overflow-hidden">
               <img
                 src={`/api/files/${user.photoFileId}`}
-                alt={user.fullName}
+                alt={workspaceDisplayName}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
             </div>
+          ) : (
+            <div className="w-11 h-11 bg-[#132845] border border-[#C8A45D]/50 flex items-center justify-center font-serif text-lg font-semibold text-[#C8A45D] shrink-0">
+              {workspaceDisplayName.charAt(0).toUpperCase()}
+            </div>
           )}
-          <div>
-            <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#C8A45D]">
-              Private Author Dashboard · {BRAND.abbreviation}
-            </p>
-            <h1 className="font-serif text-3xl font-semibold mt-1">{user.fullName}</h1>
-            <p className="text-xs text-[#CBD5E1] font-mono mt-1">
-              {user.email} {user.affiliation ? `· ${user.affiliation}` : ''}
-            </p>
+          <div className="min-w-0">
+            <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#C8A45D]">
+              {BRAND.abbreviation} Workspace
+            </div>
+            <div className="font-serif text-lg font-semibold text-[#FAF8F3] truncate">
+              {workspaceDisplayName}
+            </div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="text-[11px] font-mono text-[#CBD5E1] truncate border-t border-white/10 pt-2">
+          {user.email}
+        </div>
+      </div>
+
+      <nav aria-label="Workspace Navigation" className="bg-white border border-[#E5DFD3] p-3 space-y-5">
+        <div className="space-y-1">
+          <div className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-[0.16em] text-[#5B6676]">
+            Cloud Workspace
+          </div>
+          {primaryNavItems.map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => selectSection(item.id)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#0B192C] text-[#FAF8F3]'
+                    : 'text-[#333D4B] hover:bg-[#FAF8F3] hover:text-[#0B192C]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <span className={active ? 'text-[#C8A45D]' : 'text-[#5B6676]'}>{item.icon}</span>
+                  <span>{item.label}</span>
+                </span>
+                {typeof item.count === 'number' && (
+                  <span
+                    className={`font-mono text-[11px] tabular-nums ${
+                      active ? 'text-[#E8D9B5]' : 'text-[#5B6676]'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="border-t border-[#E5DFD3] pt-4 space-y-1">
+          <div className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-[0.16em] text-[#5B6676]">
+            Journal &amp; Account
+          </div>
+          {journalNavItems.map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => selectSection(item.id)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#0B192C] text-[#FAF8F3]'
+                    : 'text-[#333D4B] hover:bg-[#FAF8F3] hover:text-[#0B192C]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <span className={active ? 'text-[#C8A45D]' : 'text-[#5B6676]'}>{item.icon}</span>
+                  <span>{item.label}</span>
+                </span>
+                {typeof item.count === 'number' && (
+                  <span
+                    className={`font-mono text-[11px] tabular-nums ${
+                      active ? 'text-[#E8D9B5]' : 'text-[#5B6676]'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="border-t border-[#E5DFD3] pt-3 space-y-2">
           {user.role === 'founder' && (
             <button
               type="button"
               onClick={() => navigate('/founder-console')}
-              className="px-4 py-2 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] cursor-pointer"
+              className="w-full px-3 py-2 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] hover:bg-[#D5B574] cursor-pointer"
             >
               Founder Console
             </button>
@@ -1203,7 +1258,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             <button
               type="button"
               onClick={() => navigate('/dashboard/editor')}
-              className="px-4 py-2 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] cursor-pointer"
+              className="w-full px-3 py-2 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] hover:bg-[#D5B574] cursor-pointer"
             >
               Editor Dashboard
             </button>
@@ -1211,276 +1266,350 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           <button
             type="button"
             onClick={logout}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs border border-white/30 text-[#FAF8F3] hover:bg-white/10 cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium border border-[#D8D0C1] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
           >
-            <LogOut size={14} />
+            <LogOut size={13} />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </nav>
+    </div>
+  );
+
+  const renderFirebaseRequiredNotice = (featureLabel: string) => (
+    <div className="bg-white border border-[#E5DFD3] p-8 space-y-3">
+      <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
+        Firebase Account Required for {featureLabel}
+      </h2>
+      <p className="text-xs text-[#333D4B] leading-relaxed max-w-xl">
+        Private Cloud Files, Research Notes, and Team Collaborator records are encrypted and
+        isolated by Firebase Authentication UID. Sign in with an Email &amp; Password author account
+        to use {featureLabel}.
+      </p>
+    </div>
+  );
+
+  return (
+    <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Top SaaS Workspace Bar */}
+      <div className="bg-white border border-[#E5DFD3] px-5 py-4 mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen((v) => !v)}
+            aria-label={mobileSidebarOpen ? 'Close workspace menu' : 'Open workspace menu'}
+            className="lg:hidden p-2 border border-[#D8D0C1] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
+          >
+            {mobileSidebarOpen ? <X size={16} /> : <Menu size={16} />}
+          </button>
+          <div>
+            <div className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#9C7932]">
+              {BRAND.fullName} / Workspace
+            </div>
+            <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C]">
+              {sectionLabels[tab]}
+            </h1>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={loadData}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-[#D8D0C1] text-[#333D4B] hover:text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
+          >
+            <RefreshCw size={13} />
+            <span>Refresh Manuscripts</span>
+          </button>
+          <button
+            type="button"
+            onClick={logout}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
+          >
+            <LogOut size={13} />
             <span>Sign Out</span>
           </button>
         </div>
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5DFD3] pb-3">
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setTab('submissions')}
-            className={`px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              tab === 'submissions'
-                ? 'bg-[#0B192C] text-[#FAF8F3]'
-                : 'bg-white border border-[#E5DFD3] text-[#333D4B]'
-            }`}
-          >
-            My Manuscripts ({submissions.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('new')}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              tab === 'new'
-                ? 'bg-[#0B192C] text-[#FAF8F3]'
-                : 'bg-white border border-[#E5DFD3] text-[#333D4B]'
-            }`}
-          >
-            <Plus size={14} />
-            <span>New Submission &amp; Writing Guide</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('profile')}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              tab === 'profile'
-                ? 'bg-[#0B192C] text-[#FAF8F3]'
-                : 'bg-white border border-[#E5DFD3] text-[#333D4B]'
-            }`}
-          >
-            <User size={14} />
-            <span>Profile &amp; Author Bio</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('notifications')}
-            className={`px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              tab === 'notifications'
-                ? 'bg-[#0B192C] text-[#FAF8F3]'
-                : 'bg-white border border-[#E5DFD3] text-[#333D4B]'
-            }`}
-          >
-            Notifications ({notifications.length})
-          </button>
-        </div>
-        <button
-          type="button"
-          onClick={loadData}
-          className="inline-flex items-center gap-1.5 text-xs text-[#5B6676] hover:text-[#0B192C] cursor-pointer"
-        >
-          <RefreshCw size={13} />
-          <span>Refresh</span>
-        </button>
-      </div>
+      {/* Responsive Mobile Navigation Drawer */}
+      {mobileSidebarOpen && (
+        <div className="lg:hidden mb-6">{renderSidebarNav()}</div>
+      )}
 
-      {/* TAB: MY SUBMISSIONS */}
-      {tab === 'submissions' && (
-        <div className="space-y-4">
-          {loading ? (
-            <div className="bg-white border border-[#E5DFD3] p-8 text-sm text-[#5B6676]">
-              Loading your manuscripts...
-            </div>
-          ) : submissions.length === 0 ? (
-            <div className="bg-white border border-[#E5DFD3] p-12 text-center space-y-4">
-              <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
-                No Manuscripts Submitted Yet
-              </h2>
-              <p className="text-sm text-[#5B6676] max-w-md mx-auto">
-                Submit your original research paper, legal article, or daily legal blog to receive a
-                tracking ID and enter editorial review. Website publication is free.
-              </p>
-              <button
-                type="button"
-                onClick={() => setTab('new')}
-                className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
-              >
-                Submit Your First Manuscript
-              </button>
-            </div>
-          ) : (
-            submissions.map((sub) => {
-              const status = sub.status as SubmissionStatus;
-              const tier = (sub.publication_tier || 'free_website') as PublicationTier;
-              const payStatus = sub.payment_status || 'not_applicable';
-              return (
-                <div
-                  key={sub.id}
-                  className="bg-white border border-[#E5DFD3] p-6 space-y-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5DFD3] pb-4">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#5B6676] tabular-nums">
-                        <span className="font-semibold text-[#0B192C]">{sub.tracking_id}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{CONTENT_TYPE_LABELS[sub.content_type as ContentType]}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{sub.category}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>Submitted {String(sub.created_at).slice(0, 10)}</span>
-                      </div>
-                      <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
-                        {sub.title}
-                      </h2>
-                      <div className="text-xs text-[#5B6676] pt-0.5">
-                        <strong className="text-[#0B192C]">Option:</strong>{' '}
-                        {PUBLICATION_TIER_LABELS[tier]} ·{' '}
-                        <span className="text-[#9C7932]">
-                          {PAYMENT_STATUS_LABELS[payStatus] || payStatus}
-                        </span>
-                        {sub.payment_reference && ` (Ref: ${sub.payment_reference})`}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
-                        Status
-                      </div>
-                      <div className="text-sm font-semibold text-[#0B192C]">
-                        {SUBMISSION_STATUS_LABELS[status] || status}
-                      </div>
-                    </div>
-                  </div>
+      {/* Main Split Workspace Shell */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-24">
+          {renderSidebarNav()}
+        </aside>
 
-                  <p className="text-sm text-[#333D4B] leading-relaxed">{sub.abstract}</p>
+        <div className="lg:col-span-9 min-w-0">
+          {tab === 'overview' &&
+            (firebaseUid ? (
+              <WorkspaceOverview
+                displayName={workspaceDisplayName}
+                folders={wsFolders}
+                files={wsFiles}
+                notes={wsNotes}
+                members={wsMembers}
+                submissionsCount={submissions.length}
+                loading={wsLoading}
+                syncError={wsSyncError}
+                onNavigateSection={selectSection}
+              />
+            ) : (
+              renderFirebaseRequiredNotice('Workspace Overview')
+            ))}
 
-                  {sub.author_bio && (
-                    <p className="text-xs text-[#5B6676]">
-                      <strong className="text-[#0B192C]">Author Bio:</strong> {sub.author_bio}
-                    </p>
-                  )}
+          {tab === 'files' &&
+            (firebaseUid ? (
+              <MyFilesModule
+                uid={firebaseUid}
+                folders={wsFolders}
+                files={wsFiles}
+                notes={wsNotes}
+                loading={wsLoading}
+                syncError={wsSyncError}
+                onToast={showNotice}
+              />
+            ) : (
+              renderFirebaseRequiredNotice('My Files')
+            ))}
 
-                  {(sub.editor_comments || sub.founder_notes) && (
-                    <div className="bg-[#FAF8F3] border border-[#E5DFD3] p-4 space-y-2 text-xs text-[#333D4B]">
-                      {sub.editor_comments && (
-                        <p>
-                          <strong className="text-[#0B192C]">Editorial Feedback:</strong>{' '}
-                          {sub.editor_comments}
+          {tab === 'notes' &&
+            (firebaseUid ? (
+              <MyNotesModule
+                uid={firebaseUid}
+                folders={wsFolders}
+                notes={wsNotes}
+                loading={wsLoading}
+                syncError={wsSyncError}
+                onToast={showNotice}
+              />
+            ) : (
+              renderFirebaseRequiredNotice('My Notes')
+            ))}
+
+          {tab === 'team' &&
+            (firebaseUid ? (
+              <TeamMembersModule
+                uid={firebaseUid}
+                ownerName={workspaceDisplayName}
+                ownerEmail={user.email}
+                members={wsMembers}
+                loading={wsLoading}
+                syncError={wsSyncError}
+                onToast={showNotice}
+              />
+            ) : (
+              renderFirebaseRequiredNotice('Team Members')
+            ))}
+
+          {/* TAB: MY SUBMISSIONS (Preserved Intact) */}
+          {tab === 'submissions' && (
+            <div className="space-y-4">
+              {loading ? (
+                <div className="bg-white border border-[#E5DFD3] p-8 text-sm text-[#5B6676]">
+                  Loading your manuscripts...
+                </div>
+              ) : submissions.length === 0 ? (
+                <div className="bg-white border border-[#E5DFD3] p-12 text-center space-y-4">
+                  <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
+                    No Manuscripts Submitted Yet
+                  </h2>
+                  <p className="text-sm text-[#5B6676] max-w-md mx-auto">
+                    Submit your original research paper, legal article, or daily legal blog to receive a
+                    tracking ID and enter editorial review. Website publication is free.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => selectSection('new')}
+                    className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+                  >
+                    Submit Your First Manuscript
+                  </button>
+                </div>
+              ) : (
+                submissions.map((sub) => {
+                  const status = sub.status as SubmissionStatus;
+                  const tier = (sub.publication_tier || 'free_website') as PublicationTier;
+                  const payStatus = sub.payment_status || 'not_applicable';
+                  return (
+                    <div
+                      key={sub.id}
+                      className="bg-white border border-[#E5DFD3] p-6 space-y-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5DFD3] pb-4">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#5B6676] tabular-nums">
+                            <span className="font-semibold text-[#0B192C]">{sub.tracking_id}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{CONTENT_TYPE_LABELS[sub.content_type as ContentType]}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{sub.category}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Submitted {String(sub.created_at).slice(0, 10)}</span>
+                          </div>
+                          <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
+                            {sub.title}
+                          </h2>
+                          <div className="text-xs text-[#5B6676] pt-0.5">
+                            <strong className="text-[#0B192C]">Option:</strong>{' '}
+                            {PUBLICATION_TIER_LABELS[tier]} ·{' '}
+                            <span className="text-[#9C7932]">
+                              {PAYMENT_STATUS_LABELS[payStatus] || payStatus}
+                            </span>
+                            {sub.payment_reference && ` (Ref: ${sub.payment_reference})`}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
+                            Status
+                          </div>
+                          <div className="text-sm font-semibold text-[#0B192C]">
+                            {SUBMISSION_STATUS_LABELS[status] || status}
+                          </div>
+                        </div>
+                      </div>
+
+                      <p className="text-sm text-[#333D4B] leading-relaxed">{sub.abstract}</p>
+
+                      {sub.author_bio && (
+                        <p className="text-xs text-[#5B6676]">
+                          <strong className="text-[#0B192C]">Author Bio:</strong> {sub.author_bio}
                         </p>
                       )}
-                      {sub.founder_notes && (
-                        <p>
-                          <strong className="text-[#0B192C]">Publisher / Decision Note:</strong>{' '}
-                          {sub.founder_notes}
-                        </p>
+
+                      {(sub.editor_comments || sub.founder_notes) && (
+                        <div className="bg-[#FAF8F3] border border-[#E5DFD3] p-4 space-y-2 text-xs text-[#333D4B]">
+                          {sub.editor_comments && (
+                            <p>
+                              <strong className="text-[#0B192C]">Editorial Feedback:</strong>{' '}
+                              {sub.editor_comments}
+                            </p>
+                          )}
+                          {sub.founder_notes && (
+                            <p>
+                              <strong className="text-[#0B192C]">Publisher / Decision Note:</strong>{' '}
+                              {sub.founder_notes}
+                            </p>
+                          )}
+                        </div>
                       )}
-                    </div>
-                  )}
 
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
-                    {sub.file_id && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadProtectedFile(sub.file_id, sub.file_name || `${sub.tracking_id}.pdf`).catch(
-                            (e) => showNotice('error', e.message)
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#0B192C]/30 text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
-                      >
-                        <Download size={13} />
-                        <span>Download Manuscript ({sub.file_name})</span>
-                      </button>
-                    )}
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        {sub.file_id && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadProtectedFile(sub.file_id, sub.file_name || `${sub.tracking_id}.pdf`).catch(
+                                (e) => showNotice('error', e.message)
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#0B192C]/30 text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
+                          >
+                            <Download size={13} />
+                            <span>Download Manuscript ({sub.file_name})</span>
+                          </button>
+                        )}
 
-                    {canAuthorEditSubmission(status) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRevisingSub(sub);
-                          setRevAbstract(sub.abstract);
-                          setRevNotes('');
-                          setRevFile(null);
-                        }}
-                        className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
-                      >
-                        {status === 'draft' ? 'Complete & Submit Draft' : 'Upload Revised Manuscript'}
-                      </button>
-                    )}
+                        {canAuthorEditSubmission(status) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRevisingSub(sub);
+                              setRevAbstract(sub.abstract);
+                              setRevNotes('');
+                              setRevFile(null);
+                            }}
+                            className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+                          >
+                            {status === 'draft' ? 'Complete & Submit Draft' : 'Upload Revised Manuscript'}
+                          </button>
+                        )}
 
-                    {/* Post-Submission End-Step Payment Option (strictly for paid_visibility requests) */}
-                    {tier === 'paid_visibility' &&
-                      payStatus !== 'verified_paid' &&
-                      status !== 'draft' &&
-                      status !== 'rejected' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPayingSub(sub);
-                            setPayReference(sub.payment_reference || '');
-                            setPayMode(sub.payment_mode || 'UPI Transfer');
-                            setPayReceipt(null);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#C8A45D] bg-[#FAF8F3] text-[#0B192C] hover:bg-[#F2EDE2] cursor-pointer"
-                        >
-                          <CreditCard size={13} className="text-[#9C7932]" />
-                          <span>
-                            {payStatus === 'submitted_pending_verification'
-                              ? 'Update Payment Confirmation (₹399 / 7 Platforms)'
-                              : 'Complete Final Payment (₹399 / 7 Platforms)'}
+                        {tier === 'paid_visibility' &&
+                          payStatus !== 'verified_paid' &&
+                          status !== 'draft' &&
+                          status !== 'rejected' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPayingSub(sub);
+                                setPayReference(sub.payment_reference || '');
+                                setPayMode(sub.payment_mode || 'UPI Transfer');
+                                setPayReceipt(null);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#C8A45D] bg-[#FAF8F3] text-[#0B192C] hover:bg-[#F2EDE2] cursor-pointer"
+                            >
+                              <CreditCard size={13} className="text-[#9C7932]" />
+                              <span>
+                                {payStatus === 'submitted_pending_verification'
+                                  ? 'Update Payment Confirmation (₹399 / 7 Platforms)'
+                                  : 'Complete Final Payment (₹399 / 7 Platforms)'}
+                              </span>
+                            </button>
+                          )}
+
+                        {payStatus === 'verified_paid' && (
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-[#0B192C]">
+                            <CheckCircle2 size={14} className="text-[#9C7932]" />
+                            <span>External Platform Payment Verified</span>
                           </span>
-                        </button>
-                      )}
+                        )}
 
-                    {payStatus === 'verified_paid' && (
-                      <span className="inline-flex items-center gap-1 text-xs font-medium text-[#0B192C]">
-                        <CheckCircle2 size={14} className="text-[#9C7932]" />
-                        <span>External Platform Payment Verified</span>
-                      </span>
-                    )}
+                        {status === 'published' && (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/paper/${sub.slug}`)}
+                            className="px-4 py-2 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] cursor-pointer"
+                          >
+                            View Published Paper &amp; Formatted PDF
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
 
-                    {status === 'published' && (
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/paper/${sub.slug}`)}
-                        className="px-4 py-2 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] cursor-pointer"
-                      >
-                        View Published Paper &amp; Formatted PDF
-                      </button>
-                    )}
+          {/* TAB: NEW SUBMISSION + WRITING GUIDE */}
+          {tab === 'new' && renderSubmissionForm()}
+
+          {/* TAB: SETTINGS */}
+          {tab === 'settings' && (
+            <WorkspaceSettings
+              uid={firebaseUid}
+              email={user.email}
+              profile={wsProfile}
+              syncError={wsSyncError}
+              onToast={showNotice}
+            />
+          )}
+
+          {/* TAB: NOTIFICATIONS */}
+          {tab === 'notifications' && (
+            <div className="bg-white border border-[#E5DFD3] divide-y divide-[#E5DFD3]">
+              {notifications.length === 0 ? (
+                <div className="p-8 text-sm text-[#5B6676]">No editorial notifications yet.</div>
+              ) : (
+                notifications.map((n) => (
+                  <div key={n.id} className="p-5 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#5B6676] tabular-nums">
+                      <span>{n.created_at}</span>
+                      <span>{n.delivery_status === 'sent' ? 'Email Sent' : 'Recorded in Inbox'}</span>
+                    </div>
+                    <div className="font-semibold text-sm text-[#0B192C]">{n.subject}</div>
+                    <p className="text-xs text-[#333D4B]">{n.body_preview}</p>
                   </div>
-                </div>
-              );
-            })
+                ))
+              )}
+            </div>
           )}
         </div>
-      )}
-
-      {/* TAB: NEW SUBMISSION + WRITING GUIDE */}
-      {tab === 'new' && renderSubmissionForm()}
-
-      {/* TAB: AUTHOR BIO & PROFILE PHOTO */}
-      {tab === 'profile' && (
-        <ProfileSettingsPanel
-          heading="Author / Publisher Biography & Profile Photograph"
-          description="Your saved author biography pre-fills your manuscript submissions and appears in the “About the Author” box on your published articles."
-          publicVisibilityNote="Whenever your submitted research paper, legal article, or blog is published on JurisNova Law Review, your Author Bio and photograph are displayed alongside your work."
-        />
-      )}
-
-      {/* TAB: NOTIFICATIONS */}
-      {tab === 'notifications' && (
-        <div className="bg-white border border-[#E5DFD3] divide-y divide-[#E5DFD3]">
-          {notifications.length === 0 ? (
-            <div className="p-8 text-sm text-[#5B6676]">No editorial notifications yet.</div>
-          ) : (
-            notifications.map((n) => (
-              <div key={n.id} className="p-5 space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#5B6676] tabular-nums">
-                  <span>{n.created_at}</span>
-                  <span>{n.delivery_status === 'sent' ? 'Email Sent' : 'Recorded in Inbox'}</span>
-                </div>
-                <div className="font-semibold text-sm text-[#0B192C]">{n.subject}</div>
-                <p className="text-xs text-[#333D4B]">{n.body_preview}</p>
-              </div>
-            ))
-          )}
-        </div>
-      )}
+      </div>
 
       {/* REVISION UPLOAD MODAL */}
       {revisingSub && (

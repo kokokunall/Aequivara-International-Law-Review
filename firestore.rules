@@ -1,0 +1,222 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalFolderId(data) {
+      return !('folderId' in data)
+        || data.folderId == null
+        || (data.folderId is string && data.folderId.size() >= 1 && data.folderId.size() <= 128);
+    }
+
+    function isValidEmailFormat(val) {
+      return val is string
+        && val.size() >= 5
+        && val.size() <= 254
+        && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$');
+    }
+
+    function isNotSelfEmail(email) {
+      return !(request.auth.token.email is string)
+        || email.lower() != request.auth.token.email.lower();
+    }
+
+    function isValidUserCreate(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'plan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'plan', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isNonEmptyString(data.displayName, 120)
+        && data.email is string
+        && data.email.size() <= 254
+        && data.plan == 'free'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserUpdate(data, prev) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'plan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'plan', 'createdAt', 'updatedAt'])
+        && data.uid == prev.uid
+        && data.email == prev.email
+        && data.plan == prev.plan
+        && data.createdAt == prev.createdAt
+        && isNonEmptyString(data.displayName, 120)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFolderCreate(data) {
+      return data.keys().hasAll(['name', 'description', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'description', 'color', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.name, 100)
+        && data.description is string
+        && data.description.size() <= 500
+        && isNonEmptyString(data.color, 32)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFolderUpdate(data, prev) {
+      return isValidFolderCreate(data)
+        && data.createdAt == prev.createdAt;
+    }
+
+    function isValidFileCreate(data) {
+      return data.keys().hasAll([
+          'name',
+          'originalName',
+          'fileType',
+          'mimeType',
+          'size',
+          'folderId',
+          'downloadURL',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'originalName',
+          'fileType',
+          'mimeType',
+          'size',
+          'folderId',
+          'downloadURL',
+          'storagePath',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isNonEmptyString(data.name, 200)
+        && isNonEmptyString(data.originalName, 240)
+        && isNonEmptyString(data.fileType, 40)
+        && isNonEmptyString(data.mimeType, 128)
+        && data.size is int
+        && data.size > 0
+        && data.size <= 10485760
+        && isOptionalFolderId(data)
+        && data.downloadURL is string
+        && data.downloadURL.size() <= 2048
+        && data.downloadURL.matches('^https://.*')
+        && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 512))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFileUpdate(data, prev) {
+      return isValidFileCreate(data)
+        && data.originalName == prev.originalName
+        && data.mimeType == prev.mimeType
+        && data.size == prev.size
+        && data.downloadURL == prev.downloadURL
+        && data.createdAt == prev.createdAt
+        && ((!('storagePath' in prev) && !('storagePath' in data)) || data.storagePath == prev.storagePath);
+    }
+
+    function isValidNoteCreate(data) {
+      return data.keys().hasAll([
+          'title',
+          'content',
+          'color',
+          'isPinned',
+          'folderId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'content',
+          'color',
+          'isPinned',
+          'folderId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isNonEmptyString(data.title, 200)
+        && data.content is string
+        && data.content.size() <= 100000
+        && isNonEmptyString(data.color, 32)
+        && data.isPinned is bool
+        && isOptionalFolderId(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNoteUpdate(data, prev) {
+      return isValidNoteCreate(data)
+        && data.createdAt == prev.createdAt;
+    }
+
+    function isValidTeamMemberCreate(data) {
+      return data.keys().hasAll(['name', 'email', 'role', 'status', 'invitedAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'role', 'status', 'invitedAt', 'updatedAt'])
+        && isNonEmptyString(data.name, 120)
+        && isValidEmailFormat(data.email)
+        && isNotSelfEmail(data.email)
+        && data.role in ['Editor', 'Viewer']
+        && data.status == 'pending'
+        && data.invitedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamMemberUpdate(data, prev) {
+      return data.keys().hasAll(['name', 'email', 'role', 'status', 'invitedAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'role', 'status', 'invitedAt', 'updatedAt'])
+        && isNonEmptyString(data.name, 120)
+        && isValidEmailFormat(data.email)
+        && isNotSelfEmail(data.email)
+        && data.role in ['Editor', 'Viewer']
+        && data.status in ['pending', 'revoked']
+        && data.invitedAt == prev.invitedAt
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidUserCreate(request.resource.data, uid);
+      allow update: if isOwner(uid) && isValidUserUpdate(request.resource.data, resource.data);
+      allow delete: if isOwner(uid);
+
+      match /folders/{folderId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidFolderCreate(request.resource.data);
+        allow update: if isOwner(uid) && isValidFolderUpdate(request.resource.data, resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      match /files/{fileId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidFileCreate(request.resource.data);
+        allow update: if isOwner(uid) && isValidFileUpdate(request.resource.data, resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      match /notes/{noteId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidNoteCreate(request.resource.data);
+        allow update: if isOwner(uid) && isValidNoteUpdate(request.resource.data, resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      match /teamMembers/{memberId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidTeamMemberCreate(request.resource.data);
+        allow update: if isOwner(uid) && isValidTeamMemberUpdate(request.resource.data, resource.data);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

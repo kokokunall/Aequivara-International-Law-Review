@@ -1,0 +1,114 @@
+{
+  "projectId": "jurisnova-law-review",
+  "auth": {
+    "providers": ["password"]
+  },
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private workspace owner account profile stored strictly under users/{uid}.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "plan": { "type": "string", "enum": ["free", "standard", "pro"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "plan", "createdAt", "updatedAt"]
+    },
+    "Folder": {
+      "title": "Folder",
+      "description": "User-scoped folder for organizing uploaded research files and workspace notes.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "color": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "color", "createdAt", "updatedAt"]
+    },
+    "FileItem": {
+      "title": "FileItem",
+      "description": "Metadata for a binary file stored in Firebase Storage under the owner's UID.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "originalName": { "type": "string" },
+        "fileType": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "size": { "type": "integer" },
+        "folderId": { "type": ["string", "null"] },
+        "downloadURL": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "originalName",
+        "fileType",
+        "mimeType",
+        "size",
+        "folderId",
+        "downloadURL",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "Private legal research note owned by a single authenticated user.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "color": { "type": "string" },
+        "isPinned": { "type": "boolean" },
+        "folderId": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "content", "color", "isPinned", "folderId", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Workspace collaborator invitation record managed by the workspace owner.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["Owner", "Admin", "Editor", "Viewer"] },
+        "status": { "type": "string", "enum": ["pending", "active", "revoked"] },
+        "invitedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "status", "invitedAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private workspace user profile keyed by Firebase Auth UID."
+    },
+    "/users/{uid}/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/Folder" },
+      "description": "Private folders owned by uid."
+    },
+    "/users/{uid}/files/{fileId}": {
+      "schema": { "$ref": "#/entities/FileItem" },
+      "description": "File metadata pointing to authenticated Firebase Storage uploads."
+    },
+    "/users/{uid}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "Private user notes with pin, color, and folder metadata."
+    },
+    "/users/{uid}/teamMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Collaborator invitation records scoped to the owner's workspace."
+    }
+  }
+}

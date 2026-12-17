@@ -1,11 +1,15 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   apiRequest,
+  getAuthToken,
   setAuthToken,
   type PublicBootstrapData,
   type UserProfile,
 } from '../lib/api';
 import { BRAND } from '../lib/constants';
+import { auth } from '../lib/firebase';
+import { buildFirebaseUserProfile } from '../lib/firebaseAuthErrors';
 
 function getMountBase(): string {
   if (typeof window === 'undefined') return '';
@@ -172,6 +176,7 @@ interface AppContextValue {
   loadingBootstrap: boolean;
   refreshBootstrap: () => Promise<void>;
   user: UserProfile | null;
+  authReady: boolean;
   setSession: (token: string | null, user: UserProfile | null) => void;
   logout: () => Promise<void>;
   notice: { type: 'success' | 'error'; text: string } | null;
@@ -191,6 +196,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const [loadingBootstrap, setLoadingBootstrap] = useState<boolean>(!staticMode);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const authSourceRef = useRef<'firebase' | 'server' | null>(null);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const resolveHref = useCallback((to: string) => {
@@ -255,7 +262,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     refreshBootstrap();
   }, [refreshBootstrap]);
 
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      setAuthReady(true);
+      if (firebaseUser) {
+        authSourceRef.current = 'firebase';
+        setAuthToken(null);
+        setUser(buildFirebaseUserProfile(firebaseUser));
+      } else if (authSourceRef.current !== 'server') {
+        authSourceRef.current = null;
+        setUser(null);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
   const setSession = useCallback((token: string | null, nextUser: UserProfile | null) => {
+    authSourceRef.current = token ? 'server' : nextUser ? 'firebase' : null;
     setAuthToken(token);
     setUser(nextUser);
   }, []);
@@ -266,14 +289,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await apiRequest('/api/auth/logout', { method: 'POST' });
+      await signOut(auth);
     } catch {
-      // Ignore logout network error and clear local memory state
+      // Ignore Firebase signOut error and clear state cleanly
     }
+    if (getAuthToken()) {
+      try {
+        await apiRequest('/api/auth/logout', { method: 'POST' });
+      } catch {
+        // Ignore logout network error and clear local memory state
+      }
+    }
+    authSourceRef.current = null;
     setAuthToken(null);
     setUser(null);
     setNotice({ type: 'success', text: 'You have been signed out securely.' });
-    navigate('/');
+    navigate('/auth');
   }, [navigate]);
 
   const clearNotice = useCallback(() => setNotice(null), []);
@@ -295,6 +326,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loadingBootstrap,
         refreshBootstrap,
         user,
+        authReady,
         setSession,
         logout,
         notice,

@@ -2,6 +2,7 @@ import type { EditorialPermission, PublicationTier, UserRole } from './constants
 
 export interface UserProfile {
   id: number;
+  firebaseUid?: string;
   email: string;
   fullName: string;
   role: UserRole;

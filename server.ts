@@ -3491,6 +3491,14 @@ async function startServer() {
   const PORT = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
 
+  app.get('/api/workspace/capabilities', (_req, res) => {
+    res.json({
+      smtpConfigured: isSmtpConfigured(),
+      adminSdkConfigured: false,
+      invitationMode: 'pending_record_only',
+    });
+  });
+
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
