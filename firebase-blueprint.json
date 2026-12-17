@@ -1,7 +1,12 @@
 {
   "projectId": "jurisnova-law-review",
   "auth": {
-    "providers": ["password"]
+    "providers": ["password"],
+    "customClaims": {
+      "founder": "boolean (exclusive to kunal2005singhh@gmail.com via Firebase Admin SDK)",
+      "role": "string ('founder' | 'managing_editor' | 'editor' | 'reviewer' | 'author')",
+      "permissions": "string[]"
+    }
   },
   "entities": {
     "UserProfile": {
@@ -87,6 +92,126 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "email", "role", "status", "invitedAt", "updatedAt"]
+    },
+    "AdminIdentity": {
+      "title": "AdminIdentity",
+      "description": "Server-provisioned Founder identity registry (Admin SDK write only).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "founder": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["founder"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "founder", "role", "updatedAt"]
+    },
+    "UserGovernance": {
+      "title": "UserGovernance",
+      "description": "Server-authoritative account roles, editorial permissions, and suspension status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["founder", "managing_editor", "editor", "reviewer", "author"] },
+        "permissions": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "status", "updatedAt"]
+    },
+    "Manuscript": {
+      "title": "Manuscript",
+      "description": "Editorial workflow manuscript record with reviewer assignments and status history.",
+      "type": "object",
+      "properties": {
+        "trackingId": { "type": "string" },
+        "title": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorEmail": { "type": "string" },
+        "category": { "type": "string" },
+        "contentType": { "type": "string", "enum": ["research_paper", "legal_article", "legal_blog"] },
+        "abstract": { "type": "string" },
+        "bodyText": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "submitted", "under_review", "revision_required", "accepted", "rejected", "published"]
+        },
+        "assignedEditorUid": { "type": "string" },
+        "assignedEditorName": { "type": "string" },
+        "reviewNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "authorName", "authorEmail", "status", "createdAt", "updatedAt"]
+    },
+    "PublishedArticle": {
+      "title": "PublishedArticle",
+      "description": "Published or featured legal article, research paper, or blog item.",
+      "type": "object",
+      "properties": {
+        "manuscriptId": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["research_paper", "article", "blog"] },
+        "category": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorEmail": { "type": "string" },
+        "abstract": { "type": "string" },
+        "bodyText": { "type": "string" },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "unpublished", "draft"] },
+        "publishedAt": { "type": ["string", "null"], "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "type", "authorName", "status", "updatedAt"]
+    },
+    "EditorialTeamMember": {
+      "title": "EditorialTeamMember",
+      "description": "Journal editorial board member or reviewer invited by the Founder.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["Managing Editor", "Section Editor", "Peer Reviewer", "Editorial Assistant"] },
+        "permissions": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["pending", "active", "suspended"] },
+        "invitedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "status", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Website announcements, homepage banner, publication metadata, and submission guidelines.",
+      "type": "object",
+      "properties": {
+        "announcements": { "type": "array" },
+        "homepage": { "type": "object" },
+        "publicationInfo": { "type": "object" },
+        "submissionGuidelines": { "type": "string" },
+        "contactInfo": { "type": "object" },
+        "settings": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit trail written exclusively by the trusted backend.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetRecord": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "metadata": { "type": "object" }
+      },
+      "required": ["actorUid", "action", "targetRecord", "timestamp"]
     }
   },
   "firestore": {
@@ -109,6 +234,38 @@
     "/users/{uid}/teamMembers/{memberId}": {
       "schema": { "$ref": "#/entities/TeamMember" },
       "description": "Collaborator invitation records scoped to the owner's workspace."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminIdentity" },
+      "description": "Server-provisioned Founder identity registry (client writes forbidden)."
+    },
+    "/userGovernance/{uid}": {
+      "schema": { "$ref": "#/entities/UserGovernance" },
+      "description": "Server-controlled user roles, editorial permissions, and account status."
+    },
+    "/manuscripts/{manuscriptId}": {
+      "schema": { "$ref": "#/entities/Manuscript" },
+      "description": "Submitted manuscripts under editorial and Founder review."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/PublishedArticle" },
+      "description": "Published legal articles, research papers, and blogs."
+    },
+    "/teamMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/EditorialTeamMember" },
+      "description": "Journal editorial board roster and invitations managed by Founder."
+    },
+    "/editors/{editorId}": {
+      "schema": { "$ref": "#/entities/EditorialTeamMember" },
+      "description": "Active editorial board directory."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Journal homepage content, announcements, and guidelines."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative audit trail (Admin SDK writes only)."
     }
   }
 }

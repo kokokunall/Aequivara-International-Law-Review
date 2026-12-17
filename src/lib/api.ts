@@ -1,9 +1,12 @@
 import type { EditorialPermission, PublicationTier, UserRole } from './constants';
+import { auth } from './firebase';
 
 export interface UserProfile {
   id: number;
   firebaseUid?: string;
   email: string;
+  emailVerified?: boolean;
+  isVerifiedFounder?: boolean;
   fullName: string;
   role: UserRole;
   permissions: EditorialPermission[];
@@ -115,6 +118,18 @@ export function getAuthToken(): string | null {
   return authToken;
 }
 
+export async function resolveBearerToken(forceRefresh = false): Promise<string | null> {
+  if (authToken) return authToken;
+  if (auth.currentUser) {
+    try {
+      return await auth.currentUser.getIdToken(forceRefresh);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 const API_BASE = (
   ((import.meta.env as Record<string, unknown>).VITE_API_BASE_URL as string | undefined) || ''
 ).replace(/\/+$/, '');
@@ -125,17 +140,30 @@ export function resolveApiUrl(path: string): string {
   return API_BASE ? `${API_BASE}${cleanPath}` : cleanPath;
 }
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export async function apiRequest<T = any>(
   url: string,
   options: {
     method?: string;
     body?: unknown;
     formData?: FormData;
+    forceTokenRefresh?: boolean;
   } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {};
-  if (authToken) {
-    headers['Authorization'] = `Bearer ${authToken}`;
+  const bearer = await resolveBearerToken(options.forceTokenRefresh);
+  if (bearer) {
+    headers['Authorization'] = `Bearer ${bearer}`;
   }
   if (options.body !== undefined && !options.formData) {
     headers['Content-Type'] = 'application/json';
@@ -152,19 +180,25 @@ export async function apiRequest<T = any>(
   const data = isJson ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
     if (!isJson) {
-      throw new Error(
-        'Backend server could not be reached at this address. Please ensure the live JurisNova server is running.'
+      throw new ApiError(
+        'Backend server could not be reached at this address. Please ensure the live JurisNova server is running.',
+        res.status
       );
     }
-    throw new Error(data.error || `Request failed (${res.status})`);
+    throw new ApiError(
+      data.error || `Request failed (${res.status})`,
+      res.status,
+      typeof data.code === 'string' ? data.code : undefined
+    );
   }
   return data as T;
 }
 
 export async function downloadProtectedFile(fileId: string, filename: string): Promise<void> {
   const headers: Record<string, string> = {};
-  if (authToken) {
-    headers['Authorization'] = `Bearer ${authToken}`;
+  const bearer = await resolveBearerToken(false);
+  if (bearer) {
+    headers['Authorization'] = `Bearer ${bearer}`;
   }
   const res = await fetch(resolveApiUrl(`/api/files/${encodeURIComponent(fileId)}`), { headers });
   if (!res.ok) {

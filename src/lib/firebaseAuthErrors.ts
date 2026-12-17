@@ -1,4 +1,15 @@
 import type { UserProfile } from './api';
+import { BRAND, type EditorialPermission, type UserRole } from './constants';
+
+const DESIGNATED_FOUNDER_EMAIL = 'kunal2005singhh@gmail.com';
+const ALLOWED_EDITORIAL_ROLES = new Set<UserRole>(['managing_editor', 'editor', 'reviewer']);
+const ALLOWED_PERMISSIONS = new Set<EditorialPermission>([
+  'research_paper_editor',
+  'legal_article_editor',
+  'blog_editor',
+  'reviewer',
+  'managing_editor',
+]);
 
 const INVALID_CREDENTIALS_CODES = new Set([
   'auth/invalid-credential',
@@ -35,18 +46,50 @@ export function mapFirebaseAuthError(err: unknown): string {
   return 'Authentication failed.';
 }
 
-export function buildFirebaseUserProfile(firebaseUser: {
-  uid: string;
-  email: string | null;
-}): UserProfile {
-  const email = firebaseUser.email || '';
+export function buildFirebaseUserProfile(
+  firebaseUser: {
+    uid: string;
+    email: string | null;
+    emailVerified?: boolean;
+    displayName?: string | null;
+  },
+  claims?: Record<string, unknown>
+): UserProfile {
+  const email = (firebaseUser.email || '').trim().toLowerCase();
+  const emailVerified = firebaseUser.emailVerified === true;
+  const isVerifiedFounder =
+    claims?.founder === true &&
+    emailVerified &&
+    email === DESIGNATED_FOUNDER_EMAIL;
+
+  let role: UserRole = 'author';
+  if (isVerifiedFounder) {
+    role = 'founder';
+  } else if (
+    typeof claims?.role === 'string' &&
+    ALLOWED_EDITORIAL_ROLES.has(claims.role as UserRole)
+  ) {
+    role = claims.role as UserRole;
+  }
+
+  const permissions = Array.isArray(claims?.permissions)
+    ? claims.permissions.filter(
+        (p): p is EditorialPermission =>
+          typeof p === 'string' && ALLOWED_PERMISSIONS.has(p as EditorialPermission)
+      )
+    : [];
+
   return {
     id: 0,
     firebaseUid: firebaseUser.uid,
-    email,
-    fullName: 'Author',
-    role: 'author',
-    permissions: [],
+    email: firebaseUser.email || '',
+    emailVerified,
+    isVerifiedFounder,
+    fullName:
+      firebaseUser.displayName?.trim() ||
+      (isVerifiedFounder ? BRAND.founder : 'Author'),
+    role,
+    permissions,
     affiliation: '',
     bio: '',
     status: 'active',

@@ -42,7 +42,7 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
   }, [mode]);
 
   const redirectForRole = (targetUser: UserProfile) => {
-    if (targetUser.role === 'founder') {
+    if (targetUser.role === 'founder' && targetUser.isVerifiedFounder) {
       navigate('/founder-console');
     } else if (['managing_editor', 'editor', 'reviewer'].includes(targetUser.role)) {
       navigate('/dashboard/editor');
@@ -63,7 +63,8 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
     setLoading(true);
     try {
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-      const profile = buildFirebaseUserProfile(cred.user);
+      const tokenResult = await cred.user.getIdTokenResult();
+      const profile = buildFirebaseUserProfile(cred.user, tokenResult.claims);
       setSession(null, profile);
       showNotice('success', 'Signed in successfully.');
       redirectForRole(profile);
@@ -80,7 +81,8 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
     setLoading(true);
     try {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      const profile = buildFirebaseUserProfile(cred.user);
+      const tokenResult = await cred.user.getIdTokenResult();
+      const profile = buildFirebaseUserProfile(cred.user, tokenResult.claims);
       setSession(null, profile);
       showNotice('success', 'Account created and signed in.');
       redirectForRole(profile);
@@ -248,19 +250,8 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
           </form>
         )}
 
-        <div className="pt-4 border-t border-[#E5DFD3] text-xs text-[#5B6676] flex items-center justify-between gap-2">
-          <span>
-            {bootstrap && !bootstrap.founderActivated && !bootstrap.founderPasswordConfigured
-              ? `Initial Founder Console setup pending for ${BRAND.founder}.`
-              : `Publisher & Owner Portal (${BRAND.founder})`}
-          </span>
-          <button
-            type="button"
-            onClick={() => navigate('/founder-console')}
-            className="font-semibold text-[#0B192C] underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Founder Console
-          </button>
+        <div className="pt-4 border-t border-[#E5DFD3] text-xs text-[#5B6676] text-center">
+          Protected by Firebase Authentication · {BRAND.fullName} ({BRAND.abbreviation})
         </div>
       </div>
     </div>

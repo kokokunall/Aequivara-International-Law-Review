@@ -10,6 +10,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isFounder() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.founder == true
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'kunal2005singhh@gmail.com';
+    }
+
     function isNonEmptyString(val, maxLen) {
       return val is string && val.size() >= 1 && val.size() <= maxLen;
     }
@@ -180,8 +188,19 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidEditorialTeamWrite(data) {
+      return data.keys().hasAll(['name', 'email', 'role', 'status', 'updatedAt'])
+        && isNonEmptyString(data.name, 120)
+        && isValidEmailFormat(data.email)
+        && data.email.lower() != 'kunal2005singhh@gmail.com'
+        && data.role in ['Managing Editor', 'Section Editor', 'Peer Reviewer', 'Editorial Assistant']
+        && data.status in ['pending', 'active', 'suspended']
+        && data.updatedAt is timestamp;
+    }
+
+    // Existing User Workspace & Subcollections (Preserved & Untouched)
     match /users/{uid} {
-      allow read: if isOwner(uid);
+      allow read: if isOwner(uid) || isFounder();
       allow create: if isOwner(uid) && isValidUserCreate(request.resource.data, uid);
       allow update: if isOwner(uid) && isValidUserUpdate(request.resource.data, resource.data);
       allow delete: if isOwner(uid);
@@ -213,6 +232,71 @@ service cloud.firestore {
         allow update: if isOwner(uid) && isValidTeamMemberUpdate(request.resource.data, resource.data);
         allow delete: if isOwner(uid);
       }
+    }
+
+    // Server-provisioned Founder registry & RBAC governance (client writes strictly forbidden)
+    match /admins/{uid} {
+      allow read: if isFounder() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /userGovernance/{uid} {
+      allow read: if isOwner(uid) || isFounder();
+      allow write: if false;
+    }
+
+    // Journal Editorial Governance Collections
+    match /manuscripts/{manuscriptId} {
+      allow read: if isFounder()
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.status in ['draft', 'submitted']
+        && isNonEmptyString(request.resource.data.title, 300);
+      allow update: if isFounder()
+        || (isSignedIn()
+          && resource.data.authorUid == request.auth.uid
+          && request.resource.data.authorUid == resource.data.authorUid
+          && resource.data.status in ['draft', 'revision_required']
+          && request.resource.data.status in ['draft', 'submitted']);
+      allow delete: if isFounder();
+    }
+
+    match /articles/{articleId} {
+      allow read: if resource.data.status == 'published' || isFounder();
+      allow create, update, delete: if isFounder();
+    }
+
+    match /teamMembers/{memberId} {
+      allow read: if isFounder()
+        || (isSignedIn()
+          && request.auth.token.email is string
+          && resource.data.email == request.auth.token.email.lower());
+      allow create, update: if isFounder() && isValidEditorialTeamWrite(request.resource.data);
+      allow delete: if isFounder();
+    }
+
+    match /editors/{editorId} {
+      allow read: if resource.data.status == 'active' || isFounder();
+      allow create, update: if isFounder() && isValidEditorialTeamWrite(request.resource.data);
+      allow delete: if isFounder();
+    }
+
+    match /platformSettings/{settingId} {
+      allow read: if true;
+      allow write: if isFounder();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isFounder()
+        || (isSignedIn() && resource.data.recipientUid == request.auth.uid);
+      allow write: if isFounder();
+    }
+
+    // Immutable audit trail written exclusively by trusted Admin SDK backend
+    match /auditLogs/{logId} {
+      allow read: if isFounder();
+      allow write: if false;
     }
 
     match /{document=**} {

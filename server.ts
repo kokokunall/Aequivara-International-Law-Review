@@ -58,14 +58,46 @@ import {
   sendJournalEmail,
 } from './server/email';
 import { buildFormattedJournalPdf } from './server/pdf';
+import { FIREBASE_PROJECT_ID } from './server/firebaseAdmin';
+import { parseAllowedCorsOrigins } from './server/founderPolicy';
+import { createFounderRouter } from './server/founderRoutes';
 
 dotenv.config();
 initializeDatabase();
 
 const app = express();
 app.set('trust proxy', 1);
+
+const allowedCorsOrigins = parseAllowedCorsOrigins(process.env.ALLOWED_ORIGINS);
+app.use((req, res, next) => {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.replace(/\/+$/, '') : '';
+  const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  if (origin && (isLocalOrigin || allowedCorsOrigins.includes(origin))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'jurisnova-backend',
+    firebaseProjectId: FIREBASE_PROJECT_ID,
+  });
+});
+
+app.use('/api/founder/admin', createFounderRouter());
 
 // Allowed document MIME / extensions for manuscripts, CVs & receipts
 const DOC_EXTS = new Set(['.pdf', '.doc', '.docx']);
@@ -3495,6 +3527,8 @@ async function startServer() {
     res.json({
       smtpConfigured: isSmtpConfigured(),
       adminSdkConfigured: false,
+      adminSdkAdcConfigured: true,
+      firebaseProjectId: FIREBASE_PROJECT_ID,
       invitationMode: 'pending_record_only',
     });
   });

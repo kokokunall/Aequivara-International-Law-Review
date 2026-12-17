@@ -17,7 +17,6 @@ const SITE_PAGES_INDEX = [
   { label: 'Editorial Board', to: '/editorial-board', keywords: 'editorial board editors reviewers' },
   { label: 'Apply for Editorial Position', to: '/apply-editor', keywords: 'apply editor join board' },
   { label: 'Founder & Publisher — Kunal Koko', to: '/founder', keywords: 'founder publisher kunal koko legal publications' },
-  { label: 'Founder Console (Owner Portal)', to: '/founder-console', keywords: 'founder console admin owner kunal' },
   { label: 'About JurisNova Law Review', to: '/about', keywords: 'about mission identity' },
   { label: 'Aims & Scope (15 Legal Categories)', to: '/aims-and-scope', keywords: 'aims scope categories constitutional corporate' },
   { label: 'Peer Review Policy', to: '/peer-review-policy', keywords: 'double blind peer review policy' },
@@ -86,19 +85,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const editorialEmail = bootstrap?.settings.editorialEmail || BRAND.defaultEditorialEmail;
 
-  const dashboardRoute =
-    user?.role === 'founder'
-      ? '/founder-console'
-      : user && ['managing_editor', 'editor', 'reviewer'].includes(user.role)
-        ? '/dashboard/editor'
-        : '/dashboard/author';
+  const isVerifiedFounder = user?.role === 'founder' && user?.isVerifiedFounder === true;
 
-  const dashboardLabel =
-    user?.role === 'founder'
-      ? 'Founder Console'
-      : user && ['managing_editor', 'editor', 'reviewer'].includes(user.role)
-        ? 'Editor Portal'
-        : 'Author Portal';
+  const dashboardRoute = isVerifiedFounder
+    ? '/founder-console'
+    : user && ['managing_editor', 'editor', 'reviewer'].includes(user.role)
+      ? '/dashboard/editor'
+      : '/dashboard/author';
+
+  const dashboardLabel = isVerifiedFounder
+    ? 'Founder Console'
+    : user && ['managing_editor', 'editor', 'reviewer'].includes(user.role)
+      ? 'Editor Portal'
+      : 'Author Portal';
 
   const navItems = [
     { label: 'Current Issue', to: '/current-issue' },
@@ -607,7 +606,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   ['Privacy Policy', '/privacy-policy'],
                   ['Terms & Conditions', '/terms'],
                   ['Contact Us', '/contact'],
-                  ['Founder Console', '/founder-console'],
                 ].map(([label, to]) => (
                   <li key={to}>
                     <a
@@ -628,13 +626,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
               © {new Date().getFullYear()} {BRAND.fullName} ({BRAND.abbreviation}) · {BRAND.publisher}. All rights reserved.
             </p>
             <div className="flex items-center gap-5">
-              <a
-                href={resolveHref('/founder-console')}
-                onClick={(e) => handleLink(e, '/founder-console')}
-                className="text-[#C8A45D] hover:text-[#E8D9B5] editorial-transition"
-              >
-                Founder Console
-              </a>
+              {isVerifiedFounder && (
+                <a
+                  href={resolveHref('/founder-console')}
+                  onClick={(e) => handleLink(e, '/founder-console')}
+                  className="text-[#C8A45D] hover:text-[#E8D9B5] editorial-transition"
+                >
+                  Founder Console
+                </a>
+              )}
               {user && (
                 <button
                   type="button"

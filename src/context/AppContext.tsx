@@ -178,6 +178,7 @@ interface AppContextValue {
   user: UserProfile | null;
   authReady: boolean;
   setSession: (token: string | null, user: UserProfile | null) => void;
+  refreshFounderClaims: () => Promise<UserProfile | null>;
   logout: () => Promise<void>;
   notice: { type: 'success' | 'error'; text: string } | null;
   showNotice: (type: 'success' | 'error', text: string) => void;
@@ -263,18 +264,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [refreshBootstrap]);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      setAuthReady(true);
+    let mounted = true;
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!mounted) return;
       if (firebaseUser) {
         authSourceRef.current = 'firebase';
         setAuthToken(null);
-        setUser(buildFirebaseUserProfile(firebaseUser));
-      } else if (authSourceRef.current !== 'server') {
-        authSourceRef.current = null;
-        setUser(null);
+        try {
+          const tokenResult = await firebaseUser.getIdTokenResult();
+          if (!mounted) return;
+          setUser(buildFirebaseUserProfile(firebaseUser, tokenResult.claims));
+        } catch {
+          if (!mounted) return;
+          setUser(buildFirebaseUserProfile(firebaseUser));
+        }
+        setAuthReady(true);
+      } else {
+        if (authSourceRef.current !== 'server') {
+          authSourceRef.current = null;
+          setUser(null);
+        }
+        setAuthReady(true);
       }
     });
-    return () => unsubscribe();
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const refreshFounderClaims = useCallback(async (): Promise<UserProfile | null> => {
+    const current = auth.currentUser;
+    if (!current) return null;
+    await current.reload().catch(() => {});
+    const tokenResult = await current.getIdTokenResult(true);
+    const updated = buildFirebaseUserProfile(current, tokenResult.claims);
+    authSourceRef.current = 'firebase';
+    setAuthToken(null);
+    setUser(updated);
+    return updated;
   }, []);
 
   const setSession = useCallback((token: string | null, nextUser: UserProfile | null) => {
@@ -328,6 +356,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         user,
         authReady,
         setSession,
+        refreshFounderClaims,
         logout,
         notice,
         showNotice,

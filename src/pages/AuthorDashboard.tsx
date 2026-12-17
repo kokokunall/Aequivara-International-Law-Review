@@ -417,11 +417,13 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     try {
       if (inlineAuthMode === 'register') {
         const cred = await createUserWithEmailAndPassword(auth, authEmail.trim(), authPassword);
-        setSession(null, buildFirebaseUserProfile(cred.user));
+        const tokenResult = await cred.user.getIdTokenResult();
+        setSession(null, buildFirebaseUserProfile(cred.user, tokenResult.claims));
         showNotice('success', 'Account created and signed in. You may now submit your manuscript below.');
       } else {
         const cred = await signInWithEmailAndPassword(auth, authEmail.trim(), authPassword);
-        setSession(null, buildFirebaseUserProfile(cred.user));
+        const tokenResult = await cred.user.getIdTokenResult();
+        setSession(null, buildFirebaseUserProfile(cred.user, tokenResult.claims));
         showNotice('success', 'Signed in successfully. You may now submit your manuscript below.');
       }
     } catch (err) {
@@ -1245,7 +1247,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         </div>
 
         <div className="border-t border-[#E5DFD3] pt-3 space-y-2">
-          {user.role === 'founder' && (
+          {user.role === 'founder' && user.isVerifiedFounder && (
             <button
               type="button"
               onClick={() => navigate('/founder-console')}
