@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Download, FileText, Search, ShieldCheck } from 'lucide-react';
 import { BRAND, CONTENT_TYPE_LABELS, LEGAL_CATEGORIES } from '../lib/constants';
-import { getPublicArticleDisplayId, getPublicArticlePath } from '../lib/publicationUtils';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
 
@@ -41,7 +40,7 @@ export function ResearchPage() {
         p.abstract.toLowerCase().includes(q) ||
         p.keywords.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
-        getPublicArticleDisplayId(p).toLowerCase().includes(q)
+        p.tracking_id.toLowerCase().includes(q)
       );
     });
   }, [manuscripts, query, category, paperType]);
@@ -167,82 +166,71 @@ export function ResearchPage() {
           </div>
         ) : (
           <div className="bg-white border border-[#E5DFD3] divide-y divide-[#E5DFD3]">
-            {filtered.map((paper, index) => {
-              const displayId = getPublicArticleDisplayId(paper);
-              const paperPath = getPublicArticlePath(paper);
-              return (
-                <article key={paper.id} className="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6">
-                  <div className="lg:col-span-2 space-y-1.5 font-mono text-[11px] text-[#5B6676] tabular-nums">
-                    <div className="text-2xl font-serif font-semibold text-[#C8A45D]">
-                      {String(index + 1).padStart(2, '0')}
-                    </div>
-                    {displayId && (
-                      <div className="font-semibold text-[#0B192C]">{displayId}</div>
+            {filtered.map((paper, index) => (
+              <article key={paper.id} className="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-2 space-y-1.5 font-mono text-[11px] text-[#5B6676] tabular-nums">
+                  <div className="text-2xl font-serif font-semibold text-[#C8A45D]">
+                    {String(index + 1).padStart(2, '0')}
+                  </div>
+                  <div className="font-semibold text-[#0B192C]">{paper.tracking_id}</div>
+                  <div>{CONTENT_TYPE_LABELS[paper.content_type]}</div>
+                  <div className="text-[#8C6D2E]">{paper.category}</div>
+                  {paper.published_at && <div>{paper.published_at.slice(0, 10)}</div>}
+                </div>
+
+                <div className="lg:col-span-10 space-y-3">
+                  <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C] leading-snug">
+                    <a
+                      href={`/paper/${encodeURIComponent(paper.slug)}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(`/paper/${encodeURIComponent(paper.slug)}`);
+                      }}
+                      className="hover:text-[#8C6D2E] transition-colors"
+                    >
+                      {paper.title}
+                    </a>
+                  </h2>
+
+                  <div className="text-xs sm:text-sm text-[#333D4B]">
+                    <strong className="text-[#0B192C]">{paper.author_name}</strong>
+                    {paper.co_authors.length > 0 ? `, ${paper.co_authors.join(', ')}` : ''}
+                    {paper.author_affiliation && (
+                      <span className="text-[#5B6676]"> — {paper.author_affiliation}</span>
                     )}
-                    {paper.volume && paper.issue_number && (
-                      <div>
-                        Vol. {paper.volume}, Issue {paper.issue_number}
-                      </div>
-                    )}
-                    <div>{CONTENT_TYPE_LABELS[paper.content_type]}</div>
-                    <div className="text-[#8C6D2E]">{paper.category}</div>
-                    {paper.published_at && <div>{paper.published_at.slice(0, 10)}</div>}
                   </div>
 
-                  <div className="lg:col-span-10 space-y-3">
-                    <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C] leading-snug">
+                  <p className="text-sm text-[#333D4B] leading-relaxed">{paper.abstract}</p>
+
+                  {paper.keywords && (
+                    <div className="text-xs text-[#5B6676]">
+                      <strong className="text-[#0B192C]">Keywords:</strong> {paper.keywords}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-4 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/paper/${encodeURIComponent(paper.slug)}`)}
+                      className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
+                    >
+                      Read Full Paper &amp; Citations
+                    </button>
+                    {paper.document_download_url && (
                       <a
-                        href={paperPath}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigate(paperPath);
-                        }}
-                        className="hover:text-[#8C6D2E] transition-colors"
+                        href={paper.document_download_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#C8A45D] bg-[#FAF8F3] text-[#0B192C] hover:bg-[#F2EDE2]"
                       >
-                        {paper.title}
+                        <Download size={13} className="text-[#8C6D2E]" />
+                        <span>Download Manuscript PDF</span>
                       </a>
-                    </h2>
-
-                    <div className="text-xs sm:text-sm text-[#333D4B]">
-                      <strong className="text-[#0B192C]">{paper.author_name}</strong>
-                      {paper.co_authors.length > 0 ? `, ${paper.co_authors.join(', ')}` : ''}
-                      {paper.author_affiliation && (
-                        <span className="text-[#5B6676]"> — {paper.author_affiliation}</span>
-                      )}
-                    </div>
-
-                    <p className="text-sm text-[#333D4B] leading-relaxed">{paper.abstract}</p>
-
-                    {paper.keywords && (
-                      <div className="text-xs text-[#5B6676]">
-                        <strong className="text-[#0B192C]">Keywords:</strong> {paper.keywords}
-                      </div>
                     )}
-
-                    <div className="flex flex-wrap items-center gap-4 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => navigate(paperPath)}
-                        className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
-                      >
-                        Read Full Paper &amp; Citations
-                      </button>
-                      {paper.document_download_url && (
-                        <a
-                          href={paper.document_download_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#C8A45D] bg-[#FAF8F3] text-[#0B192C] hover:bg-[#F2EDE2]"
-                        >
-                          <Download size={13} className="text-[#8C6D2E]" />
-                          <span>Download Manuscript PDF</span>
-                        </a>
-                      )}
-                    </div>
                   </div>
-                </article>
-              );
-            })}
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </div>

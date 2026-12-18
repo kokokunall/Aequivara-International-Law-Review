@@ -1,13 +1,8 @@
-import React, { useId } from 'react';
+import React, { useEffect, useId, useState } from 'react';
+import { Download, Printer, X } from 'lucide-react';
 import { BRAND } from '../lib/constants';
 import type { JournalIssue, PaperSummary } from '../lib/api';
-import {
-  buildFullVerifyUrl,
-  formatPublicationDateLabel,
-  getPublicArticleDisplayId,
-  getPublicArticleUrl,
-  normalizeCertificateId,
-} from '../lib/publicationUtils';
+import { downloadCertificatePdf, formatCertificateDate } from '../lib/certificatePdf';
 
 /**
  * Bespoke Aequivara International Law Review (AILR) Crest & Monogram.
@@ -186,208 +181,253 @@ export function JournalCover({
 
       <div className="relative z-10 pl-3 pt-4 border-t border-[#C8A45D]/30 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#CBD5E1] font-mono tabular-nums">
         <span>{issue.season_year}</span>
-        <span>Open Access Journal</span>
+        <span>ISSN: {BRAND.issn}</span>
       </div>
     </div>
   );
 }
 
 /**
- * Redesigned Official Publication Certificate modal & printable archival template.
- * Strictly omits ISSN placeholders and random Firebase document IDs.
- * Only ever rendered for formally published articles.
+ * Official archival Certificate of Publication modal with direct PDF download,
+ * print view, and exit controls (ISSN intentionally omitted).
  */
 export function PublicationCertificateModal({
   paper,
   onClose,
-  onVerifyNavigate,
 }: {
   paper: PaperSummary;
   onClose: () => void;
-  onVerifyNavigate?: (verifyPath: string) => void;
 }) {
-  const articleId = getPublicArticleDisplayId(paper);
-  const certificateId =
-    normalizeCertificateId(paper.certificate_id) ||
-    (articleId && /^AILR-\d{4}-\d{3,}$/i.test(articleId)
-      ? articleId.replace(/^AILR-/i, 'AILR-CERT-')
-      : '');
-  const permanentUrl = getPublicArticleUrl(paper);
-  const verifyPath = certificateId ? `/verify/${certificateId.toLowerCase()}` : '/verify';
-  const verifyUrl = certificateId ? buildFullVerifyUrl(certificateId) : '';
-  const pubDate = formatPublicationDateLabel(paper.published_at) || String(paper.publication_year || 2026);
-  const volLabel =
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+
+  useEffect(() => {
+    document.body.classList.add('cert-modal-open');
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.classList.remove('cert-modal-open');
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [onClose]);
+
+  const pubDate = formatCertificateDate(paper.published_at);
+  const authorList = [paper.author_name, ...(paper.co_authors || [])].filter(Boolean).join(', ');
+  const editionLabel =
     paper.volume && paper.issue_number
       ? `Volume ${paper.volume}, Issue ${paper.issue_number}`
       : paper.volume
         ? `Volume ${paper.volume}`
-        : 'Official Edition';
+        : '';
+
+  const handleDownloadPdf = async () => {
+    setDownloadError('');
+    setDownloading(true);
+    try {
+      await downloadCertificatePdf(paper);
+    } catch {
+      setDownloadError('Could not generate the PDF file. Please use Print to save as PDF.');
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#07111F]/85 flex items-center justify-center p-4 overflow-y-auto"
+      className="cert-modal-overlay fixed inset-0 z-50 bg-[#07111F]/85 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Certificate of Publication"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="bg-[#FAF8F3] max-w-4xl w-full border border-[#C8A45D] p-5 sm:p-8 relative shadow-2xl my-auto">
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-[#DFD7C8]">
-          <div>
-            <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-              Official Archival Credential
+      <div className="cert-modal-shell bg-[#FAF8F3] max-w-4xl w-full border border-[#C8A45D] p-3.5 sm:p-5 relative shadow-2xl my-auto">
+        {/* Top Action Bar (hidden when printing) */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-[#DFD7C8]">
+          <div className="min-w-0">
+            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#9C7932]">
+              Official Publication Credential
             </p>
-            <span className="text-sm font-semibold text-[#0B192C]">
-              Certificate of Publication{articleId ? ` — ${articleId}` : ''}
-            </span>
+            <p className="text-sm font-semibold text-[#0B192C] truncate">
+              Certificate of Publication
+              {paper.tracking_id ? (
+                <span className="font-mono font-normal text-[#5B6676]">
+                  {' '}· {paper.tracking_id}
+                </span>
+              ) : null}
+            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            {certificateId && onVerifyNavigate && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onVerifyNavigate(verifyPath);
-                }}
-                className="px-3.5 py-2 text-xs font-medium border border-[#C8A45D] bg-white text-[#0B192C] hover:bg-[#F2EDE2] transition-colors cursor-pointer"
-              >
-                Verify Online
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={downloading}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download size={14} />
+              <span>{downloading ? 'Preparing PDF...' : 'Download PDF'}</span>
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium border border-[#0B192C]/25 text-[#0B192C] hover:bg-[#F2EDE2] transition-colors cursor-pointer whitespace-nowrap"
             >
-              Print / Download PDF
+              <Printer size={14} />
+              <span>Print</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-2 text-xs font-medium border border-[#0B192C]/25 text-[#0B192C] hover:bg-[#F2EDE2] transition-colors cursor-pointer"
+              aria-label="Exit certificate"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#0B192C]/30 bg-white text-[#0B192C] hover:bg-[#F2EDE2] transition-colors cursor-pointer whitespace-nowrap"
             >
-              Close
+              <X size={14} />
+              <span>Exit</span>
             </button>
           </div>
         </div>
 
-        {/* Certificate Archival Canvas */}
-        <div className="border-[3px] border-[#0B192C] p-3 sm:p-4 bg-white relative">
-          <div className="border border-[#C8A45D] p-6 sm:p-10 text-center space-y-6 relative overflow-hidden">
-            {/* Subtle architectural corner rules */}
-            <div className="pointer-events-none absolute top-2.5 left-2.5 w-6 h-6 border-t-2 border-l-2 border-[#C8A45D]" />
-            <div className="pointer-events-none absolute top-2.5 right-2.5 w-6 h-6 border-t-2 border-r-2 border-[#C8A45D]" />
-            <div className="pointer-events-none absolute bottom-2.5 left-2.5 w-6 h-6 border-b-2 border-l-2 border-[#C8A45D]" />
-            <div className="pointer-events-none absolute bottom-2.5 right-2.5 w-6 h-6 border-b-2 border-r-2 border-[#C8A45D]" />
+        {downloadError && (
+          <div className="no-print mb-3 px-4 py-2.5 text-xs text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA]">
+            {downloadError}
+          </div>
+        )}
 
-            <div className="flex flex-col items-center space-y-3">
-              <AequivaraMonogram size={68} variant="navy" />
-              <div>
-                <p className="text-[11px] tracking-[0.26em] text-[#9C7932] uppercase font-sans font-semibold">
-                  {BRAND.publisher}
-                </p>
-                <h2 className="font-serif text-2xl sm:text-4xl font-semibold text-[#0B192C] tracking-[0.04em] mt-1">
-                  AEQUIVARA INTERNATIONAL LAW REVIEW
-                </h2>
-                <p className="text-xs italic font-serif text-[#5B6676] mt-1">
-                  “{BRAND.tagline}”
-                </p>
-              </div>
-            </div>
+        {/* Archival Certificate Sheet */}
+        <div className="cert-print-sheet border-[3px] border-[#0B192C] p-1.5 bg-white shadow-sm">
+          <div className="border border-[#0B192C]/40 p-1.5">
+            <div className="border border-[#C8A45D] px-6 py-7 sm:px-12 sm:py-8 text-center space-y-5 relative bg-white">
+              {/* Architectural Gold Corner Brackets */}
+              <div className="pointer-events-none absolute top-2.5 left-2.5 w-6 h-6 border-t-2 border-l-2 border-[#9C7932]" />
+              <div className="pointer-events-none absolute top-2.5 right-2.5 w-6 h-6 border-t-2 border-r-2 border-[#9C7932]" />
+              <div className="pointer-events-none absolute bottom-2.5 left-2.5 w-6 h-6 border-b-2 border-l-2 border-[#9C7932]" />
+              <div className="pointer-events-none absolute bottom-2.5 right-2.5 w-6 h-6 border-b-2 border-r-2 border-[#9C7932]" />
 
-            <div className="flex items-center justify-center gap-4">
-              <div className="h-px w-16 sm:w-28 bg-[#C8A45D]" />
-              <p className="font-serif text-lg sm:text-xl uppercase tracking-[0.22em] text-[#0B192C] font-semibold">
-                Certificate of Publication
-              </p>
-              <div className="h-px w-16 sm:w-28 bg-[#C8A45D]" />
-            </div>
-
-            <div className="space-y-3 max-w-2xl mx-auto">
-              <p className="text-sm text-[#333D4B]">
-                This certifies that the scholarly contribution titled
-              </p>
-              <h3 className="font-serif text-xl sm:text-2xl font-semibold text-[#0B192C] leading-snug">
-                “{paper.title}”
-              </h3>
-              <p className="text-sm text-[#333D4B] leading-relaxed">
-                authored by{' '}
-                <strong className="text-[#0B192C]">
-                  {[paper.author_name, ...(paper.co_authors || [])].filter(Boolean).join(', ')}
-                </strong>
-                {paper.author_affiliation ? (
-                  <span className="text-[#5B6676]"> ({paper.author_affiliation})</span>
-                ) : null}
-                , has undergone editorial review and has been officially published in{' '}
-                <strong className="text-[#0B192C]">{BRAND.fullName}</strong> ({volLabel}).
-              </p>
-            </div>
-
-            {/* Structured Publication Credentials (NO ISSN, NO random Firestore doc ID) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-y border-[#E5DFD3] py-5 text-xs font-mono tabular-nums">
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-[#9C7932] font-semibold">
-                  Article ID
-                </div>
-                <div className="text-sm font-bold text-[#0B192C] mt-1">
-                  {articleId || 'Published Record'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-[#9C7932] font-semibold">
-                  Volume &amp; Issue
-                </div>
-                <div className="text-sm font-semibold text-[#0B192C] mt-1">{volLabel}</div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-[#9C7932] font-semibold">
-                  Publication Date
-                </div>
-                <div className="text-sm font-semibold text-[#0B192C] mt-1">{pubDate}</div>
-              </div>
-            </div>
-
-            {/* Permanent Article URL & Certificate Verification ID */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left bg-[#FAF8F3] border border-[#E5DFD3] p-4 text-[11px]">
-              <div className="min-w-0">
-                <div className="font-mono uppercase tracking-wider text-[#5B6676] text-[10px]">
-                  Permanent Article URL
-                </div>
-                <div className="font-mono text-[#0B192C] break-all mt-0.5">{permanentUrl}</div>
-              </div>
-              <div className="min-w-0 sm:text-right">
-                <div className="font-mono uppercase tracking-wider text-[#5B6676] text-[10px]">
-                  Certificate Verification ID
-                </div>
-                <div className="font-mono font-bold text-[#9C7932] break-all mt-0.5">
-                  {certificateId || 'Official Editorial Archive'}
-                </div>
-                {verifyUrl && (
-                  <div className="text-[10px] text-[#5B6676] break-all mt-0.5">
-                    Verify: {verifyUrl}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Authorized Publisher & Editorial Signature Area */}
-            <div className="pt-6 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6 text-left">
-              <div>
-                <div className="w-44 border-b border-[#0B192C] pb-1 mb-1.5">
-                  <p className="font-serif text-2xl italic text-[#0B192C] leading-none">
-                    {BRAND.founder}
+              {/* Crest & Journal Masthead */}
+              <div className="flex flex-col items-center space-y-2.5">
+                <AequivaraMonogram size={60} variant="navy" />
+                <div>
+                  <p className="text-[10px] sm:text-[11px] tracking-[0.26em] text-[#9C7932] uppercase font-sans font-semibold">
+                    {BRAND.publisher}
+                  </p>
+                  <h2 className="font-serif text-2xl sm:text-[2rem] font-semibold text-[#0B192C] tracking-[0.04em] leading-tight mt-1">
+                    {BRAND.fullName}
+                  </h2>
+                  <p className="text-xs italic font-serif text-[#5B6676] mt-0.5">
+                    “{BRAND.tagline}”
                   </p>
                 </div>
-                <p className="text-xs font-semibold text-[#0B192C]">{BRAND.founderTitle}</p>
-                <p className="text-[11px] text-[#5B6676]">{BRAND.publisher}</p>
               </div>
-              <div className="sm:text-right">
-                <p className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#9C7932] font-semibold">
-                  Editorial Seal
+
+              {/* Ornamental Certificate Title Rule */}
+              <div className="flex items-center justify-center gap-3 sm:gap-5">
+                <div className="h-px flex-1 max-w-[120px] bg-[#C8A45D]" />
+                <span className="w-1.5 h-1.5 bg-[#9C7932] rotate-45 shrink-0" aria-hidden="true" />
+                <p className="font-serif text-base sm:text-xl uppercase tracking-[0.2em] text-[#0B192C] font-semibold whitespace-nowrap">
+                  Certificate of Publication
                 </p>
-                <p className="font-serif text-sm font-semibold text-[#0B192C] mt-0.5">
-                  {BRAND.fullName}
+                <span className="w-1.5 h-1.5 bg-[#9C7932] rotate-45 shrink-0" aria-hidden="true" />
+                <div className="h-px flex-1 max-w-[120px] bg-[#C8A45D]" />
+              </div>
+
+              {/* Certification Body */}
+              <div className="space-y-2.5 max-w-2xl mx-auto px-1">
+                <p className="text-xs sm:text-sm text-[#333D4B]">
+                  This is to certify that the scholarly contribution titled
                 </p>
-                <p className="text-[11px] text-[#5B6676]">{BRAND.category}</p>
+                <h3 className="font-serif text-xl sm:text-[1.6rem] font-semibold text-[#0B192C] leading-snug">
+                  “{paper.title}”
+                </h3>
+                <p className="text-sm text-[#333D4B] leading-relaxed font-serif text-[15px] sm:text-base">
+                  authored by{' '}
+                  <strong className="text-[#0B192C] font-semibold">{authorList || 'Author'}</strong>
+                  {paper.author_affiliation ? (
+                    <span className="text-[#5B6676]"> ({paper.author_affiliation})</span>
+                  ) : null}
+                  , has undergone editorial review and has been formally published in{' '}
+                  <strong className="text-[#0B192C] font-semibold">{BRAND.fullName}</strong>
+                  {editionLabel ? ` (${editionLabel})` : ''}.
+                </p>
+              </div>
+
+              {/* Publication Credentials Strip (NO ISSN) */}
+              <div className="bg-[#FAF8F3] border-y border-[#C8A45D] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E5DFD3] py-3.5 px-2">
+                <div className="py-2 sm:py-0 px-3">
+                  <div className="text-[10px] font-sans uppercase tracking-[0.16em] text-[#9C7932] font-semibold">
+                    Tracking ID
+                  </div>
+                  <div className="font-mono text-xs sm:text-sm font-semibold text-[#0B192C] mt-1 tabular-nums break-all">
+                    {paper.tracking_id || 'Published Record'}
+                  </div>
+                </div>
+                <div className="py-2 sm:py-0 px-3">
+                  <div className="text-[10px] font-sans uppercase tracking-[0.16em] text-[#9C7932] font-semibold">
+                    Publication Date
+                  </div>
+                  <div className="font-serif text-sm sm:text-[15px] font-semibold text-[#0B192C] mt-1 tabular-nums">
+                    {pubDate}
+                  </div>
+                </div>
+                <div className="py-2 sm:py-0 px-3">
+                  <div className="text-[10px] font-sans uppercase tracking-[0.16em] text-[#9C7932] font-semibold">
+                    {editionLabel ? 'Edition' : 'Subject Category'}
+                  </div>
+                  <div className="font-serif text-sm sm:text-[15px] font-semibold text-[#0B192C] mt-1">
+                    {editionLabel || paper.category || 'Legal Research'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Authorization, Official Seal & Imprint */}
+              <div className="pt-3 pb-2 px-1 sm:px-3 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-end gap-6 text-left">
+                <div className="order-2 sm:order-1">
+                  <div className="w-44 border-b border-[#0B192C] pb-1 mb-1.5">
+                    <p className="font-serif text-2xl italic text-[#0B192C] leading-none">
+                      {BRAND.founder}
+                    </p>
+                  </div>
+                  <p className="text-xs font-semibold text-[#0B192C] whitespace-nowrap">
+                    {BRAND.founderTitle}
+                  </p>
+                  <p className="text-[11px] text-[#5B6676] whitespace-nowrap">
+                    {BRAND.publisher}
+                  </p>
+                </div>
+
+                {/* Official Editorial Seal */}
+                <div className="order-1 sm:order-2 flex justify-center">
+                  <div
+                    className="w-[88px] h-[88px] rounded-full border-2 border-[#9C7932] bg-[#FAF8F3] flex items-center justify-center p-1"
+                    aria-hidden="true"
+                  >
+                    <div className="w-full h-full rounded-full border border-[#C8A45D] flex flex-col items-center justify-center text-center gap-0.5">
+                      <span className="text-[7px] font-sans uppercase tracking-[0.2em] text-[#0B192C] font-semibold leading-none">
+                        Official
+                      </span>
+                      <span className="w-11 h-11 rounded-full bg-[#0B192C] text-[#E8D9B5] font-serif text-xs font-bold tracking-[0.12em] flex items-center justify-center">
+                        {BRAND.abbreviation}
+                      </span>
+                      <span className="text-[7px] font-sans uppercase tracking-[0.2em] text-[#0B192C] font-semibold leading-none">
+                        Seal
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="order-3 sm:text-right">
+                  <p className="font-serif text-[15px] font-semibold text-[#0B192C] sm:whitespace-nowrap">
+                    {BRAND.fullName}
+                  </p>
+                  <p className="text-[11px] text-[#5B6676] mt-0.5 sm:whitespace-nowrap">
+                    {BRAND.category}
+                  </p>
+                  <p className="text-[10px] font-sans uppercase tracking-[0.14em] text-[#9C7932] font-semibold mt-1 sm:whitespace-nowrap">
+                    {BRAND.publisher}
+                  </p>
+                </div>
               </div>
             </div>
           </div>

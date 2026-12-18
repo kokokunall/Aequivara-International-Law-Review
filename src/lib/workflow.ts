@@ -146,7 +146,6 @@ export interface CitationInput {
   title: string;
   volume?: number;
   issueNumber?: number;
-  articleId?: string;
   year: number;
   contentType: ContentType;
   url: string;
@@ -162,18 +161,12 @@ export function generateAcademicCitations(input: CitationInput) {
     input.volume && input.issueNumber
       ? `Vol. ${input.volume}, Issue ${input.issueNumber}`
       : 'Online Publication';
-  const cleanId =
-    input.articleId && /^AILR-\d{4}-\d{3,}$/i.test(input.articleId.trim())
-      ? input.articleId.trim().toUpperCase()
-      : '';
-  const idPart = cleanId ? `, Article ${cleanId}` : '';
 
-  const recommended = `${authorList}, "${input.title}," ${BRAND.fullName} (${BRAND.abbreviation}), ${volIssue}${idPart} (${input.year}). Available at: ${input.url}`;
-  const bluebook = `${authorList}, ${input.title}, ${input.volume ? `${input.volume} ` : ''}${BRAND.fullName} (${BRAND.abbreviation})${input.issueNumber ? ` No. ${input.issueNumber}` : ''}${cleanId ? `, ${cleanId}` : ''} (${input.year}), ${input.url}.`;
-  const oscola = `${authorList}, '${input.title}' (${input.year}) ${volIssue}${idPart} ${BRAND.fullName} <${input.url}>.`;
-  const apa = `${authorList} (${input.year}). ${input.title}. ${BRAND.fullName} (${BRAND.abbreviation}), ${volIssue}${cleanId ? `, ${cleanId}` : ''} [${CONTENT_TYPE_LABELS[input.contentType]}]. ${input.url}`;
+  const bluebook = `${authorList}, ${input.title}, ${input.volume ? `${input.volume} ` : ''}${BRAND.fullName} (${BRAND.abbreviation}) (${input.year}), ${input.url}.`;
+  const oscola = `${authorList}, '${input.title}' (${input.year}) ${volIssue} ${BRAND.fullName} <${input.url}>.`;
+  const apa = `${authorList} (${input.year}). ${input.title}. ${BRAND.fullName} (${BRAND.abbreviation}), ${volIssue} [${CONTENT_TYPE_LABELS[input.contentType]}]. ${input.url}`;
 
-  return { recommended, bluebook, oscola, apa };
+  return { bluebook, oscola, apa };
 }
 
 export function sanitizeExternalUrl(url: string): string | null {

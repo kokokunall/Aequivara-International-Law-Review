@@ -2,7 +2,6 @@ import React, { useEffect } from 'react';
 import { ArrowRight, BookOpen, Download, FileText, Scale, ShieldCheck } from 'lucide-react';
 import { BRAND, CONTENT_TYPE_LABELS, LEGAL_CATEGORIES } from '../lib/constants';
 import { resolveAssetUrl } from '../lib/api';
-import { getPublicArticleDisplayId, getPublicArticlePath } from '../lib/publicationUtils';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
 import { JournalCover, AequivaraMonogram } from '../components/BrandMark';
@@ -130,12 +129,7 @@ export function HomePage() {
               ['Publisher', BRAND.publisher, false],
               ['Founder & Publisher', BRAND.founder, false],
               ['Review Standard', 'Double-Blind Peer Review', false],
-              (() => {
-                const rawIssn = (settings?.issnNotice || BRAND.issn || '').trim();
-                return rawIssn && !/to be assigned/i.test(rawIssn)
-                  ? ['ISSN', rawIssn, true]
-                  : ['Access', 'Open Access · Free', false];
-              })(),
+              ['ISSN', settings?.issnNotice || BRAND.issn, true],
             ].map(([label, value, isMono]) => (
               <div key={String(label)} className="py-5 lg:px-5 first:lg:pl-0 last:lg:pr-0">
                 <dt className="text-[#5B6676] uppercase tracking-wider font-mono text-[11px]">
@@ -274,10 +268,7 @@ export function HomePage() {
           {/* Main Reading Column (8 cols) */}
           <div className="lg:col-span-8 space-y-12">
             {/* Tier 1: Lead Feature with Classical Drop Cap */}
-            {leadFeature && (() => {
-              const leadDisplayId = getPublicArticleDisplayId(leadFeature);
-              const leadPath = getPublicArticlePath(leadFeature);
-              return (
+            {leadFeature && (
               <article className="bg-white border border-[#E4DDD0] p-8 sm:p-10 space-y-5">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-[#9C7932] uppercase tracking-wider tabular-nums">
                   <span>Lead Publication</span>
@@ -285,20 +276,16 @@ export function HomePage() {
                   <span>{CONTENT_TYPE_LABELS[leadFeature.content_type]}</span>
                   <span aria-hidden="true">·</span>
                   <span>{leadFeature.category}</span>
-                  {leadDisplayId && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-[#5B6676]">{leadDisplayId}</span>
-                    </>
-                  )}
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#5B6676]">{leadFeature.tracking_id}</span>
                 </div>
 
                 <h3 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0B192C] leading-[1.15]">
                   <a
-                    href={leadPath}
+                    href={`/paper/${leadFeature.slug}`}
                     onClick={(e) => {
                       e.preventDefault();
-                      navigate(leadPath);
+                      navigate(`/paper/${leadFeature.slug}`);
                     }}
                     className="hover:text-[#9C7932] editorial-transition"
                   >
@@ -320,7 +307,7 @@ export function HomePage() {
                 <div className="pt-4 flex flex-wrap items-center gap-5 text-xs font-semibold">
                   <button
                     type="button"
-                    onClick={() => navigate(leadPath)}
+                    onClick={() => navigate(`/paper/${leadFeature.slug}`)}
                     className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] editorial-transition cursor-pointer"
                   >
                     <span>Read Full Paper</span>
@@ -338,8 +325,7 @@ export function HomePage() {
                   )}
                 </div>
               </article>
-              );
-            })()}
+            )}
 
             {/* Tier 2: Latest Research Papers */}
             <div>
@@ -369,46 +355,38 @@ export function HomePage() {
                 </div>
               ) : (
                 <div className="divide-y divide-[#E4DDD0]">
-                  {researchPapers.slice(0, 4).map((paper) => {
-                    const displayId = getPublicArticleDisplayId(paper);
-                    const articlePath = getPublicArticlePath(paper);
-                    return (
-                      <article key={paper.id} className="py-6 space-y-2">
-                        <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#5B6676] font-mono tabular-nums">
-                          <span className="text-[#9C7932]">{paper.category}</span>
-                          {displayId && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-[#0B192C] font-semibold">{displayId}</span>
-                            </>
-                          )}
-                          {paper.published_at && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>{paper.published_at.slice(0, 10)}</span>
-                            </>
-                          )}
-                        </div>
-                        <h4 className="font-serif text-xl sm:text-2xl font-semibold text-[#0B192C]">
-                          <a
-                            href={articlePath}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              navigate(articlePath);
-                            }}
-                            className="hover:text-[#9C7932] editorial-transition"
-                          >
-                            {paper.title}
-                          </a>
-                        </h4>
-                        <p className="text-sm text-[#333D4B] line-clamp-2 max-w-2xl">{paper.abstract}</p>
-                        <p className="text-xs text-[#5B6676]">
-                          By <strong className="text-[#0B192C]">{paper.author_name}</strong>
-                          {paper.co_authors.length > 0 ? `, ${paper.co_authors.join(', ')}` : ''}
-                        </p>
-                      </article>
-                    );
-                  })}
+                  {researchPapers.slice(0, 4).map((paper) => (
+                    <article key={paper.id} className="py-6 space-y-2">
+                      <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#5B6676] font-mono tabular-nums">
+                        <span className="text-[#9C7932]">{paper.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{paper.tracking_id}</span>
+                        {paper.published_at && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{paper.published_at.slice(0, 10)}</span>
+                          </>
+                        )}
+                      </div>
+                      <h4 className="font-serif text-xl sm:text-2xl font-semibold text-[#0B192C]">
+                        <a
+                          href={`/paper/${paper.slug}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigate(`/paper/${paper.slug}`);
+                          }}
+                          className="hover:text-[#9C7932] editorial-transition"
+                        >
+                          {paper.title}
+                        </a>
+                      </h4>
+                      <p className="text-sm text-[#333D4B] line-clamp-2 max-w-2xl">{paper.abstract}</p>
+                      <p className="text-xs text-[#5B6676]">
+                        By <strong className="text-[#0B192C]">{paper.author_name}</strong>
+                        {paper.co_authors.length > 0 ? `, ${paper.co_authors.join(', ')}` : ''}
+                      </p>
+                    </article>
+                  ))}
                 </div>
               )}
             </div>
@@ -429,42 +407,34 @@ export function HomePage() {
               </div>
 
               <div className="divide-y divide-[#E4DDD0]">
-                {articlesAndBlogs.slice(0, 4).map((item) => {
-                  const displayId = getPublicArticleDisplayId(item);
-                  const articlePath = getPublicArticlePath(item);
-                  return (
-                    <article key={item.id} className="py-5 space-y-2">
-                      <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#5B6676] font-mono tabular-nums">
-                        <span className="text-[#9C7932]">{CONTENT_TYPE_LABELS[item.content_type]}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{item.category}</span>
-                        {displayId && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-[#0B192C] font-semibold">{displayId}</span>
-                          </>
-                        )}
-                      </div>
-                      <h4 className="font-serif text-xl font-semibold text-[#0B192C]">
-                        <a
-                          href={articlePath}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            navigate(articlePath);
-                          }}
-                          className="hover:text-[#9C7932] editorial-transition"
-                        >
-                          {item.title}
-                        </a>
-                      </h4>
-                      <p className="text-sm text-[#333D4B] line-clamp-2 max-w-2xl">{item.abstract}</p>
-                      <p className="text-xs text-[#5B6676]">
-                        By <strong className="text-[#0B192C]">{item.author_name}</strong>
-                        {item.author_affiliation ? ` · ${item.author_affiliation}` : ''}
-                      </p>
-                    </article>
-                  );
-                })}
+                {articlesAndBlogs.slice(0, 4).map((item) => (
+                  <article key={item.id} className="py-5 space-y-2">
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#5B6676] font-mono tabular-nums">
+                      <span className="text-[#9C7932]">{CONTENT_TYPE_LABELS[item.content_type]}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{item.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{item.tracking_id}</span>
+                    </div>
+                    <h4 className="font-serif text-xl font-semibold text-[#0B192C]">
+                      <a
+                        href={`/paper/${item.slug}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate(`/paper/${item.slug}`);
+                        }}
+                        className="hover:text-[#9C7932] editorial-transition"
+                      >
+                        {item.title}
+                      </a>
+                    </h4>
+                    <p className="text-sm text-[#333D4B] line-clamp-2 max-w-2xl">{item.abstract}</p>
+                    <p className="text-xs text-[#5B6676]">
+                      By <strong className="text-[#0B192C]">{item.author_name}</strong>
+                      {item.author_affiliation ? ` · ${item.author_affiliation}` : ''}
+                    </p>
+                  </article>
+                ))}
               </div>
             </div>
           </div>

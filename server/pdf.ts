@@ -290,12 +290,9 @@ export async function buildFormattedJournalPdf(input: FormattedPdfInput): Promis
     }
   );
   y -= 16;
-  const issnSegment =
-    BRAND.issn && !/to be assigned/i.test(BRAND.issn) ? `   |   ISSN: ${BRAND.issn}` : '';
-  const idLabel = /^AILR-\d{4}-\d{3,}$/i.test(input.trackingId) ? 'Article ID' : 'Tracking ID';
   cover.drawText(
     sanitizePdfLine(
-      `${idLabel}: ${input.trackingId}   |   Published: ${pubDateFormatted}${issnSegment}`
+      `Tracking ID: ${input.trackingId}   |   Published: ${pubDateFormatted}   |   ISSN: ${BRAND.issn}`
     ),
     {
       x: MARGIN,

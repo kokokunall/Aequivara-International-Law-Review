@@ -958,140 +958,19 @@ export function createFounderRouter(): express.Router {
         updatePayload.decisionAt = FieldValue.serverTimestamp();
         updatePayload.decidedByUid = req.founderAuth!.uid;
       }
-      let publicationPayload: Record<string, unknown> | null = null;
       if (actionRaw === 'publish') {
-        const origin = `${req.protocol}://${req.get('host') || 'aequivaralawreview.org'}`.replace(/\/+$/, '');
-        const settingsRef = adminDb.collection('platformSettings').doc('journal');
-
-        const txResult = await adminDb.runTransaction(async (tx) => {
-          const freshMsSnap = await tx.get(msRef);
-          if (!freshMsSnap.exists) {
-            throw new Error('Manuscript not found.');
-          }
-          const freshData = freshMsSnap.data()!;
-          const settingsSnap = await tx.get(settingsRef);
-          const sData = settingsSnap.exists ? settingsSnap.data()! : {};
-          const defaultYear = new Date().getUTCFullYear();
-          const cfgYear =
-            typeof sData.publicationYear === 'number' && sData.publicationYear >= 2020
-              ? Math.floor(sData.publicationYear)
-              : defaultYear;
-          const cfgVol =
-            typeof sData.currentVolume === 'number' && sData.currentVolume >= 1
-              ? Math.floor(sData.currentVolume)
-              : 1;
-          const cfgIss =
-            typeof sData.currentIssue === 'number' && sData.currentIssue >= 1
-              ? Math.floor(sData.currentIssue)
-              : 1;
-
-          const rawExisting = String(freshData.articleId || '').trim().toUpperCase();
-          const alreadyAssigned = /^AILR-\d{4}-\d{3,}$/.test(rawExisting);
-          let articleId = alreadyAssigned ? rawExisting : '';
-          let articleNumber = Number(freshData.articleNumber || 0) || 0;
-          let publicationYear = Number(freshData.publicationYear || cfgYear) || cfgYear;
-          let volumeNumber = Number(freshData.volumeNumber || cfgVol) || cfgVol;
-          let issueNumber = Number(freshData.issueNumber || cfgIss) || cfgIss;
-          let certificateId = String(freshData.certificateId || '').trim().toUpperCase();
-
-          if (!alreadyAssigned) {
-            const counterRef = adminDb.collection('publicationCounters').doc(String(cfgYear));
-            const counterSnap = await tx.get(counterRef);
-            const lastNum =
-              counterSnap.exists && typeof counterSnap.data()?.lastArticleNumber === 'number'
-                ? Math.floor(counterSnap.data()!.lastArticleNumber)
-                : 0;
-            articleNumber = lastNum + 1;
-            publicationYear = cfgYear;
-            volumeNumber = cfgVol;
-            issueNumber = cfgIss;
-            const padded = String(articleNumber).padStart(3, '0');
-            articleId = `AILR-${publicationYear}-${padded}`;
-            certificateId = `AILR-CERT-${publicationYear}-${padded}`;
-
-            tx.set(
-              counterRef,
-              {
-                year: publicationYear,
-                lastArticleNumber: articleNumber,
-                updatedAt: FieldValue.serverTimestamp(),
-              },
-              { merge: false }
-            );
-          } else if (!/^AILR-CERT-\d{4}-\d{3,}$/.test(certificateId)) {
-            certificateId = articleId.replace(/^AILR-/, 'AILR-CERT-');
-          }
-
-          const canonicalPath = `/research/${articleId.toLowerCase()}`;
-          const canonicalUrl = `${origin}${canonicalPath}`;
-
-          tx.update(msRef, {
-            ...updatePayload,
-            status: 'published',
-            publicationStatus: 'published',
-            articleId,
-            articleNumber,
-            publicationYear,
-            volumeNumber,
-            issueNumber,
-            canonicalUrl,
-            certificateId,
-            slug: articleId.toLowerCase(),
-            publishedAt: freshData.publishedAt || FieldValue.serverTimestamp(),
-          });
-
-          const certRef = adminDb.collection('certificates').doc(certificateId);
-          const certSnap = await tx.get(certRef);
-          if (!certSnap.exists) {
-            const coAuthors =
-              typeof freshData.coAuthors === 'string' && freshData.coAuthors.trim()
-                ? freshData.coAuthors.split(',').map((c: string) => c.trim()).filter(Boolean).slice(0, 20)
-                : [];
-            tx.set(certRef, {
-              certificateId,
-              articleId,
-              title: String(freshData.title || 'Published Manuscript').trim().slice(0, 300),
-              authorName: String(freshData.authorName || 'Author').trim().slice(0, 160),
-              coAuthors,
-              institution: String(freshData.institution || '').trim().slice(0, 240),
-              category: String(freshData.category || 'Constitutional Law').trim().slice(0, 120),
-              contentType:
-                freshData.contentType === 'legal_article' || freshData.contentType === 'legal_blog'
-                  ? freshData.contentType
-                  : 'research_paper',
-              volumeNumber,
-              issueNumber,
-              publicationYear,
-              publishedAt: freshData.publishedAt || FieldValue.serverTimestamp(),
-              canonicalPath,
-              canonicalUrl,
-              journalName: BRAND.fullName,
-              publisherName: BRAND.publisher,
-              status: 'verified',
-              createdAt: FieldValue.serverTimestamp(),
-            });
-          }
-
-          return {
-            manuscriptId: id,
-            articleId,
-            certificateId,
-            articleNumber,
-            publicationYear,
-            volumeNumber,
-            issueNumber,
-            canonicalPath,
-            canonicalUrl,
-            publishedAt: new Date().toISOString(),
-            title: String(freshData.title || 'Published Manuscript'),
-            authorName: String(freshData.authorName || 'Author'),
-            alreadyAssigned,
-          };
-        });
-        publicationPayload = txResult;
-      } else {
-        await msRef.update(updatePayload);
+        const slugBase = String(msData.title || 'manuscript')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 72);
+        updatePayload.publishedAt = FieldValue.serverTimestamp();
+        updatePayload.slug = String(
+          msData.slug || `${slugBase || 'manuscript'}-${id.toLowerCase().slice(-8)}`
+        );
       }
+
+      await msRef.update(updatePayload);
 
       // Write confidential internal editorial note exclusively inside restricted subcollection
       if (internalNote) {
@@ -1112,9 +991,7 @@ export function createFounderRouter(): express.Router {
         actorUid: req.founderAuth!.uid,
         actorRole: 'founder',
         actorEmail: req.founderAuth!.email,
-        summary: publicationPayload
-          ? `Officially published as ${String(publicationPayload.articleId)} (Vol. ${String(publicationPayload.volumeNumber)}, Issue ${String(publicationPayload.issueNumber)}).`
-          : transition.historySummary,
+        summary: transition.historySummary,
         authorVisibleNote: actionRaw === 'add_note' ? '' : authorFeedback,
         createdAt: FieldValue.serverTimestamp(),
       });
@@ -1130,23 +1007,17 @@ export function createFounderRouter(): express.Router {
           request_revision: 'Manuscript Revision Requested',
           accept: 'Manuscript Accepted',
           reject: 'Manuscript Decision Updated',
-          publish: publicationPayload
-            ? `Manuscript Published — ${String(publicationPayload.articleId)}`
-            : 'Manuscript Approved & Published',
+          publish: 'Manuscript Approved & Published',
           unpublish: 'Manuscript Publication Status Updated',
         };
         const notif = buildNotificationRecord({
           recipientUid: authorUid,
           title: statusTitleMap[actionRaw] || 'Manuscript Status Updated',
-          message: publicationPayload
-            ? `"${msData.title || id}" is now officially published with permanent Article ID ${String(publicationPayload.articleId)}.`
-            : authorFeedback
-              ? `${msData.title || id}: ${authorFeedback}`
-              : `Your manuscript "${msData.title || id}" status is now ${transition.nextStatus.replace(/_/g, ' ')}.`,
+          message: authorFeedback
+            ? `${msData.title || id}: ${authorFeedback}`
+            : `Your manuscript "${msData.title || id}" (${msData.manuscriptId || id}) status is now ${transition.nextStatus.replace(/_/g, ' ')}.`,
           type: 'manuscript_decision',
-          relatedRecordId: publicationPayload
-            ? String(publicationPayload.articleId)
-            : String(msData.manuscriptId || id),
+          relatedRecordId: String(msData.manuscriptId || id),
         });
         await adminDb.collection('notifications').add({
           ...notif,
@@ -1179,15 +1050,8 @@ export function createFounderRouter(): express.Router {
         if (existingArt.empty) {
           await adminDb.collection('articles').add({
             manuscriptId: id,
-            articleId: publicationPayload ? String(publicationPayload.articleId) : '',
-            certificateId: publicationPayload ? String(publicationPayload.certificateId) : '',
-            volumeNumber: publicationPayload ? Number(publicationPayload.volumeNumber) : 1,
-            issueNumber: publicationPayload ? Number(publicationPayload.issueNumber) : 1,
-            publicationYear: publicationPayload ? Number(publicationPayload.publicationYear) : new Date().getUTCFullYear(),
-            canonicalUrl: publicationPayload ? String(publicationPayload.canonicalUrl) : '',
-            slug: publicationPayload
-              ? String(publicationPayload.articleId).toLowerCase()
-              : String(updatePayload.slug || msData.slug || id),
+            trackingId: String(msData.trackingId || msData.manuscriptId || id),
+            slug: String(updatePayload.slug || msData.slug || id),
             title: String(msData.title || ''),
             type:
               msData.contentType === 'legal_blog'
@@ -1215,17 +1079,6 @@ export function createFounderRouter(): express.Router {
           });
         } else {
           await existingArt.docs[0].ref.update({
-            ...(publicationPayload
-              ? {
-                  articleId: String(publicationPayload.articleId),
-                  certificateId: String(publicationPayload.certificateId),
-                  volumeNumber: Number(publicationPayload.volumeNumber),
-                  issueNumber: Number(publicationPayload.issueNumber),
-                  publicationYear: Number(publicationPayload.publicationYear),
-                  canonicalUrl: String(publicationPayload.canonicalUrl),
-                  slug: String(publicationPayload.articleId).toLowerCase(),
-                }
-              : {}),
             documentPath: String(msData.documentPath || ''),
             documentName: String(msData.documentName || ''),
             documentMimeType: String(msData.documentMimeType || ''),
@@ -1259,16 +1112,12 @@ export function createFounderRouter(): express.Router {
           title: msData.title || '',
           nextStatus: transition.nextStatus,
           assignedEditorUid,
-          ...(publicationPayload ? { articleId: publicationPayload.articleId } : {}),
         },
       });
 
       res.json({
-        message: publicationPayload
-          ? `Manuscript published as ${String(publicationPayload.articleId)}.`
-          : `Manuscript updated (${transition.nextStatus}).`,
+        message: `Manuscript updated (${transition.nextStatus}).`,
         status: transition.nextStatus,
-        ...(publicationPayload ? { publication: publicationPayload } : {}),
       });
     } catch (err) {
       const formatted = formatAdminSdkError(err, 'updating manuscript');

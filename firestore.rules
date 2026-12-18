@@ -153,40 +153,6 @@ service cloud.firestore {
         && (data.publishedAt == null || data.publishedAt is timestamp);
     }
 
-    function isValidCertificateCreate(data, certificateId) {
-      return certificateId.matches('^AILR-CERT-[0-9]{4}-[0-9]{3,}$')
-        && data.keys().hasAll([
-          'certificateId', 'articleId', 'title', 'authorName', 'coAuthors',
-          'institution', 'category', 'contentType', 'volumeNumber', 'issueNumber',
-          'publicationYear', 'publishedAt', 'canonicalPath', 'canonicalUrl',
-          'journalName', 'publisherName', 'status', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'certificateId', 'articleId', 'title', 'authorName', 'coAuthors',
-          'institution', 'category', 'contentType', 'volumeNumber', 'issueNumber',
-          'publicationYear', 'publishedAt', 'canonicalPath', 'canonicalUrl',
-          'journalName', 'publisherName', 'status', 'createdAt'
-        ])
-        && data.certificateId == certificateId
-        && data.articleId is string && data.articleId.matches('^AILR-[0-9]{4}-[0-9]{3,}$')
-        && isNonEmptyString(data.title, 300)
-        && isNonEmptyString(data.authorName, 160)
-        && data.coAuthors is list && data.coAuthors.size() <= 20
-        && data.institution is string && data.institution.size() <= 240
-        && isNonEmptyString(data.category, 120)
-        && data.contentType in ['research_paper', 'legal_article', 'legal_blog']
-        && data.volumeNumber is int && data.volumeNumber >= 1 && data.volumeNumber <= 999
-        && data.issueNumber is int && data.issueNumber >= 1 && data.issueNumber <= 99
-        && data.publicationYear is int && data.publicationYear >= 2020 && data.publicationYear <= 2100
-        && data.publishedAt is timestamp
-        && data.canonicalPath is string && data.canonicalPath.matches('^/research/ailr-[0-9]{4}-[0-9]{3,}$')
-        && data.canonicalUrl is string && data.canonicalUrl.size() <= 512
-        && isNonEmptyString(data.journalName, 160)
-        && isNonEmptyString(data.publisherName, 160)
-        && data.status == 'verified'
-        && data.createdAt is timestamp;
-    }
-
     function isOptionalFolderId(data) {
       return !('folderId' in data)
         || data.folderId == null
@@ -822,35 +788,6 @@ service cloud.firestore {
     match /platformSettings/{settingId} {
       allow read: if true;
       allow write: if isFounder();
-    }
-
-    // Atomic sequential publication counters (Founder transaction only, strictly monotonic +1)
-    match /publicationCounters/{year} {
-      allow read: if isFounder();
-      allow create: if isFounder()
-        && year.matches('^[0-9]{4}$')
-        && request.resource.data.keys().hasAll(['year', 'lastArticleNumber', 'updatedAt'])
-        && request.resource.data.keys().hasOnly(['year', 'lastArticleNumber', 'updatedAt'])
-        && request.resource.data.year is int
-        && request.resource.data.lastArticleNumber == 1
-        && request.resource.data.updatedAt is timestamp;
-      allow update: if isFounder()
-        && year.matches('^[0-9]{4}$')
-        && request.resource.data.keys().hasAll(['year', 'lastArticleNumber', 'updatedAt'])
-        && request.resource.data.keys().hasOnly(['year', 'lastArticleNumber', 'updatedAt'])
-        && request.resource.data.year == resource.data.year
-        && request.resource.data.lastArticleNumber is int
-        && request.resource.data.lastArticleNumber == resource.data.lastArticleNumber + 1
-        && request.resource.data.updatedAt is timestamp;
-      allow delete: if false;
-    }
-
-    // Immutable public publication certificates (lookup by exact ID only; zero private PII)
-    match /certificates/{certificateId} {
-      allow get: if certificateId.matches('^AILR-CERT-[0-9]{4}-[0-9]{3,}$');
-      allow list: if isFounder();
-      allow create: if isFounder() && isValidCertificateCreate(request.resource.data, certificateId);
-      allow update, delete: if false;
     }
 
     match /notifications/{notificationId} {

@@ -1,14 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Megaphone, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { Megaphone, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
-import {
-  getJournalPublicationSettings,
-  saveJournalPublicationSettings,
-} from '../../lib/publicationService';
-import {
-  DEFAULT_PUBLICATION_SETTINGS,
-  type JournalPublicationSettings,
-} from '../../lib/publicationUtils';
 import {
   FirebaseDependencyBanner,
   WorkspaceSkeleton,
@@ -37,38 +29,6 @@ export function FounderWebsiteSettingsPanel({
   const [newAnnTitle, setNewAnnTitle] = useState('');
   const [newAnnBody, setNewAnnBody] = useState('');
 
-  // Journal Volume & Issue settings (stored directly in Firestore platformSettings/journal)
-  const [pubSettings, setPubSettings] = useState<JournalPublicationSettings>(
-    DEFAULT_PUBLICATION_SETTINGS
-  );
-  const [pubSaving, setPubSaving] = useState(false);
-
-  const loadPublicationSettings = useCallback(async () => {
-    const loaded = await getJournalPublicationSettings();
-    setPubSettings(loaded);
-  }, []);
-
-  const handleSavePubSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPubSaving(true);
-    try {
-      const saved = await saveJournalPublicationSettings(pubSettings);
-      setPubSettings(saved);
-      onToast(
-        'success',
-        `Active issue updated to Volume ${saved.currentVolume}, Issue ${saved.currentIssue} (${saved.publicationYear}).`
-      );
-      onSaved?.();
-    } catch (err) {
-      onToast(
-        'error',
-        err instanceof Error ? err.message : 'Unable to save Volume & Issue settings.'
-      );
-    } finally {
-      setPubSaving(false);
-    }
-  };
-
   const loadSettings = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -89,8 +49,7 @@ export function FounderWebsiteSettingsPanel({
 
   useEffect(() => {
     void loadSettings();
-    void loadPublicationSettings();
-  }, [loadSettings, loadPublicationSettings]);
+  }, [loadSettings]);
 
   const addAnnouncement = () => {
     if (!form || !newAnnTitle.trim() || !newAnnBody.trim()) return;
@@ -162,127 +121,13 @@ export function FounderWebsiteSettingsPanel({
         </div>
         <button
           type="button"
-          onClick={() => {
-            void loadSettings();
-            void loadPublicationSettings();
-          }}
+          onClick={() => void loadSettings()}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#D8D0C1] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
         >
           <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
           <span>Reload Settings</span>
         </button>
       </div>
-
-      {/* Volume & Issue Management (Stored directly in Firestore platformSettings/journal) */}
-      <form
-        onSubmit={handleSavePubSettings}
-        className="bg-white border-2 border-[#C8A45D]/70 p-6 space-y-4 text-xs"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E5DFD3] pb-3">
-          <div className="flex items-center gap-2">
-            <BookOpen size={15} className="text-[#9C7932]" />
-            <div>
-              <h3 className="font-serif text-xl font-semibold text-[#0B192C]">
-                Active Volume &amp; Issue Assignment
-              </h3>
-              <p className="text-[11px] text-[#5B6676]">
-                Every newly published research article automatically receives this Volume, Issue,
-                Year, and next sequential Article ID (AILR-YYYY-NNN). Already-published IDs never
-                change.
-              </p>
-            </div>
-          </div>
-          <span className="font-mono text-[11px] text-[#9C7932] uppercase whitespace-nowrap">
-            Vol. {pubSettings.currentVolume} · Issue {pubSettings.currentIssue} ·{' '}
-            {pubSettings.publicationYear}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label className="block font-semibold text-[#0B192C] mb-1">Current Volume *</label>
-            <input
-              type="number"
-              min={1}
-              max={999}
-              required
-              value={pubSettings.currentVolume}
-              onChange={(e) =>
-                setPubSettings({
-                  ...pubSettings,
-                  currentVolume: Number(e.target.value) || 1,
-                })
-              }
-              className="w-full px-3 py-2 border border-[#D8D0C1] bg-[#FAF8F3]"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold text-[#0B192C] mb-1">Current Issue *</label>
-            <input
-              type="number"
-              min={1}
-              max={99}
-              required
-              value={pubSettings.currentIssue}
-              onChange={(e) =>
-                setPubSettings({
-                  ...pubSettings,
-                  currentIssue: Number(e.target.value) || 1,
-                })
-              }
-              className="w-full px-3 py-2 border border-[#D8D0C1] bg-[#FAF8F3]"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold text-[#0B192C] mb-1">Publication Year *</label>
-            <input
-              type="number"
-              min={2020}
-              max={2100}
-              required
-              value={pubSettings.publicationYear}
-              onChange={(e) =>
-                setPubSettings({
-                  ...pubSettings,
-                  publicationYear: Number(e.target.value) || new Date().getUTCFullYear(),
-                })
-              }
-              className="w-full px-3 py-2 border border-[#D8D0C1] bg-[#FAF8F3]"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block font-semibold text-[#0B192C] mb-1">Active Issue Title</label>
-            <input
-              value={pubSettings.issueTitle}
-              onChange={(e) => setPubSettings({ ...pubSettings, issueTitle: e.target.value })}
-              className="w-full px-3 py-2 border border-[#D8D0C1] bg-[#FAF8F3]"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold text-[#0B192C] mb-1">Season / Volume Label</label>
-            <input
-              value={pubSettings.seasonYear}
-              onChange={(e) => setPubSettings({ ...pubSettings, seasonYear: e.target.value })}
-              placeholder="e.g. 2026 · Volume I"
-              className="w-full px-3 py-2 border border-[#D8D0C1] bg-[#FAF8F3]"
-            />
-          </div>
-        </div>
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={pubSaving}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-[#0B192C] text-[#FAF8F3] font-semibold hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
-          >
-            <Save size={13} />
-            <span>{pubSaving ? 'Saving Issue...' : 'Save Volume & Issue Settings'}</span>
-          </button>
-        </div>
-      </form>
 
       {error && (
         <FirebaseDependencyBanner
@@ -485,12 +330,9 @@ export function FounderWebsiteSettingsPanel({
                 />
               </div>
               <div>
-                <label className="block font-semibold text-[#0B192C] mb-1">
-                  ISSN (Leave blank until assigned)
-                </label>
+                <label className="block font-semibold text-[#0B192C] mb-1">ISSN Notice</label>
                 <input
                   value={form.publicationInfo.issnNotice}
-                  placeholder="Official ISSN only"
                   onChange={(e) =>
                     setForm({
                       ...form,

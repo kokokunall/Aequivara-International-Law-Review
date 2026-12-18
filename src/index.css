@@ -62,4 +62,37 @@
     background: #ffffff !important;
     color: #000000 !important;
   }
+  body.cert-modal-open * {
+    visibility: hidden;
+  }
+  body.cert-modal-open .cert-modal-overlay,
+  body.cert-modal-open .cert-modal-shell,
+  body.cert-modal-open .cert-print-sheet,
+  body.cert-modal-open .cert-print-sheet * {
+    visibility: visible;
+  }
+  body.cert-modal-open .cert-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: #ffffff !important;
+    padding: 0 !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  body.cert-modal-open .cert-modal-shell {
+    border: none !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+  body.cert-modal-open .cert-print-sheet {
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }

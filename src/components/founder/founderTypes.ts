@@ -133,13 +133,6 @@ export interface ManuscriptRecord {
   assignedEditorName: string;
   authorFeedback?: string;
   editorRecommendation?: string;
-  articleId?: string;
-  articleNumber?: number;
-  publicationYear?: number;
-  volumeNumber?: number;
-  issueNumber?: number;
-  canonicalUrl?: string;
-  certificateId?: string;
   reviewNotes: string;
   history: ManuscriptHistoryItem[];
   submittedAt?: string;

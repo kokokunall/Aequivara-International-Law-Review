@@ -93,16 +93,12 @@ export function AboutPage() {
             <dt className="text-xs font-mono uppercase text-[#5B6676]">Category</dt>
             <dd className="font-semibold text-[#0B192C] mt-0.5">{BRAND.category}</dd>
           </div>
-          {(() => {
-            const issnVal = (bootstrap?.settings.issnNotice || BRAND.issn || '').trim();
-            if (!issnVal || /to be assigned/i.test(issnVal)) return null;
-            return (
-              <div>
-                <dt className="text-xs font-mono uppercase text-[#5B6676]">ISSN</dt>
-                <dd className="font-semibold text-[#0B192C] mt-0.5">{issnVal}</dd>
-              </div>
-            );
-          })()}
+          <div>
+            <dt className="text-xs font-mono uppercase text-[#5B6676]">ISSN</dt>
+            <dd className="font-semibold text-[#0B192C] mt-0.5">
+              {bootstrap?.settings.issnNotice || BRAND.issn}
+            </dd>
+          </div>
         </dl>
       </div>
 
@@ -827,16 +823,10 @@ export function ContactPage() {
                 </a>
               </dd>
             </div>
-            {(() => {
-              const issnVal = (bootstrap?.settings.issnNotice || BRAND.issn || '').trim();
-              if (!issnVal || /to be assigned/i.test(issnVal)) return null;
-              return (
-                <div>
-                  <dt className="text-xs font-mono uppercase text-[#C8A45D]">ISSN</dt>
-                  <dd className="mt-0.5">{issnVal}</dd>
-                </div>
-              );
-            })()}
+            <div>
+              <dt className="text-xs font-mono uppercase text-[#C8A45D]">ISSN</dt>
+              <dd className="mt-0.5">{bootstrap?.settings.issnNotice || BRAND.issn}</dd>
+            </div>
           </dl>
         </div>
 

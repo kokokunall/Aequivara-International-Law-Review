@@ -57,12 +57,6 @@ export interface PaperSummary {
   news_date?: string;
   issue_id: number | null;
   published_at: string | null;
-  article_id?: string;
-  article_number?: number;
-  publication_year?: number;
-  canonical_url?: string;
-  certificate_id?: string;
-  publication_status?: string;
   volume?: number;
   issue_number?: number;
   issue_title?: string;
