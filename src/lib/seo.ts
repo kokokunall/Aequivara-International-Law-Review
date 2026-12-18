@@ -11,6 +11,7 @@ export interface SeoConfig {
     publicationDate: string;
     volume?: number;
     issue?: number;
+    articleId?: string;
     keywords?: string;
     pdfUrl?: string;
   };
@@ -42,6 +43,8 @@ export function applySeoMetadata(config: SeoConfig): void {
   upsertMeta('meta[property="og:description"]', { property: 'og:description', content: config.description });
   upsertMeta('meta[property="og:type"]', { property: 'og:type', content: config.type || 'website' });
   upsertMeta('meta[property="og:url"]', { property: 'og:url', content: canonicalUrl });
+  upsertMeta('meta[property="og:site_name"]', { property: 'og:site_name', content: BRAND.fullName });
+  upsertMeta('meta[name="twitter:card"]', { name: 'twitter:card', content: 'summary_large_image' });
   upsertMeta('meta[name="twitter:title"]', { name: 'twitter:title', content: fullTitle });
   upsertMeta('meta[name="twitter:description"]', { name: 'twitter:description', content: config.description });
 
@@ -73,6 +76,7 @@ export function applySeoMetadata(config: SeoConfig): void {
     addCitation('citation_publication_date', config.scholarMeta.publicationDate);
     if (config.scholarMeta.volume) addCitation('citation_volume', String(config.scholarMeta.volume));
     if (config.scholarMeta.issue) addCitation('citation_issue', String(config.scholarMeta.issue));
+    if (config.scholarMeta.articleId) addCitation('citation_firstpage', config.scholarMeta.articleId);
     if (config.scholarMeta.keywords) addCitation('citation_keywords', config.scholarMeta.keywords);
     if (config.scholarMeta.pdfUrl) addCitation('citation_pdf_url', config.scholarMeta.pdfUrl);
   }

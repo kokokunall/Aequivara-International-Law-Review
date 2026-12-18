@@ -1,5 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Award, Calendar, Copy, Download, FileText, Newspaper, Plus, Printer, Search, User } from 'lucide-react';
+import {
+  Award,
+  Calendar,
+  Check,
+  Copy,
+  Download,
+  FileText,
+  Link2,
+  Mail,
+  Newspaper,
+  Plus,
+  Printer,
+  Search,
+  Share2,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
 import {
   BRAND,
   CONTENT_TYPE_LABELS,
@@ -15,6 +31,14 @@ import {
   uploadManuscriptDocumentFile,
 } from '../lib/editorialService';
 import { validateManuscriptDocumentFile } from '../lib/editorialUtils';
+import {
+  buildArticleShareLinks,
+  buildVerifyCertificatePath,
+  formatPublicationDateLabel,
+  getPublicArticleDisplayId,
+  getPublicArticlePath,
+  getPublicArticleUrl,
+} from '../lib/publicationUtils';
 import { auth } from '../lib/firebase';
 import { applySeoMetadata } from '../lib/seo';
 import { generateAcademicCitations } from '../lib/workflow';
@@ -65,8 +89,7 @@ export function CurrentIssuePage() {
               {currentIssue.title}
             </p>
             <p className="text-sm text-[#5B6676] font-mono mt-3 tabular-nums">
-              {currentIssue.season_year} · Published {currentIssue.publication_date} · ISSN:{' '}
-              {BRAND.issn}
+              {currentIssue.season_year} · Published {currentIssue.publication_date} · Open Access Journal
             </p>
           </>
         )}
@@ -113,45 +136,53 @@ export function CurrentIssuePage() {
               </div>
             ) : (
               <div className="divide-y divide-[#E5DFD3] bg-white border border-[#E5DFD3] px-6">
-                {issuePapers.map((paper, i) => (
-                  <article key={paper.id} className="py-6 space-y-2">
-                    <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#5B6676] tabular-nums">
-                      <span>{String(i + 1).padStart(2, '0')}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{CONTENT_TYPE_LABELS[paper.content_type]}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{paper.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{paper.tracking_id}</span>
-                    </div>
-                    <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
-                      <a
-                        href={`/paper/${paper.slug}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigate(`/paper/${paper.slug}`);
-                        }}
-                        className="hover:text-[#9C7932] transition-colors"
-                      >
-                        {paper.title}
-                      </a>
-                    </h3>
-                    <p className="text-sm text-[#333D4B] leading-relaxed">{paper.abstract}</p>
-                    <div className="pt-2 flex flex-wrap items-center justify-between gap-4 text-xs text-[#5B6676]">
-                      <span>
-                        <strong className="text-[#0B192C]">{paper.author_name}</strong>
-                        {paper.co_authors.length > 0 ? `, ${paper.co_authors.join(', ')}` : ''}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/paper/${paper.slug}`)}
-                        className="font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
-                      >
-                        Read Full Paper &amp; Download PDF
-                      </button>
-                    </div>
-                  </article>
-                ))}
+                {issuePapers.map((paper, i) => {
+                  const displayId = getPublicArticleDisplayId(paper);
+                  const articlePath = getPublicArticlePath(paper);
+                  return (
+                    <article key={paper.id} className="py-6 space-y-2">
+                      <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#5B6676] tabular-nums">
+                        <span>{String(i + 1).padStart(2, '0')}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{CONTENT_TYPE_LABELS[paper.content_type]}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{paper.category}</span>
+                        {displayId && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-semibold text-[#0B192C]">{displayId}</span>
+                          </>
+                        )}
+                      </div>
+                      <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
+                        <a
+                          href={articlePath}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigate(articlePath);
+                          }}
+                          className="hover:text-[#9C7932] transition-colors"
+                        >
+                          {paper.title}
+                        </a>
+                      </h3>
+                      <p className="text-sm text-[#333D4B] leading-relaxed">{paper.abstract}</p>
+                      <div className="pt-2 flex flex-wrap items-center justify-between gap-4 text-xs text-[#5B6676]">
+                        <span>
+                          <strong className="text-[#0B192C]">{paper.author_name}</strong>
+                          {paper.co_authors.length > 0 ? `, ${paper.co_authors.join(', ')}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => navigate(articlePath)}
+                          className="font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
+                        >
+                          Read Full Paper &amp; Download PDF
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -268,7 +299,7 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
         p.author_name.toLowerCase().includes(q) ||
         p.keywords.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
-        p.tracking_id.toLowerCase().includes(q)
+        getPublicArticleDisplayId(p).toLowerCase().includes(q)
       );
     });
   }, [papers, onlyArticles, contentType, category, issueFilter, query]);
@@ -576,7 +607,7 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search title, author, keyword, or tracking ID..."
+              placeholder="Search title, author, keyword, or Article ID (e.g. AILR-2026-001)..."
               className="w-full pl-10 pr-4 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
             />
           </div>
@@ -684,61 +715,69 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
         </div>
       ) : (
         <div className="bg-white border border-[#E5DFD3] divide-y divide-[#E5DFD3] px-6 sm:px-8">
-          {filtered.map((paper) => (
-            <article key={paper.id} className="py-7 space-y-3">
-              <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#5B6676] tabular-nums">
-                {paper.is_daily_news === 1 && (
-                  <>
-                    <span className="text-[#9C7932] font-semibold inline-flex items-center gap-1">
-                      <Calendar size={12} />
-                      <span>Daily Legal News · {paper.news_date || paper.published_at?.slice(0, 10)}</span>
-                    </span>
-                    <span aria-hidden="true">·</span>
-                  </>
-                )}
-                <span>{CONTENT_TYPE_LABELS[paper.content_type]}</span>
-                <span aria-hidden="true">·</span>
-                <span>{paper.category}</span>
-                {paper.volume && paper.issue_number && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      Vol. {paper.volume}, Issue {paper.issue_number}
-                    </span>
-                  </>
-                )}
-                <span aria-hidden="true">·</span>
-                <span>{paper.tracking_id}</span>
-              </div>
-              <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C]">
-                <a
-                  href={`/paper/${paper.slug}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate(`/paper/${paper.slug}`);
-                  }}
-                  className="hover:text-[#9C7932] transition-colors"
-                >
-                  {paper.title}
-                </a>
-              </h2>
-              <p className="text-sm text-[#333D4B] leading-relaxed max-w-3xl">{paper.abstract}</p>
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-1 text-xs text-[#5B6676]">
-                <div>
-                  By <strong className="text-[#0B192C]">{paper.author_name}</strong>
-                  {paper.co_authors.length > 0 ? `, ${paper.co_authors.join(', ')}` : ''}
-                  {paper.author_affiliation ? ` — ${paper.author_affiliation}` : ''}
+          {filtered.map((paper) => {
+            const displayId = getPublicArticleDisplayId(paper);
+            const articlePath = getPublicArticlePath(paper);
+            return (
+              <article key={paper.id} className="py-7 space-y-3">
+                <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#5B6676] tabular-nums">
+                  {paper.is_daily_news === 1 && (
+                    <>
+                      <span className="text-[#9C7932] font-semibold inline-flex items-center gap-1">
+                        <Calendar size={12} />
+                        <span>Daily Legal News · {paper.news_date || paper.published_at?.slice(0, 10)}</span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                    </>
+                  )}
+                  <span>{CONTENT_TYPE_LABELS[paper.content_type]}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{paper.category}</span>
+                  {paper.volume && paper.issue_number && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Vol. {paper.volume}, Issue {paper.issue_number}
+                      </span>
+                    </>
+                  )}
+                  {displayId && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-[#0B192C]">{displayId}</span>
+                    </>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/paper/${paper.slug}`)}
-                  className="font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
-                >
-                  Read Paper &amp; PDF
-                </button>
-              </div>
-            </article>
-          ))}
+                <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C]">
+                  <a
+                    href={articlePath}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate(articlePath);
+                    }}
+                    className="hover:text-[#9C7932] transition-colors"
+                  >
+                    {paper.title}
+                  </a>
+                </h2>
+                <p className="text-sm text-[#333D4B] leading-relaxed max-w-3xl">{paper.abstract}</p>
+                <div className="flex flex-wrap items-center justify-between gap-4 pt-1 text-xs text-[#5B6676]">
+                  <div>
+                    By <strong className="text-[#0B192C]">{paper.author_name}</strong>
+                    {paper.co_authors.length > 0 ? `, ${paper.co_authors.join(', ')}` : ''}
+                    {paper.author_affiliation ? ` — ${paper.author_affiliation}` : ''}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate(articlePath)}
+                    className="font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
+                  >
+                    Read Paper &amp; PDF
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </div>
@@ -752,6 +791,8 @@ export function PaperDetailPage({ slug }: { slug: string }) {
   const [error, setError] = useState('');
   const [showCert, setShowCert] = useState(false);
 
+  const [copiedLink, setCopiedLink] = useState(false);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -759,23 +800,31 @@ export function PaperDetailPage({ slug }: { slug: string }) {
 
     const applyPaper = (resolved: PaperSummary) => {
       setPaper(resolved);
-      const pubYear = resolved.published_at
+      const pubDate = resolved.published_at
         ? resolved.published_at.slice(0, 10)
         : new Date().toISOString().slice(0, 10);
       const authors = [resolved.author_name, ...(resolved.co_authors || [])];
+      const displayId = getPublicArticleDisplayId(resolved);
+      const canonicalPath = getPublicArticlePath(resolved);
+      const pdfUrl =
+        resolved.source !== 'firestore' && !bootstrap?.isStaticFallback
+          ? `${window.location.origin}/api/public/papers/${encodeURIComponent(resolved.slug)}/formatted-pdf`
+          : resolved.document_download_url || undefined;
+
       applySeoMetadata({
         title: resolved.title,
         description: resolved.abstract.slice(0, 155),
-        path: `/paper/${resolved.slug}`,
+        path: canonicalPath,
         type: 'article',
         scholarMeta: {
           title: resolved.title,
           authors,
-          publicationDate: pubYear,
+          publicationDate: pubDate,
           volume: resolved.volume,
           issue: resolved.issue_number,
           keywords: resolved.keywords,
-          pdfUrl: `${window.location.origin}/api/public/papers/${encodeURIComponent(resolved.slug)}/formatted-pdf`,
+          articleId: displayId || undefined,
+          pdfUrl,
         },
         jsonLd: {
           '@context': 'https://schema.org',
@@ -783,7 +832,9 @@ export function PaperDetailPage({ slug }: { slug: string }) {
           headline: resolved.title,
           abstract: resolved.abstract,
           author: authors.map((name) => ({ '@type': 'Person', name })),
-          datePublished: pubYear,
+          datePublished: pubDate,
+          ...(displayId ? { identifier: displayId } : {}),
+          url: `${window.location.origin}${canonicalPath}`,
           isPartOf: {
             '@type': 'Periodical',
             name: BRAND.fullName,
@@ -794,9 +845,13 @@ export function PaperDetailPage({ slug }: { slug: string }) {
       });
     };
 
-    const localMatch = bootstrap?.publishedPapers.find(
-      (p) => p.slug === slug || p.tracking_id === slug
-    );
+    const normalizedSlug = slug.trim().toLowerCase();
+    const localMatch = bootstrap?.publishedPapers.find((p) => {
+      const candidates = [p.slug, p.article_id, p.tracking_id]
+        .filter((v): v is string => Boolean(v))
+        .map((v) => v.trim().toLowerCase());
+      return candidates.includes(normalizedSlug);
+    });
 
     if (bootstrap?.isStaticFallback) {
       if (localMatch) {
@@ -834,36 +889,53 @@ export function PaperDetailPage({ slug }: { slug: string }) {
       };
     }
 
-    apiRequest<{ paper: PaperSummary }>(`/api/public/papers/${encodeURIComponent(slug)}`)
-      .then((res) => {
+    if (localMatch) {
+      applyPaper(localMatch);
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    fetchPublishedManuscriptBySlugOrId(slug)
+      .then((ms) => {
         if (!active) return;
-        applyPaper(res.paper);
-        setLoading(false);
-      })
-      .catch(async (err) => {
-        if (!active) return;
-        if (localMatch) {
-          applyPaper(localMatch);
+        if (ms) {
+          const currentIssue =
+            bootstrap?.issues.find((i) => i.is_current === 1) || bootstrap?.issues[0] || null;
+          applyPaper(mapPublishedManuscriptToPaperSummary(ms, currentIssue));
           setLoading(false);
           return;
         }
-        try {
-          const ms = await fetchPublishedManuscriptBySlugOrId(slug);
-          if (!active) return;
-          if (ms) {
-            const currentIssue =
-              bootstrap?.issues.find((i) => i.is_current === 1) || bootstrap?.issues[0] || null;
-            applyPaper(mapPublishedManuscriptToPaperSummary(ms, currentIssue));
-          } else {
-            setError(err instanceof Error ? err.message : 'Published paper not found.');
-          }
-        } catch {
-          if (active) {
-            setError(err instanceof Error ? err.message : 'Published paper not found.');
-          }
-        } finally {
-          if (active) setLoading(false);
-        }
+        return apiRequest<{ paper: PaperSummary }>(`/api/public/papers/${encodeURIComponent(slug)}`)
+          .then((res) => {
+            if (!active) return;
+            applyPaper(res.paper);
+          })
+          .catch((err) => {
+            if (active) {
+              setError(err instanceof Error ? err.message : 'Published paper not found.');
+            }
+          })
+          .finally(() => {
+            if (active) setLoading(false);
+          });
+      })
+      .catch(() => {
+        if (!active) return;
+        apiRequest<{ paper: PaperSummary }>(`/api/public/papers/${encodeURIComponent(slug)}`)
+          .then((res) => {
+            if (!active) return;
+            applyPaper(res.paper);
+          })
+          .catch((err) => {
+            if (active) {
+              setError(err instanceof Error ? err.message : 'Published paper not found.');
+            }
+          })
+          .finally(() => {
+            if (active) setLoading(false);
+          });
       });
     return () => {
       active = false;
@@ -898,21 +970,46 @@ export function PaperDetailPage({ slug }: { slug: string }) {
     );
   }
 
-  const pubYear = paper.published_at ? new Date(paper.published_at).getFullYear() : 2026;
+  const pubYear =
+    paper.publication_year ||
+    (paper.published_at ? new Date(paper.published_at).getFullYear() : 2026);
+  const displayId = getPublicArticleDisplayId(paper);
+  const canonicalPath = getPublicArticlePath(paper);
+  const canonicalUrl = getPublicArticleUrl(paper);
+  const shareLinks = buildArticleShareLinks({
+    title: paper.title,
+    articleId: displayId || undefined,
+    url: canonicalUrl,
+  });
+  const pubDateLabel = formatPublicationDateLabel(paper.published_at);
+  const verifyPath = paper.certificate_id
+    ? buildVerifyCertificatePath(paper.certificate_id)
+    : displayId
+      ? `/verify/${displayId.toLowerCase()}`
+      : '/verify';
+
   const citations = generateAcademicCitations({
     authorName: paper.author_name,
     coAuthors: paper.co_authors,
     title: paper.title,
     volume: paper.volume,
     issueNumber: paper.issue_number,
+    articleId: displayId || undefined,
     year: pubYear,
     contentType: paper.content_type,
-    url: `${window.location.origin}/paper/${paper.slug}`,
+    url: canonicalUrl,
   });
 
   const copyCitation = (label: string, text: string) => {
     navigator.clipboard?.writeText(text);
     showNotice('success', `${label} citation copied to clipboard.`);
+  };
+
+  const copyPermanentLink = () => {
+    navigator.clipboard?.writeText(canonicalUrl);
+    setCopiedLink(true);
+    showNotice('success', 'Permanent article URL copied to clipboard.');
+    setTimeout(() => setCopiedLink(false), 2000);
   };
 
   const formattedPdfHref = `/api/public/papers/${encodeURIComponent(paper.slug)}/formatted-pdf`;
@@ -932,7 +1029,7 @@ export function PaperDetailPage({ slug }: { slug: string }) {
                 {BRAND.fullName} ({BRAND.abbreviation})
               </div>
               <div className="text-xs font-mono text-[#5B6676]">
-                {BRAND.publisher} · ISSN: {BRAND.issn}
+                {BRAND.publisher} · Open Access Peer-Reviewed Journal
               </div>
             </div>
           </div>
@@ -941,8 +1038,11 @@ export function PaperDetailPage({ slug }: { slug: string }) {
               {paper.volume && paper.issue_number
                 ? `Volume ${paper.volume}, Issue ${paper.issue_number}`
                 : 'Online Publication'}
+              {pubYear ? ` · ${pubYear}` : ''}
             </div>
-            <div>Tracking ID: {paper.tracking_id}</div>
+            {displayId && (
+              <div className="font-semibold text-[#0B192C]">Article ID: {displayId}</div>
+            )}
           </div>
         </div>
 
@@ -1118,12 +1218,110 @@ export function PaperDetailPage({ slug }: { slug: string }) {
               </button>
             </div>
 
+            {/* Publication Metadata Card */}
+            <div className="border border-[#E5DFD3] bg-white p-5 space-y-3">
+              <h3 className="font-serif text-lg font-semibold text-[#0B192C]">
+                Publication Details
+              </h3>
+              <dl className="space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <dt className="text-[#5B6676] font-mono uppercase whitespace-nowrap shrink-0">Journal</dt>
+                  <dd className="text-[#0B192C] font-medium text-right">{BRAND.abbreviation}</dd>
+                </div>
+                {displayId && (
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-[#5B6676] font-mono uppercase whitespace-nowrap shrink-0">Article ID</dt>
+                    <dd className="text-[#0B192C] font-mono font-semibold text-right">{displayId}</dd>
+                  </div>
+                )}
+                {paper.volume && paper.issue_number && (
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-[#5B6676] font-mono uppercase whitespace-nowrap shrink-0">Vol. / Issue</dt>
+                    <dd className="text-[#0B192C] font-mono text-right whitespace-nowrap">
+                      Vol. {paper.volume}, Issue {paper.issue_number} ({pubYear})
+                    </dd>
+                  </div>
+                )}
+                {pubDateLabel && (
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-[#5B6676] font-mono uppercase whitespace-nowrap shrink-0">Published</dt>
+                    <dd className="text-[#0B192C] text-right whitespace-nowrap">{pubDateLabel}</dd>
+                  </div>
+                )}
+                <div className="pt-2 border-t border-[#E5DFD3] space-y-1">
+                  <dt className="text-[#5B6676] font-mono uppercase flex items-center gap-1">
+                    <Link2 size={12} />
+                    <span>Permanent URL</span>
+                  </dt>
+                  <dd className="font-mono text-[11px] text-[#0B192C] break-all">{canonicalPath}</dd>
+                </div>
+              </dl>
+              <button
+                type="button"
+                onClick={copyPermanentLink}
+                className="w-full py-2 px-3 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {copiedLink ? <Check size={13} className="text-[#1E6B45]" /> : <Copy size={13} />}
+                <span>{copiedLink ? 'Link Copied' : 'Copy Permanent Article Link'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(verifyPath)}
+                className="w-full py-2 px-3 text-xs font-medium text-[#0B192C] hover:text-[#9C7932] flex items-center justify-center gap-1.5 underline underline-offset-4 cursor-pointer"
+              >
+                <ShieldCheck size={13} />
+                <span>Verify Certificate Online</span>
+              </button>
+            </div>
+
+            {/* Share Publication */}
+            <div className="border border-[#E5DFD3] bg-[#FAF8F3] p-5 space-y-3">
+              <h3 className="font-serif text-lg font-semibold text-[#0B192C] flex items-center gap-2">
+                <Share2 size={16} className="text-[#9C7932]" />
+                <span>Share Publication</span>
+              </h3>
+              <div className="grid grid-cols-2 gap-2 text-xs font-medium">
+                <a
+                  href={shareLinks.whatsapp}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2 px-3 text-center border border-[#D8D0C1] bg-white text-[#0B192C] hover:border-[#0B192C] transition-colors"
+                >
+                  WhatsApp
+                </a>
+                <a
+                  href={shareLinks.linkedin}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2 px-3 text-center border border-[#D8D0C1] bg-white text-[#0B192C] hover:border-[#0B192C] transition-colors"
+                >
+                  LinkedIn
+                </a>
+                <a
+                  href={shareLinks.twitter}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2 px-3 text-center border border-[#D8D0C1] bg-white text-[#0B192C] hover:border-[#0B192C] transition-colors"
+                >
+                  X (Twitter)
+                </a>
+                <a
+                  href={shareLinks.email}
+                  className="py-2 px-3 text-center border border-[#D8D0C1] bg-white text-[#0B192C] hover:border-[#0B192C] transition-colors inline-flex items-center justify-center gap-1"
+                >
+                  <Mail size={12} />
+                  <span>Email</span>
+                </a>
+              </div>
+            </div>
+
             <div className="border border-[#E5DFD3] bg-white p-5 space-y-4">
               <h3 className="font-serif text-lg font-semibold text-[#0B192C]">
                 How to Cite
               </h3>
               {(
                 [
+                  ['Recommended', citations.recommended],
                   ['Bluebook', citations.bluebook],
                   ['OSCOLA', citations.oscola],
                   ['APA', citations.apa],
@@ -1150,7 +1348,14 @@ export function PaperDetailPage({ slug }: { slug: string }) {
       </div>
 
       {showCert && (
-        <PublicationCertificateModal paper={paper} onClose={() => setShowCert(false)} />
+        <PublicationCertificateModal
+          paper={paper}
+          onClose={() => setShowCert(false)}
+          onVerifyNavigate={(verifyRoute) => {
+            setShowCert(false);
+            navigate(verifyRoute);
+          }}
+        />
       )}
     </div>
   );

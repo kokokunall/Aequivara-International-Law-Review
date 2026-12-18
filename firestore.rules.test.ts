@@ -148,3 +148,34 @@ test('blogs and legalNews rules enforce ownership isolation, valid image rules, 
   assert.ok(blueprint.firestore['/legalNews/{newsId}']);
 });
 
+test('publicationCounters and certificates rules enforce atomic monotonicity and immutable public verification', () => {
+  assert.ok(rulesSource.includes('match /publicationCounters/{year}'));
+  assert.ok(rulesSource.includes('match /certificates/{certificateId}'));
+  assert.match(
+    rulesSource,
+    /request\.resource\.data\.lastArticleNumber == resource\.data\.lastArticleNumber \+ 1/
+  );
+  assert.match(rulesSource, /request\.resource\.data\.lastArticleNumber == 1/);
+  assert.match(rulesSource, /isValidCertificateCreate\(request\.resource\.data, certificateId\)/);
+  assert.match(
+    rulesSource,
+    /match \/certificates\/\{certificateId\}[\s\S]*allow update, delete: if false;/
+  );
+  assert.match(
+    rulesSource,
+    /match \/certificates\/\{certificateId\}[\s\S]*allow get: if certificateId\.matches\('\^AILR-CERT-\[0-9\]\{4\}-\[0-9\]\{3,\}\$'\);/
+  );
+  assert.match(
+    rulesSource,
+    /match \/certificates\/\{certificateId\}[\s\S]*allow list: if isFounder\(\);/
+  );
+
+  assert.ok(blueprint.entities.PublicationCounter);
+  assert.ok(blueprint.entities.CertificateRecord);
+  assert.ok(blueprint.entities.Manuscript.properties.articleId);
+  assert.ok(blueprint.entities.Manuscript.properties.certificateId);
+  assert.ok(blueprint.firestore['/publicationCounters/{year}']);
+  assert.ok(blueprint.firestore['/certificates/{certificateId}']);
+});
+
+

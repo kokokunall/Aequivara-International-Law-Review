@@ -153,6 +153,27 @@ function mapManuscriptDoc(id: string, data: DocumentData): FirestoreManuscript {
     authorFeedback: typeof data.authorFeedback === 'string' ? data.authorFeedback : '',
     editorRecommendation:
       typeof data.editorRecommendation === 'string' ? data.editorRecommendation : '',
+    articleId: typeof data.articleId === 'string' ? data.articleId : undefined,
+    articleNumber:
+      typeof data.articleNumber === 'number' && Number.isFinite(data.articleNumber)
+        ? data.articleNumber
+        : undefined,
+    publicationYear:
+      typeof data.publicationYear === 'number' && Number.isFinite(data.publicationYear)
+        ? data.publicationYear
+        : undefined,
+    volumeNumber:
+      typeof data.volumeNumber === 'number' && Number.isFinite(data.volumeNumber)
+        ? data.volumeNumber
+        : undefined,
+    issueNumber:
+      typeof data.issueNumber === 'number' && Number.isFinite(data.issueNumber)
+        ? data.issueNumber
+        : undefined,
+    canonicalUrl: typeof data.canonicalUrl === 'string' ? data.canonicalUrl : undefined,
+    certificateId: typeof data.certificateId === 'string' ? data.certificateId : undefined,
+    publicationStatus:
+      typeof data.publicationStatus === 'string' ? data.publicationStatus : undefined,
     submittedAt: toIso(data.submittedAt || data.createdAt),
     publishedAt: data.publishedAt ? toIso(data.publishedAt) : null,
     updatedAt: toIso(data.updatedAt),
@@ -777,8 +798,28 @@ export function mapPublishedManuscriptToPaperSummary(
         .filter(Boolean)
     : [];
   const publishedAt = ms.publishedAt || ms.decisionAt || ms.updatedAt || ms.submittedAt || null;
-  const trackingId = ms.trackingId || ms.manuscriptId || ms.id;
-  const slug = ms.slug || buildManuscriptSlug(ms.title, trackingId);
+  const officialArticleId =
+    typeof ms.articleId === 'string' && /^AILR-\d{4}-\d{3,}$/i.test(ms.articleId.trim())
+      ? ms.articleId.trim().toUpperCase()
+      : undefined;
+  const trackingId = officialArticleId || ms.trackingId || ms.manuscriptId || ms.id;
+  const slug = officialArticleId
+    ? officialArticleId.toLowerCase()
+    : ms.slug || buildManuscriptSlug(ms.title, trackingId);
+  const volume =
+    typeof ms.volumeNumber === 'number' && ms.volumeNumber >= 1
+      ? ms.volumeNumber
+      : fallbackIssue?.volume ?? 1;
+  const issueNumber =
+    typeof ms.issueNumber === 'number' && ms.issueNumber >= 1
+      ? ms.issueNumber
+      : fallbackIssue?.issue_number ?? 1;
+  const publicationYear =
+    typeof ms.publicationYear === 'number' && ms.publicationYear >= 2020
+      ? ms.publicationYear
+      : publishedAt
+        ? new Date(publishedAt).getFullYear()
+        : new Date().getUTCFullYear();
 
   return {
     id: numericId,
@@ -804,10 +845,17 @@ export function mapPublishedManuscriptToPaperSummary(
     news_date: ms.newsDate || '',
     issue_id: fallbackIssue?.id ?? 1,
     published_at: publishedAt,
-    volume: fallbackIssue?.volume ?? 1,
-    issue_number: fallbackIssue?.issue_number ?? 1,
+    article_id: officialArticleId,
+    article_number: ms.articleNumber,
+    publication_year: publicationYear,
+    canonical_url:
+      ms.canonicalUrl || (officialArticleId ? `/research/${officialArticleId.toLowerCase()}` : undefined),
+    certificate_id: ms.certificateId,
+    publication_status: ms.publicationStatus || (ms.status === 'published' ? 'published' : undefined),
+    volume,
+    issue_number: issueNumber,
     issue_title: fallbackIssue?.title,
-    season_year: fallbackIssue?.season_year,
+    season_year: `${publicationYear} · Volume ${volume}`,
   };
 }
 
@@ -849,7 +897,22 @@ export async function fetchPublishedManuscriptBySlugOrId(
 ): Promise<FirestoreManuscript | null> {
   const target = slugOrId.trim();
   if (!target) return null;
+  const upperTarget = target.toUpperCase();
+  const lowerTarget = target.toLowerCase();
   try {
+    if (/^AILR-\d{4}-\d{3,}$/.test(upperTarget)) {
+      const byArticleIdQ = query(
+        collection(db, 'manuscripts'),
+        where('status', '==', 'published'),
+        where('articleId', '==', upperTarget),
+        limit(1)
+      );
+      const byArticleSnap = await getDocs(byArticleIdQ);
+      if (!byArticleSnap.empty) {
+        const d = byArticleSnap.docs[0];
+        return mapManuscriptDoc(d.id, d.data());
+      }
+    }
     const directSnap = await getDoc(doc(db, 'manuscripts', target)).catch(() => null);
     if (directSnap && directSnap.exists() && directSnap.data().status === 'published') {
       return mapManuscriptDoc(directSnap.id, directSnap.data());
@@ -859,7 +922,8 @@ export async function fetchPublishedManuscriptBySlugOrId(
     for (const d of snap.docs) {
       const mapped = mapManuscriptDoc(d.id, d.data());
       if (
-        mapped.slug === target ||
+        (mapped.articleId || '').toUpperCase() === upperTarget ||
+        (mapped.slug || '').toLowerCase() === lowerTarget ||
         mapped.manuscriptId === target ||
         mapped.trackingId === target ||
         mapped.id === target

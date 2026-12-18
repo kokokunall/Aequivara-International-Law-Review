@@ -9,7 +9,7 @@ export const BRAND = {
   tagline: 'Advancing Justice Through Knowledge.',
   heroSupport:
     'Inspired by the Latin ideal of equality, fairness, and justice, an independent international academic journal promoting rigorous legal scholarship, critical inquiry, and open legal discourse.',
-  issn: 'To be assigned.',
+  issn: '',
   defaultEditorialEmail: 'Kunal2005singhh@gmail.com',
   visibilityFeeInr: 399,
   visibilityPlatformsPerBatch: 7,

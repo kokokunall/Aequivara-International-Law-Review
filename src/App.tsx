@@ -11,6 +11,7 @@ import {
 import { ResearchPage } from './pages/ResearchPage';
 import { BlogDetailPage, BlogsPage } from './pages/BlogsPage';
 import { LegalNewsDetailPage, LegalNewsPage } from './pages/LegalNewsPage';
+import { VerifyCertificatePage } from './pages/VerifyCertificatePage';
 import { VisibilityPage } from './pages/VisibilityPage';
 import {
   AboutPage,
@@ -55,6 +56,15 @@ function RouterView() {
   if (cleanPath === '/apply-editor') return <ApplyEditorPage />;
   if (cleanPath === '/visibility-assistance') return <VisibilityPage />;
   if (cleanPath === '/research') return <ResearchPage />;
+  if (cleanPath.startsWith('/research/')) {
+    const articleSlug = decodeURIComponent(cleanPath.slice('/research/'.length));
+    return <PaperDetailPage slug={articleSlug} />;
+  }
+  if (cleanPath === '/verify') return <VerifyCertificatePage />;
+  if (cleanPath.startsWith('/verify/')) {
+    const certId = decodeURIComponent(cleanPath.slice('/verify/'.length));
+    return <VerifyCertificatePage certificateId={certId} />;
+  }
   if (cleanPath === '/blogs') return <BlogsPage />;
   if (cleanPath.startsWith('/blogs/')) {
     const slug = decodeURIComponent(cleanPath.slice('/blogs/'.length));

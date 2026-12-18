@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Clock, FileText, Menu, Search, X } from 'lucide-react';
 import { BRAND, LEGAL_CATEGORIES } from '../lib/constants';
+import { getPublicArticleDisplayId, getPublicArticlePath } from '../lib/publicationUtils';
 import { useApp } from '../context/AppContext';
 import { AequivaraMonogram } from './BrandMark';
 
@@ -8,6 +9,7 @@ const SITE_PAGES_INDEX = [
   { label: 'Home — Aequivara International Law Review', to: '/', keywords: 'home main journal aequivara ailr' },
   { label: 'Submit Your Research Manuscript', to: '/submit', keywords: 'submit upload paper blog free paid' },
   { label: 'Research & Manuscripts', to: '/research', keywords: 'research manuscripts papers peer reviewed' },
+  { label: 'Verify Publication Certificate', to: '/verify', keywords: 'verify certificate authenticity ailr cert id' },
   { label: 'Daily Blogs', to: '/blogs', keywords: 'daily blogs commentary essays' },
   { label: 'Legal News Portal', to: '/news', keywords: 'legal news supreme court updates headlines' },
   { label: 'Current Issue (Volume 1, Issue 1)', to: '/current-issue', keywords: 'current issue volume latest' },
@@ -411,25 +413,30 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   <p className="text-xs text-[#64748B]">No matching published papers or blogs found.</p>
                 ) : (
                   <div className="space-y-2.5">
-                    {searchResults.papers.map((paper) => (
-                      <a
-                        key={paper.id}
-                        href={resolveHref(`/paper/${paper.slug}`)}
-                        onClick={(e) => handleLink(e, `/paper/${paper.slug}`)}
-                        className="flex items-start justify-between gap-3 p-3 bg-[#FAF8F3] border border-[#E5DEC9] hover:border-[#0B192C] transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-mono text-[#8C6D2E]">
-                            {paper.tracking_id} · {paper.category}
+                    {searchResults.papers.map((paper) => {
+                      const paperPath = getPublicArticlePath(paper);
+                      const displayId = getPublicArticleDisplayId(paper);
+                      return (
+                        <a
+                          key={paper.id}
+                          href={resolveHref(paperPath)}
+                          onClick={(e) => handleLink(e, paperPath)}
+                          className="flex items-start justify-between gap-3 p-3 bg-[#FAF8F3] border border-[#E5DEC9] hover:border-[#0B192C] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-mono text-[#8C6D2E]">
+                              {displayId ? `${displayId} · ` : ''}
+                              {paper.category}
+                            </div>
+                            <div className="font-serif text-base font-semibold text-[#0B192C] line-clamp-1">
+                              {paper.title}
+                            </div>
+                            <div className="text-xs text-[#526071]">By {paper.author_name}</div>
                           </div>
-                          <div className="font-serif text-base font-semibold text-[#0B192C] line-clamp-1">
-                            {paper.title}
-                          </div>
-                          <div className="text-xs text-[#526071]">By {paper.author_name}</div>
-                        </div>
-                        <FileText size={16} className="text-[#0B192C] shrink-0 mt-1" />
-                      </a>
-                    ))}
+                          <FileText size={16} className="text-[#0B192C] shrink-0 mt-1" />
+                        </a>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -535,9 +542,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <p>
                   <span className="text-[#E8D9B5]">Founder &amp; Publisher:</span> {BRAND.founder}
                 </p>
-                <p>
-                  <span className="text-[#E8D9B5]">ISSN:</span> {bootstrap?.settings.issnNotice || BRAND.issn}
-                </p>
+                {(() => {
+                  const issnVal = (bootstrap?.settings.issnNotice || BRAND.issn || '').trim();
+                  if (!issnVal || /to be assigned/i.test(issnVal)) return null;
+                  return (
+                    <p>
+                      <span className="text-[#E8D9B5]">ISSN:</span> {issnVal}
+                    </p>
+                  );
+                })()}
                 <p>
                   <span className="text-[#E8D9B5]">Editorial Contact:</span>{' '}
                   <a
@@ -619,6 +632,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   ['Plagiarism Policy', '/plagiarism-policy'],
                   ['Copyright Policy', '/copyright-policy'],
                   ['Retraction Policy', '/retraction-policy'],
+                  ['Verify Certificate', '/verify'],
                   ['Privacy Policy', '/privacy-policy'],
                   ['Terms & Conditions', '/terms'],
                   ['Founder Console', '/founder-console'],

@@ -339,7 +339,7 @@ export function BlogDetailPage({ slug }: { slug: string }) {
     );
   }
 
-  const shareUrl = `${window.location.origin}/#/blogs/${encodeURIComponent(post.slug)}`;
+  const shareUrl = `${window.location.origin}/blogs/${encodeURIComponent(post.slug)}`;
   const shareLinks = getShareLinks(post.title, shareUrl);
 
   const handleCopyLink = () => {

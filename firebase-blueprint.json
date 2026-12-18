@@ -185,6 +185,14 @@
         "assignedEditorUid": { "type": "string" },
         "assignedEditorName": { "type": "string" },
         "authorFeedback": { "type": "string" },
+        "articleId": { "type": "string" },
+        "articleNumber": { "type": "integer" },
+        "publicationYear": { "type": "integer" },
+        "volumeNumber": { "type": "integer" },
+        "issueNumber": { "type": "integer" },
+        "canonicalUrl": { "type": "string" },
+        "certificateId": { "type": "string" },
+        "publicationStatus": { "type": "string", "enum": ["published", "unpublished"] },
         "submittedAt": { "type": ["string", "null"], "format": "date-time" },
         "publishedAt": { "type": ["string", "null"], "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" },
@@ -386,6 +394,43 @@
         "publishedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["newsId", "slug", "authorUid", "authorName", "headline", "category", "status", "createdAt", "updatedAt"]
+    },
+    "PublicationCounter": {
+      "title": "PublicationCounter",
+      "description": "Atomic yearly sequential article counter enforcing unique AILR-YYYY-NNN allocation.",
+      "type": "object",
+      "properties": {
+        "year": { "type": "integer" },
+        "lastArticleNumber": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["year", "lastArticleNumber", "updatedAt"]
+    },
+    "CertificateRecord": {
+      "title": "CertificateRecord",
+      "description": "Immutable public publication certificate registry record containing no private author PII.",
+      "type": "object",
+      "properties": {
+        "certificateId": { "type": "string" },
+        "articleId": { "type": "string" },
+        "title": { "type": "string" },
+        "authorName": { "type": "string" },
+        "coAuthors": { "type": "array", "items": { "type": "string" } },
+        "institution": { "type": "string" },
+        "category": { "type": "string" },
+        "contentType": { "type": "string", "enum": ["research_paper", "legal_article", "legal_blog"] },
+        "volumeNumber": { "type": "integer" },
+        "issueNumber": { "type": "integer" },
+        "publicationYear": { "type": "integer" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "canonicalPath": { "type": "string" },
+        "canonicalUrl": { "type": "string" },
+        "journalName": { "type": "string" },
+        "publisherName": { "type": "string" },
+        "status": { "type": "string", "enum": ["verified"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["certificateId", "articleId", "title", "authorName", "volumeNumber", "issueNumber", "publicationYear", "publishedAt", "canonicalPath", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -460,6 +505,14 @@
     "/legalNews/{newsId}": {
       "schema": { "$ref": "#/entities/LegalNewsItem" },
       "description": "Independent Daily Legal News stories with source references and reporter metadata."
+    },
+    "/publicationCounters/{year}": {
+      "schema": { "$ref": "#/entities/PublicationCounter" },
+      "description": "Yearly sequential Article ID counter updated strictly inside Founder transactions."
+    },
+    "/certificates/{certificateId}": {
+      "schema": { "$ref": "#/entities/CertificateRecord" },
+      "description": "Publicly verifiable immutable publication certificate records keyed by AILR-CERT-YYYY-NNN."
     }
   }
 }

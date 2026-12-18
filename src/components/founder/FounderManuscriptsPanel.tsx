@@ -33,8 +33,13 @@ import {
   countManuscriptMetrics,
   getEditorialStatusBadgeClasses,
 } from '../../lib/editorialUtils';
+import { publishManuscriptAtomically } from '../../lib/publicationService';
+import type { PublicationResult } from '../../lib/publicationUtils';
+import type { PaperSummary } from '../../lib/api';
+import { PublicationCertificateModal } from '../BrandMark';
 import { DocumentPreviewModal } from '../DocumentPreviewModal';
 import { FormattedManuscriptRenderer } from '../editorial/FormattedManuscriptRenderer';
+import { PublicationConfirmationModal } from '../editorial/PublicationConfirmationModal';
 import {
   DashboardModal,
   FirebaseDependencyBanner,
@@ -80,6 +85,13 @@ function mapFirestoreToFounderRecord(ms: FirestoreManuscript): ManuscriptRecord 
     assignedEditorName: ms.assignedEditorName || '',
     authorFeedback: ms.authorFeedback,
     editorRecommendation: ms.editorRecommendation,
+    articleId: ms.articleId,
+    articleNumber: ms.articleNumber,
+    publicationYear: ms.publicationYear,
+    volumeNumber: ms.volumeNumber,
+    issueNumber: ms.issueNumber,
+    canonicalUrl: ms.canonicalUrl,
+    certificateId: ms.certificateId,
     reviewNotes: '',
     history: [],
     submittedAt: ms.submittedAt || '',
@@ -95,7 +107,7 @@ interface FounderManuscriptsPanelProps {
 }
 
 export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscriptsPanelProps) {
-  const { user } = useApp();
+  const { user, navigate } = useApp();
   const [manuscripts, setManuscripts] = useState<ManuscriptRecord[]>([]);
   const [editors, setEditors] = useState<ActiveEditorOption[]>([]);
   const [team, setTeam] = useState<TeamMemberRecord[]>([]);
@@ -139,6 +151,11 @@ export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscrip
     subtitle?: string;
   } | null>(null);
   const [previewTextMs, setPreviewTextMs] = useState<ManuscriptRecord | null>(null);
+  const [publishedConfirmation, setPublishedConfirmation] = useState<{
+    result: PublicationResult;
+    paperSummary: PaperSummary;
+  } | null>(null);
+  const [certificatePaper, setCertificatePaper] = useState<PaperSummary | null>(null);
 
   const loadManuscripts = useCallback(async () => {
     setLoading(true);
@@ -339,6 +356,94 @@ export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscrip
 
     setDecisionBusy(true);
     const chosenEditor = editorAssignOptions.find((ed) => ed.uid === selectedEditorUid);
+
+    // Atomic Publication Path: guarantees sequential AILR-YYYY-NNN + immutable certificate
+    if (action === 'publish') {
+      try {
+        let pubResult: PublicationResult;
+        if (user?.isVerifiedFounder && user.firebaseUid) {
+          pubResult = await publishManuscriptAtomically({
+            manuscriptId: activeMs.id,
+            actorUid: user.firebaseUid,
+            actorEmail: user.email,
+            authorFeedback,
+            internalNote,
+            assignedEditorUid: chosenEditor?.uid || activeMs.assignedEditorUid || '',
+            assignedEditorName: chosenEditor?.name || activeMs.assignedEditorName || '',
+          });
+        } else {
+          const res = await apiRequest<{
+            message: string;
+            status: string;
+            publication?: PublicationResult;
+          }>(`/api/founder/admin/manuscripts/${encodeURIComponent(activeMs.id)}`, {
+            method: 'PATCH',
+            body: {
+              action,
+              assignedEditorUid: chosenEditor?.uid || activeMs.assignedEditorUid || '',
+              assignedEditorName: chosenEditor?.name || activeMs.assignedEditorName || '',
+              authorFeedback,
+              internalNote,
+              featured: featureOnPublish,
+            },
+          });
+          if (!res.publication) {
+            throw new Error('Publication succeeded without returning an official Article ID.');
+          }
+          pubResult = res.publication;
+        }
+
+        const paperSummary: PaperSummary = {
+          id: 0,
+          tracking_id: pubResult.articleId,
+          article_id: pubResult.articleId,
+          article_number: pubResult.articleNumber,
+          publication_year: pubResult.publicationYear,
+          canonical_url: pubResult.canonicalUrl,
+          certificate_id: pubResult.certificateId,
+          publication_status: 'published',
+          slug: pubResult.articleId.toLowerCase(),
+          author_name: activeMs.authorName,
+          author_affiliation: activeMs.institution || '',
+          co_authors: activeMs.coAuthors
+            ? activeMs.coAuthors
+                .split(',')
+                .map((c) => c.trim())
+                .filter(Boolean)
+            : [],
+          content_type: activeMs.contentType,
+          category: activeMs.category,
+          title: activeMs.title,
+          abstract: activeMs.abstract,
+          keywords: activeMs.keywords || '',
+          file_id: null,
+          file_name: activeMs.documentName || '',
+          document_download_url: activeMs.documentDownloadURL || '',
+          source: 'firestore',
+          issue_id: 1,
+          published_at: pubResult.publishedAt,
+          volume: pubResult.volumeNumber,
+          issue_number: pubResult.issueNumber,
+        };
+
+        setActiveMs(null);
+        setPublishedConfirmation({ result: pubResult, paperSummary });
+        onToast('success', `Officially published as ${pubResult.articleId}.`);
+        await loadManuscripts();
+        onUpdated?.();
+      } catch (err) {
+        onToast(
+          'error',
+          err instanceof Error
+            ? err.message
+            : 'Publication failed. No Article ID or confirmation was issued.'
+        );
+      } finally {
+        setDecisionBusy(false);
+      }
+      return;
+    }
+
     try {
       const res = await apiRequest<{ message: string; status: string }>(
         `/api/founder/admin/manuscripts/${encodeURIComponent(activeMs.id)}`,
@@ -502,14 +607,19 @@ export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscrip
             </thead>
             <tbody className="divide-y divide-[#EFECE2]">
               {filtered.map((ms) => {
-                const msCode = ms.manuscriptId || ms.trackingId || ms.id;
+                const msCode = ms.articleId || ms.manuscriptId || ms.trackingId || ms.id;
                 const statusLabel =
                   SUBMISSION_STATUS_LABELS[ms.status as keyof typeof SUBMISSION_STATUS_LABELS] ||
                   ms.status;
                 return (
                   <tr key={ms.id} className="hover:bg-[#FAF8F3]/60 align-top">
                     <td className="py-3.5 px-4 font-mono text-[11px] font-semibold text-[#9C7932] whitespace-nowrap">
-                      {msCode}
+                      <div>{msCode}</div>
+                      {ms.articleId && ms.volumeNumber && ms.issueNumber && (
+                        <div className="text-[10px] font-normal text-[#5B6676] mt-0.5">
+                          Vol. {ms.volumeNumber}, Issue {ms.issueNumber}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 max-w-xs">
                       <div className="font-serif text-sm font-semibold text-[#0B192C] line-clamp-2">
@@ -1046,6 +1156,27 @@ export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscrip
           downloadUrl={previewDoc.downloadUrl}
           subtitle={previewDoc.subtitle}
           onClose={() => setPreviewDoc(null)}
+        />
+      )}
+
+      {publishedConfirmation && (
+        <PublicationConfirmationModal
+          result={publishedConfirmation.result}
+          onClose={() => setPublishedConfirmation(null)}
+          onViewArticle={(canonicalPath) => {
+            setPublishedConfirmation(null);
+            navigate(canonicalPath);
+          }}
+          onOpenCertificate={() => {
+            setCertificatePaper(publishedConfirmation.paperSummary);
+          }}
+        />
+      )}
+
+      {certificatePaper && (
+        <PublicationCertificateModal
+          paper={certificatePaper}
+          onClose={() => setCertificatePaper(null)}
         />
       )}
     </div>

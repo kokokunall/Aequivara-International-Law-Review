@@ -62,6 +62,14 @@ export interface FirestoreManuscript {
   assignedEditorName?: string;
   authorFeedback?: string;
   editorRecommendation?: string;
+  articleId?: string;
+  articleNumber?: number;
+  publicationYear?: number;
+  volumeNumber?: number;
+  issueNumber?: number;
+  canonicalUrl?: string;
+  certificateId?: string;
+  publicationStatus?: string;
   submittedAt: string;
   publishedAt?: string | null;
   updatedAt: string;

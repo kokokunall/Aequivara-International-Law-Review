@@ -69,7 +69,7 @@ function buildHtmlEnvelope(title: string, bodyLines: string[], ctaLabel?: string
         </div>
         <div style="padding:16px 28px;background:#FAF8F3;border-top:1px solid #E5DFD3;font-family:Arial,sans-serif;font-size:12px;color:#5B6676;">
           <div>${BRAND.fullName} (${BRAND.abbreviation}) · Published by ${BRAND.publisher}</div>
-          <div>Founder &amp; Publisher: ${BRAND.founder} · ISSN: ${BRAND.issn} · Editorial Office: ${escapeHtml(editorialEmail)}</div>
+          <div>Founder &amp; Publisher: ${BRAND.founder}${BRAND.issn && !/to be assigned/i.test(BRAND.issn) ? ` · ISSN: ${BRAND.issn}` : ''} · Editorial Office: ${escapeHtml(editorialEmail)}</div>
         </div>
       </div>
     </div>
