@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -10,8 +10,6 @@ import {
   Save,
   Search,
   Send,
-  Trash2,
-  Upload,
 } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
@@ -22,21 +20,17 @@ import { apiRequest } from '../lib/api';
 import { auth } from '../lib/firebase';
 import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseAuthErrors';
 import {
-  allocateEditorApplicationId,
   fetchApplicationReviewHistory,
   saveEditorApplicationDraft,
   submitApplicantAdditionalInfo,
   submitEditorApplication,
   subscribeApplicantApplications,
-  uploadEditorCvFile,
 } from '../lib/editorialService';
 import type { FirestoreEditorApplication, ReviewHistoryRecord } from '../lib/editorialTypes';
 import {
   EDITOR_APPLICATION_STATUS_LABELS,
-  EDITOR_CV_ACCEPT,
   formatEditorialTimestamp,
   getEditorialStatusBadgeClasses,
-  validateEditorCvFile,
 } from '../lib/editorialUtils';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
@@ -53,7 +47,7 @@ export function ApplyEditorPage() {
   const { user, authReady, navigate, setSession, showNotice } = useApp();
   const firebaseUid = user?.firebaseUid || auth.currentUser?.uid || null;
 
-  // Structured CV Builder + Uploaded CV Document state
+  // Structured CV Builder state
   const [cvForm, setCvForm] = useState<StructuredCvFormState>(() => createEmptyCvFormState());
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [preallocatedAppId, setPreallocatedAppId] = useState<string | null>(null);
@@ -63,11 +57,6 @@ export function ApplyEditorPage() {
     mimeType: string;
     downloadURL: string;
   } | null>(null);
-  const [pendingCvFile, setPendingCvFile] = useState<File | null>(null);
-  const [cvDragActive, setCvDragActive] = useState(false);
-  const [cvUploading, setCvUploading] = useState(false);
-  const [cvUploadProgress, setCvUploadProgress] = useState(0);
-  const cvInputRef = useRef<HTMLInputElement | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -166,58 +155,6 @@ export function ApplyEditorPage() {
     }
   };
 
-  const uploadSelectedCvFile = async (file: File) => {
-    setError('');
-    const check = validateEditorCvFile(file);
-    if (!check.ok) {
-      setError(check.error);
-      return;
-    }
-
-    if (!firebaseUid) {
-      setPendingCvFile(file);
-      showNotice(
-        'success',
-        `CV "${file.name}" selected (${check.extension}). Sign in or create an account above to upload it.`
-      );
-      return;
-    }
-
-    const targetId = editingDraftId || preallocatedAppId || allocateEditorApplicationId();
-    if (!editingDraftId && !preallocatedAppId) {
-      setPreallocatedAppId(targetId);
-    }
-
-    setCvUploading(true);
-    setCvUploadProgress(5);
-    try {
-      const uploaded = await uploadEditorCvFile({
-        uid: firebaseUid,
-        applicationId: targetId,
-        file,
-        onProgress: setCvUploadProgress,
-      });
-      setUploadedCv({
-        storagePath: uploaded.storagePath,
-        fileName: uploaded.fileName,
-        mimeType: uploaded.mimeType,
-        downloadURL: uploaded.downloadURL,
-      });
-      setPendingCvFile(null);
-      showNotice('success', `CV "${uploaded.fileName}" uploaded to Firebase Storage.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to upload CV document.');
-    } finally {
-      setCvUploading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (firebaseUid && pendingCvFile && !cvUploading && !uploadedCv) {
-      void uploadSelectedCvFile(pendingCvFile);
-    }
-  }, [firebaseUid]);
-
   const handleSaveDraft = async () => {
     setError('');
     if (!firebaseUid) {
@@ -256,49 +193,22 @@ export function ApplyEditorPage() {
       return;
     }
 
-    if (cvUploading) {
-      setError('Please wait for your CV upload to finish before submitting.');
-      return;
-    }
-
     setSubmitting(true);
     try {
-      let activeCv = uploadedCv;
-      let targetPrealloc = preallocatedAppId;
-      if (!activeCv && pendingCvFile) {
-        const allocId = editingDraftId || targetPrealloc || allocateEditorApplicationId();
-        targetPrealloc = editingDraftId ? null : allocId;
-        const up = await uploadEditorCvFile({
-          uid: firebaseUid,
-          applicationId: allocId,
-          file: pendingCvFile,
-          onProgress: setCvUploadProgress,
-        });
-        activeCv = {
-          storagePath: up.storagePath,
-          fileName: up.fileName,
-          mimeType: up.mimeType,
-          downloadURL: up.downloadURL,
-        };
-        setUploadedCv(activeCv);
-        setPendingCvFile(null);
-      }
-
       const res = await submitEditorApplication({
         existingDraftId: editingDraftId,
-        preallocatedId: targetPrealloc,
+        preallocatedId: preallocatedAppId,
         applicantUid: firebaseUid,
         ...cvForm,
-        cvPath: activeCv?.storagePath || '',
-        cvFileName: activeCv?.fileName || '',
-        cvDownloadURL: activeCv?.downloadURL || '',
+        cvPath: uploadedCv?.storagePath || '',
+        cvFileName: uploadedCv?.fileName || '',
+        cvDownloadURL: uploadedCv?.downloadURL || '',
       });
 
       setSubmittedAppId(res.applicationId);
       setEditingDraftId(null);
       setPreallocatedAppId(null);
       setUploadedCv(null);
-      setPendingCvFile(null);
       showNotice('success', `Editorial application submitted! ID: ${res.applicationId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit application.');
@@ -322,7 +232,6 @@ export function ApplyEditorPage() {
     } else {
       setUploadedCv(null);
     }
-    setPendingCvFile(null);
     setCvForm({
       applicantName: app.applicantName || user?.fullName || '',
       email: app.email || user?.email || '',
@@ -429,7 +338,6 @@ export function ApplyEditorPage() {
     setEditingDraftId(null);
     setPreallocatedAppId(null);
     setUploadedCv(null);
-    setPendingCvFile(null);
     setCvForm(
       createEmptyCvFormState({
         applicantName: user?.fullName || '',
@@ -439,7 +347,7 @@ export function ApplyEditorPage() {
     setError('');
   };
 
-  const hasCvAttachment = Boolean(uploadedCv || pendingCvFile);
+  const hasCvAttachment = Boolean(uploadedCv);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-14 space-y-12">
@@ -451,15 +359,14 @@ export function ApplyEditorPage() {
           Apply for Editorial Board
         </h1>
         <p className="text-base text-[#333D4B] max-w-3xl leading-relaxed">
-          Upload your academic Curriculum Vitae (<strong>PDF, DOC, or DOCX</strong> up to 10 MB) and
-          optionally complete the Structured Academic CV Form below. All applications and CVs are
-          reviewed directly by Founder &amp; Publisher <strong>{BRAND.founder}</strong>, and editorial
-          permissions are granted strictly after Founder approval.
+          Complete the Structured Academic CV Form below to apply for the editorial board. All
+          applications are reviewed directly by Founder &amp; Publisher <strong>{BRAND.founder}</strong>,
+          and editorial permissions are granted strictly after Founder approval.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-        {/* Application, CV Upload & Structured CV Form */}
+        {/* Application & Structured CV Form */}
         <section className="lg:col-span-8 bg-white border border-[#E5DFD3] p-6 sm:p-10 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DFD3] pb-4">
             <div>
@@ -484,7 +391,7 @@ export function ApplyEditorPage() {
                   setPreviewData({
                     ...cvForm,
                     cvPath: uploadedCv?.storagePath || '',
-                    cvFileName: uploadedCv?.fileName || pendingCvFile?.name || '',
+                    cvFileName: uploadedCv?.fileName || '',
                     cvDownloadURL: uploadedCv?.downloadURL || '',
                     applicationId: editingDraftId || 'DRAFT-PREVIEW',
                   })
@@ -641,147 +548,45 @@ export function ApplyEditorPage() {
                 </div>
               )}
 
-              {/* CV Upload Section (PDF, DOC, DOCX) */}
-              <div className="bg-[#FAF8F3] border border-[#C8A45D]/70 p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-                      Upload Curriculum Vitae · PDF / DOC / DOCX
-                    </div>
-                    <h3 className="font-serif text-lg font-semibold text-[#0B192C]">
-                      Upload CV Document (Recommended or Companion to Structured CV)
-                    </h3>
-                  </div>
-                  <span className="text-[11px] font-mono text-[#5B6676]">Max 10 MB</span>
-                </div>
-
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setCvDragActive(true);
-                  }}
-                  onDragLeave={() => setCvDragActive(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setCvDragActive(false);
-                    const file = e.dataTransfer.files?.[0];
-                    if (file) void uploadSelectedCvFile(file);
-                  }}
-                  className={`border-2 border-dashed p-5 text-center transition-colors space-y-2.5 ${
-                    cvDragActive
-                      ? 'border-[#0B192C] bg-white'
-                      : 'border-[#C8A45D] bg-white/70 hover:bg-white'
-                  }`}
-                >
-                  <Upload size={22} className="mx-auto text-[#9C7932]" />
-                  <p className="text-xs text-[#333D4B]">
-                    Drag and drop your academic CV here (<strong>PDF, DOC, or DOCX</strong>), or{' '}
-                    <button
-                      type="button"
-                      onClick={() => cvInputRef.current?.click()}
-                      className="font-semibold text-[#0B192C] underline cursor-pointer"
-                    >
-                      browse files from your device
-                    </button>
-                    .
-                  </p>
-                  <input
-                    ref={cvInputRef}
-                    id="editor-cv-file"
-                    type="file"
-                    accept={EDITOR_CV_ACCEPT}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) void uploadSelectedCvFile(file);
-                      e.target.value = '';
-                    }}
-                    className="hidden"
-                  />
-                </div>
-
-                {cvUploading && (
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-xs font-mono text-[#0B192C]">
-                      <span>Uploading CV to Firebase Storage...</span>
-                      <span>{cvUploadProgress}%</span>
-                    </div>
-                    <div className="h-1.5 bg-[#E5DFD3] overflow-hidden">
-                      <div
-                        className="h-full bg-[#0B192C] transition-all"
-                        style={{ width: `${cvUploadProgress}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {uploadedCv && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#A7F3D0] px-4 py-3 text-xs">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <FileText size={16} className="text-[#065F46] shrink-0" />
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[#0B192C] truncate">
-                          {uploadedCv.fileName}
-                        </div>
-                        <div className="text-[11px] font-mono text-[#065F46]">
-                          Uploaded to Firebase Storage · Ready for Founder Review
-                        </div>
+              {uploadedCv && (
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FAF8F3] border border-[#A7F3D0] px-4 py-3 text-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <FileText size={16} className="text-[#065F46] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#0B192C] truncate">
+                        Existing CV on file: {uploadedCv.fileName}
+                      </div>
+                      <div className="text-[11px] font-mono text-[#065F46]">
+                        Preserved from saved draft
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewFileDoc({
-                            title: cvForm.applicantName || 'Editorial Board CV',
-                            fileName: uploadedCv.fileName,
-                            storagePath: uploadedCv.storagePath,
-                            downloadUrl: uploadedCv.downloadURL,
-                            subtitle: 'Uploaded Curriculum Vitae',
-                          })
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#0B192C] text-[#0B192C] font-semibold cursor-pointer"
-                      >
-                        <Eye size={12} />
-                        <span>Preview</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUploadedCv(null)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#FECACA] text-[#991B1B] cursor-pointer"
-                      >
-                        <Trash2 size={12} />
-                        <span>Remove</span>
-                      </button>
-                    </div>
                   </div>
-                )}
-
-                {pendingCvFile && !uploadedCv && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FFFBEB] border border-[#FDE68A] px-4 py-3 text-xs text-[#92400E]">
-                    <span>
-                      Selected CV: <strong>{pendingCvFile.name}</strong> — sign in or register above
-                      to complete Firebase upload.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setPendingCvFile(null)}
-                      className="underline font-semibold cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewFileDoc({
+                        title: cvForm.applicantName || 'Editorial Board CV',
+                        fileName: uploadedCv.fileName,
+                        storagePath: uploadedCv.storagePath,
+                        downloadUrl: uploadedCv.downloadURL,
+                        subtitle: 'Existing Curriculum Vitae',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#0B192C] text-[#0B192C] font-semibold cursor-pointer"
+                  >
+                    <Eye size={12} />
+                    <span>Preview / Download</span>
+                  </button>
+                </div>
+              )}
 
               <div className="space-y-3">
                 <div className="bg-[#FAF8F3] border border-[#E5DFD3] px-4 py-2.5 text-xs text-[#333D4B] flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    <strong className="text-[#0B192C]">
-                      Additional Option — Structured Academic CV Form:
-                    </strong>{' '}
+                    <strong className="text-[#0B192C]">Structured Academic CV Form:</strong>{' '}
                     {hasCvAttachment
-                      ? 'Core credentials (* name, email, designation, institution, specialization) are required; remaining CV sections are optional since your CV document is attached.'
-                      : 'Complete the structured CV sections below, or upload a PDF/DOC/DOCX CV above.'}
+                      ? 'Core credentials (* name, email, designation, institution, specialization) are required; remaining CV sections are optional since an existing CV document is attached.'
+                      : 'Complete the structured CV sections below to submit your application.'}
                   </span>
                 </div>
                 <StructuredCvBuilder
@@ -794,7 +599,7 @@ export function ApplyEditorPage() {
               <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-[#E5DFD3]">
                 <button
                   type="submit"
-                  disabled={submitting || savingDraft || cvUploading}
+                  disabled={submitting || savingDraft}
                   className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
                 >
                   <Send size={15} />
@@ -803,7 +608,7 @@ export function ApplyEditorPage() {
 
                 <button
                   type="button"
-                  disabled={submitting || savingDraft || cvUploading}
+                  disabled={submitting || savingDraft}
                   onClick={() => void handleSaveDraft()}
                   className="inline-flex items-center gap-1.5 px-5 py-3.5 text-sm font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
                 >
@@ -817,7 +622,7 @@ export function ApplyEditorPage() {
                     setPreviewData({
                       ...cvForm,
                       cvPath: uploadedCv?.storagePath || '',
-                      cvFileName: uploadedCv?.fileName || pendingCvFile?.name || '',
+                      cvFileName: uploadedCv?.fileName || '',
                       cvDownloadURL: uploadedCv?.downloadURL || '',
                       applicationId: editingDraftId || 'DRAFT-PREVIEW',
                     })

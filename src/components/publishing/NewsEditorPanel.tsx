@@ -5,7 +5,6 @@ import {
   Eye,
   Heading1,
   Heading2,
-  ImagePlus,
   Italic,
   Link2,
   List,
@@ -21,14 +20,11 @@ import {
   type NewsSourceLink,
   type NewsStatus,
 } from '../../lib/publishingTypes';
-import { saveLegalNewsItem, uploadNewsFeaturedImage } from '../../lib/publishingService';
+import { saveLegalNewsItem } from '../../lib/publishingService';
 import {
-  buildNewsId,
   countContentWords,
-  FEATURED_IMAGE_ACCEPT,
   MAX_SOURCE_LINKS_COUNT,
   parseTagsInput,
-  validateFeaturedImageFile,
 } from '../../lib/publishingUtils';
 import { FormattedManuscriptRenderer } from '../editorial/FormattedManuscriptRenderer';
 
@@ -51,7 +47,6 @@ export function NewsEditorPanel({
   onSaved,
   onToast,
 }: NewsEditorPanelProps) {
-  const [newsId] = useState(() => editingNews?.id || buildNewsId());
   const [headline, setHeadline] = useState(editingNews?.headline || '');
   const [summary, setSummary] = useState(editingNews?.summary || '');
   const [category, setCategory] = useState(editingNews?.category || NEWS_CATEGORIES[0]);
@@ -68,20 +63,17 @@ export function NewsEditorPanel({
     editingNews?.reporterDesignation || 'Legal Correspondent'
   );
   const [tagsInput, setTagsInput] = useState((editingNews?.tags || []).join(', '));
-  const [featuredImageUrl, setFeaturedImageUrl] = useState(editingNews?.featuredImageUrl || '');
-  const [featuredImagePath, setFeaturedImagePath] = useState(editingNews?.featuredImagePath || '');
-  const [featuredImageName, setFeaturedImageName] = useState(editingNews?.featuredImageName || '');
-  const [featuredImageMimeType, setFeaturedImageMimeType] = useState(
+  const [featuredImageUrl] = useState(editingNews?.featuredImageUrl || '');
+  const [featuredImagePath] = useState(editingNews?.featuredImagePath || '');
+  const [featuredImageName] = useState(editingNews?.featuredImageName || '');
+  const [featuredImageMimeType] = useState(
     editingNews?.featuredImageMimeType || ''
   );
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
   const [previewMode, setPreviewMode] = useState(false);
   const [savingStatus, setSavingStatus] = useState<NewsStatus | null>(null);
   const [formError, setFormError] = useState('');
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const wordCount = useMemo(() => countContentWords(`${summary}\n\n${content}`), [summary, content]);
   const parsedTags = useMemo(() => parseTagsInput(tagsInput), [tagsInput]);
@@ -111,37 +103,6 @@ export function NewsEditorPanel({
     setTimeout(() => el.focus(), 10);
   };
 
-  const handleImageFile = async (file: File) => {
-    setFormError('');
-    const check = validateFeaturedImageFile(file);
-    if (!check.ok) {
-      setFormError(check.error);
-      onToast('error', check.error);
-      return;
-    }
-    setUploadingImage(true);
-    setUploadProgress(5);
-    try {
-      const uploaded = await uploadNewsFeaturedImage({
-        uid: authorUid,
-        newsId,
-        file,
-        onProgress: setUploadProgress,
-      });
-      setFeaturedImageUrl(uploaded.downloadURL);
-      setFeaturedImagePath(uploaded.storagePath);
-      setFeaturedImageName(uploaded.fileName);
-      setFeaturedImageMimeType(uploaded.mimeType);
-      onToast('success', `News image "${uploaded.fileName}" uploaded.`);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to upload news image.';
-      setFormError(message);
-      onToast('error', message);
-    } finally {
-      setUploadingImage(false);
-    }
-  };
-
   const updateSourceLink = (index: number, field: keyof NewsSourceLink, value: string) => {
     setSourceLinks((prev) =>
       prev.map((row, i) => (i === index ? { ...row, [field]: value } : row))
@@ -159,7 +120,6 @@ export function NewsEditorPanel({
 
   const handleSave = async (targetStatus: NewsStatus) => {
     setFormError('');
-    if (uploadingImage) return;
     setSavingStatus(targetStatus);
     try {
       const saved = await saveLegalNewsItem({
@@ -435,7 +395,7 @@ export function NewsEditorPanel({
           <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-[#E5DFD3]">
             <button
               type="button"
-              disabled={savingStatus !== null || uploadingImage}
+              disabled={savingStatus !== null}
               onClick={() => void handleSave('published')}
               className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-semibold bg-[#991B1B] text-white hover:bg-[#7F1D1D] disabled:opacity-60 cursor-pointer"
             >
@@ -444,7 +404,7 @@ export function NewsEditorPanel({
             </button>
             <button
               type="button"
-              disabled={savingStatus !== null || uploadingImage}
+              disabled={savingStatus !== null}
               onClick={() => void handleSave('draft')}
               className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
             >
@@ -461,68 +421,8 @@ export function NewsEditorPanel({
           </div>
         </div>
 
-        {/* Right Newsroom Metadata & Image Column */}
+        {/* Right Newsroom Metadata Column */}
         <aside className="lg:col-span-4 space-y-5">
-          <div className="bg-white border border-[#E5DFD3] p-5 space-y-3">
-            <div className="text-xs font-mono uppercase tracking-[0.14em] text-[#991B1B]">
-              Featured News Image (JPG / PNG / WEBP)
-            </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={FEATURED_IMAGE_ACCEPT}
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleImageFile(file);
-                e.target.value = '';
-              }}
-            />
-
-            {featuredImageUrl ? (
-              <div className="space-y-3">
-                <div className="aspect-[16/10] w-full overflow-hidden border border-[#E5DFD3] bg-[#FAF8F3]">
-                  <img
-                    src={featuredImageUrl}
-                    alt={headline || 'News featured image preview'}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2 text-[11px] text-[#5B6676]">
-                  <span className="truncate">{featuredImageName || 'Uploaded news image'}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFeaturedImageUrl('');
-                      setFeaturedImagePath('');
-                      setFeaturedImageName('');
-                      setFeaturedImageMimeType('');
-                    }}
-                    className="inline-flex items-center gap-1 text-[#991B1B] hover:underline shrink-0 cursor-pointer"
-                  >
-                    <Trash2 size={12} />
-                    <span>Remove</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={uploadingImage}
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full aspect-[16/10] border border-dashed border-[#991B1B]/50 bg-[#FAF8F3] hover:bg-[#F3EDE0] flex flex-col items-center justify-center gap-2 p-4 text-center transition-colors cursor-pointer"
-              >
-                <ImagePlus size={24} className="text-[#991B1B]" />
-                <span className="text-xs font-semibold text-[#0B192C]">
-                  {uploadingImage
-                    ? `Uploading image (${uploadProgress}%)...`
-                    : 'Upload Featured News Image'}
-                </span>
-                <span className="text-[11px] text-[#5B6676]">Max 5 MB · JPG, PNG, or WEBP</span>
-              </button>
-            )}
-          </div>
 
           <div className="bg-white border border-[#E5DFD3] p-5 space-y-4">
             <div>

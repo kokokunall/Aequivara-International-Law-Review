@@ -102,8 +102,8 @@ export function MyBlogsPanel({
             No Daily Blogs Written Yet
           </h3>
           <p className="text-sm text-[#5B6676] max-w-md mx-auto">
-            Draft commentary articles with a featured image, reading time estimate, and tags inside
-            the dedicated blog studio.
+            Draft commentary articles with reading time estimates and tags inside the dedicated blog
+            studio.
           </p>
           <button
             type="button"

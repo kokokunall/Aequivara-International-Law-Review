@@ -52,14 +52,14 @@ export function PublishWorkSection({
                 Submit Research Manuscript
               </h3>
               <p className="text-xs text-[#CBD5E1] leading-relaxed">
-                Full scholarly legal papers and articles with PDF, DOC, or DOCX upload, structured
-                abstract, keywords, institutional affiliation, and double-blind editorial review.
+                Full scholarly legal papers and articles with structured abstract, keywords,
+                institutional affiliation, built-in editor, and double-blind editorial review.
               </p>
             </div>
             <ul className="space-y-1.5 text-[11px] text-[#E2E8F0] pt-1">
               <li className="flex items-start gap-2">
                 <ShieldCheck size={13} className="text-[#C8A45D] shrink-0 mt-0.5" />
-                <span>PDF / DOC / DOCX upload + built-in manuscript editor</span>
+                <span>Dedicated built-in scholarly manuscript editor</span>
               </li>
               <li className="flex items-start gap-2">
                 <ShieldCheck size={13} className="text-[#C8A45D] shrink-0 mt-0.5" />
@@ -108,14 +108,14 @@ export function PublishWorkSection({
                 Publish Daily Blog
               </h3>
               <p className="text-xs text-[#333D4B] leading-relaxed">
-                Thoughtful legal commentary, policy essays, and case reflections with a featured
-                cover image, subtitle, reading time, author profile, and modern blog layout.
+                Thoughtful legal commentary, policy essays, and case reflections with subtitle,
+                reading time, author profile, tags, and a modern blog layout.
               </p>
             </div>
             <ul className="space-y-1.5 text-[11px] text-[#333D4B] pt-1">
               <li className="flex items-start gap-2">
                 <span className="text-[#9C7932] font-bold">·</span>
-                <span>Featured image upload (JPG, PNG, WEBP up to 5 MB)</span>
+                <span>Dedicated blog-writing editor with live preview</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-[#9C7932] font-bold">·</span>

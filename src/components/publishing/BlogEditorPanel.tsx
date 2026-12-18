@@ -5,28 +5,23 @@ import {
   Eye,
   Heading1,
   Heading2,
-  ImagePlus,
   Italic,
   List,
   ListOrdered,
   Quote,
   Save,
   Send,
-  Trash2,
 } from 'lucide-react';
 import {
   BLOG_CATEGORIES,
   type BlogPost,
   type BlogStatus,
 } from '../../lib/publishingTypes';
-import { saveBlogPost, uploadBlogFeaturedImage } from '../../lib/publishingService';
+import { saveBlogPost } from '../../lib/publishingService';
 import {
-  buildBlogId,
   calculateReadingTimeMinutes,
   countContentWords,
-  FEATURED_IMAGE_ACCEPT,
   parseTagsInput,
-  validateFeaturedImageFile,
 } from '../../lib/publishingUtils';
 import { FormattedManuscriptRenderer } from '../editorial/FormattedManuscriptRenderer';
 
@@ -51,7 +46,6 @@ export function BlogEditorPanel({
   onSaved,
   onToast,
 }: BlogEditorPanelProps) {
-  const [blogId] = useState(() => editingBlog?.id || buildBlogId());
   const [title, setTitle] = useState(editingBlog?.title || '');
   const [subtitle, setSubtitle] = useState(editingBlog?.subtitle || '');
   const [category, setCategory] = useState(editingBlog?.category || BLOG_CATEGORIES[0]);
@@ -62,20 +56,17 @@ export function BlogEditorPanel({
     editingBlog?.authorProfile || defaultAuthorProfile
   );
   const [tagsInput, setTagsInput] = useState((editingBlog?.tags || []).join(', '));
-  const [featuredImageUrl, setFeaturedImageUrl] = useState(editingBlog?.featuredImageUrl || '');
-  const [featuredImagePath, setFeaturedImagePath] = useState(editingBlog?.featuredImagePath || '');
-  const [featuredImageName, setFeaturedImageName] = useState(editingBlog?.featuredImageName || '');
-  const [featuredImageMimeType, setFeaturedImageMimeType] = useState(
+  const [featuredImageUrl] = useState(editingBlog?.featuredImageUrl || '');
+  const [featuredImagePath] = useState(editingBlog?.featuredImagePath || '');
+  const [featuredImageName] = useState(editingBlog?.featuredImageName || '');
+  const [featuredImageMimeType] = useState(
     editingBlog?.featuredImageMimeType || ''
   );
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
   const [previewMode, setPreviewMode] = useState(false);
   const [savingStatus, setSavingStatus] = useState<BlogStatus | null>(null);
   const [formError, setFormError] = useState('');
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const wordCount = useMemo(() => countContentWords(`${intro}\n\n${content}`), [intro, content]);
   const readingTime = useMemo(
@@ -114,40 +105,8 @@ export function BlogEditorPanel({
     setTimeout(() => el.focus(), 10);
   };
 
-  const handleImageFile = async (file: File) => {
-    setFormError('');
-    const check = validateFeaturedImageFile(file);
-    if (!check.ok) {
-      setFormError(check.error);
-      onToast('error', check.error);
-      return;
-    }
-    setUploadingImage(true);
-    setUploadProgress(5);
-    try {
-      const uploaded = await uploadBlogFeaturedImage({
-        uid: authorUid,
-        blogId,
-        file,
-        onProgress: setUploadProgress,
-      });
-      setFeaturedImageUrl(uploaded.downloadURL);
-      setFeaturedImagePath(uploaded.storagePath);
-      setFeaturedImageName(uploaded.fileName);
-      setFeaturedImageMimeType(uploaded.mimeType);
-      onToast('success', `Featured image "${uploaded.fileName}" uploaded.`);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to upload featured image.';
-      setFormError(message);
-      onToast('error', message);
-    } finally {
-      setUploadingImage(false);
-    }
-  };
-
   const handleSave = async (targetStatus: BlogStatus) => {
     setFormError('');
-    if (uploadingImage) return;
     setSavingStatus(targetStatus);
     try {
       const saved = await saveBlogPost({
@@ -393,7 +352,7 @@ export function BlogEditorPanel({
           <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-[#E5DFD3]">
             <button
               type="button"
-              disabled={savingStatus !== null || uploadingImage}
+              disabled={savingStatus !== null}
               onClick={() => void handleSave('published')}
               className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
             >
@@ -402,7 +361,7 @@ export function BlogEditorPanel({
             </button>
             <button
               type="button"
-              disabled={savingStatus !== null || uploadingImage}
+              disabled={savingStatus !== null}
               onClick={() => void handleSave('draft')}
               className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
             >
@@ -419,69 +378,8 @@ export function BlogEditorPanel({
           </div>
         </div>
 
-        {/* Right Metadata & Cover Image Column */}
+        {/* Right Metadata Column */}
         <aside className="lg:col-span-4 space-y-5">
-          {/* Featured Image Upload */}
-          <div className="bg-white border border-[#E5DFD3] p-5 space-y-3">
-            <div className="text-xs font-mono uppercase tracking-[0.14em] text-[#8C6D2E]">
-              Featured Image (JPG / PNG / WEBP)
-            </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={FEATURED_IMAGE_ACCEPT}
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleImageFile(file);
-                e.target.value = '';
-              }}
-            />
-
-            {featuredImageUrl ? (
-              <div className="space-y-3">
-                <div className="aspect-[16/10] w-full overflow-hidden border border-[#E5DFD3] bg-[#FAF8F3]">
-                  <img
-                    src={featuredImageUrl}
-                    alt={title || 'Blog featured image preview'}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2 text-[11px] text-[#5B6676]">
-                  <span className="truncate">{featuredImageName || 'Uploaded cover image'}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFeaturedImageUrl('');
-                      setFeaturedImagePath('');
-                      setFeaturedImageName('');
-                      setFeaturedImageMimeType('');
-                    }}
-                    className="inline-flex items-center gap-1 text-[#991B1B] hover:underline shrink-0 cursor-pointer"
-                  >
-                    <Trash2 size={12} />
-                    <span>Remove</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={uploadingImage}
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full aspect-[16/10] border border-dashed border-[#C8A45D] bg-[#FAF8F3] hover:bg-[#F3EDE0] flex flex-col items-center justify-center gap-2 p-4 text-center transition-colors cursor-pointer"
-              >
-                <ImagePlus size={24} className="text-[#8C6D2E]" />
-                <span className="text-xs font-semibold text-[#0B192C]">
-                  {uploadingImage
-                    ? `Uploading image (${uploadProgress}%)...`
-                    : 'Upload Featured Cover Image'}
-                </span>
-                <span className="text-[11px] text-[#5B6676]">Max 5 MB · JPG, PNG, or WEBP</span>
-              </button>
-            )}
-          </div>
 
           {/* Blog Category & Author Profile */}
           <div className="bg-white border border-[#E5DFD3] p-5 space-y-4">

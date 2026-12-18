@@ -48,7 +48,6 @@ import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseA
 import { applySeoMetadata } from '../lib/seo';
 import { canAuthorEditSubmission } from '../lib/workflow';
 import {
-  allocateManuscriptId,
   fetchManuscriptReviewHistory,
   markNotificationRead,
   saveManuscriptDraft,
@@ -57,7 +56,6 @@ import {
   subscribeApplicantApplications,
   subscribeAuthorManuscripts,
   subscribeUserNotifications,
-  uploadManuscriptDocumentFile,
 } from '../lib/editorialService';
 import type {
   FirestoreEditorApplication,
@@ -69,8 +67,6 @@ import {
   EDITOR_APPLICATION_STATUS_LABELS,
   formatEditorialTimestamp,
   getEditorialStatusBadgeClasses,
-  MANUSCRIPT_DOC_ACCEPT,
-  validateManuscriptDocumentFile,
 } from '../lib/editorialUtils';
 import {
   ensureWorkspaceUserProfile,
@@ -333,7 +329,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
 
-  // Manuscript Form, Document Upload & Auto-Save Draft state
+  // Manuscript Form & Auto-Save Draft state
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [preallocatedMsId, setPreallocatedMsId] = useState<string | null>(null);
   const [uploadedDoc, setUploadedDoc] = useState<{
@@ -342,11 +338,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     mimeType: string;
     downloadURL: string;
   } | null>(null);
-  const [pendingDocFile, setPendingDocFile] = useState<File | null>(null);
-  const [docDragActive, setDocDragActive] = useState(false);
-  const [docUploading, setDocUploading] = useState(false);
-  const [docUploadProgress, setDocUploadProgress] = useState(0);
-  const docInputRef = useRef<HTMLInputElement | null>(null);
   const [title, setTitle] = useState('');
   const [contentType, setContentType] = useState<ContentType>('research_paper');
   const [category, setCategory] = useState<string>(LEGAL_CATEGORIES[0]);
@@ -369,21 +360,12 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const editingDraftIdRef = useRef<string | null>(null);
   editingDraftIdRef.current = editingDraftId;
 
-  // Revision Modal state (Document Upload + Text Editor)
+  // Revision Modal state (Formatted Text Editor)
   const [revisingSub, setRevisingSub] = useState<any>(null);
   const [revisingFsManuscript, setRevisingFsManuscript] = useState<FirestoreManuscript | null>(null);
   const [revNotes, setRevNotes] = useState('');
   const [revAbstract, setRevAbstract] = useState('');
   const [revContent, setRevContent] = useState('');
-  const [revLegacyFile, setRevLegacyFile] = useState<File | null>(null);
-  const [revUploadedDoc, setRevUploadedDoc] = useState<{
-    storagePath: string;
-    fileName: string;
-    mimeType: string;
-    downloadURL: string;
-  } | null>(null);
-  const [revUploading, setRevUploading] = useState(false);
-  const [revUploadProgress, setRevUploadProgress] = useState(0);
   const [revSaving, setRevSaving] = useState(false);
 
   // Post-Payment Confirmation modal state
@@ -658,61 +640,9 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     }
   };
 
-  const uploadSelectedManuscriptFile = async (file: File) => {
-    setFormError('');
-    const check = validateManuscriptDocumentFile(file);
-    if (!check.ok) {
-      setFormError(check.error);
-      return;
-    }
-
-    if (!firebaseUid) {
-      setPendingDocFile(file);
-      showNotice(
-        'success',
-        `Selected "${file.name}" (${check.extension}). Sign in or register above to upload to Firebase Storage.`
-      );
-      return;
-    }
-
-    const targetId = editingDraftIdRef.current || preallocatedMsId || allocateManuscriptId();
-    if (!editingDraftIdRef.current && !preallocatedMsId) {
-      setPreallocatedMsId(targetId);
-    }
-
-    setDocUploading(true);
-    setDocUploadProgress(5);
-    try {
-      const uploaded = await uploadManuscriptDocumentFile({
-        uid: firebaseUid,
-        manuscriptId: targetId,
-        file,
-        onProgress: setDocUploadProgress,
-      });
-      setUploadedDoc({
-        storagePath: uploaded.storagePath,
-        fileName: uploaded.fileName,
-        mimeType: uploaded.mimeType,
-        downloadURL: uploaded.downloadURL,
-      });
-      setPendingDocFile(null);
-      showNotice('success', `Manuscript "${uploaded.fileName}" uploaded to Firebase Storage.`);
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to upload manuscript file.');
-    } finally {
-      setDocUploading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (firebaseUid && pendingDocFile && !docUploading && !uploadedDoc) {
-      void uploadSelectedManuscriptFile(pendingDocFile);
-    }
-  }, [firebaseUid]);
-
   // Serialized Firestore auto-save for manuscript drafts (authenticated authors)
   useEffect(() => {
-    if (!firebaseUid || !user || tab !== 'new' || submitting || docUploading) return;
+    if (!firebaseUid || !user || tab !== 'new' || submitting) return;
     const hasDraftContent =
       title.trim().length >= 3 ||
       abstract.trim().length >= 15 ||
@@ -777,7 +707,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     user,
     tab,
     submitting,
-    docUploading,
     title,
     abstract,
     keywords,
@@ -808,11 +737,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         'Please sign in or create an account above to save manuscript drafts or submit directly to Cloud Firestore.'
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-
-    if (docUploading) {
-      setFormError('Please wait for your manuscript file upload to complete.');
       return;
     }
 
@@ -866,30 +790,9 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
 
     setSubmitting(true);
     try {
-      let activeDoc = uploadedDoc;
-      let targetPrealloc = preallocatedMsId;
-      if (!activeDoc && pendingDocFile) {
-        const allocId = editingDraftIdRef.current || targetPrealloc || allocateManuscriptId();
-        targetPrealloc = editingDraftIdRef.current ? null : allocId;
-        const up = await uploadManuscriptDocumentFile({
-          uid: firebaseUid,
-          manuscriptId: allocId,
-          file: pendingDocFile,
-          onProgress: setDocUploadProgress,
-        });
-        activeDoc = {
-          storagePath: up.storagePath,
-          fileName: up.fileName,
-          mimeType: up.mimeType,
-          downloadURL: up.downloadURL,
-        };
-        setUploadedDoc(activeDoc);
-        setPendingDocFile(null);
-      }
-
       const res = await submitAuthorManuscript({
         existingDraftId: editingDraftIdRef.current,
-        preallocatedId: targetPrealloc,
+        preallocatedId: preallocatedMsId,
         authorUid: firebaseUid,
         authorName: effectiveAuthorName,
         authorEmail: effectiveAuthorEmail,
@@ -906,10 +809,10 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         newsDate,
         manuscriptContent,
         declarationAccepted: declarationConfirmed,
-        documentPath: activeDoc?.storagePath || '',
-        documentName: activeDoc?.fileName || '',
-        documentMimeType: activeDoc?.mimeType || '',
-        documentDownloadURL: activeDoc?.downloadURL || '',
+        documentPath: uploadedDoc?.storagePath || '',
+        documentName: uploadedDoc?.fileName || '',
+        documentMimeType: uploadedDoc?.mimeType || '',
+        documentDownloadURL: uploadedDoc?.downloadURL || '',
       });
 
       showNotice(
@@ -932,7 +835,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       setEditingDraftId(null);
       setPreallocatedMsId(null);
       setUploadedDoc(null);
-      setPendingDocFile(null);
       setTitle('');
       setAbstract('');
       setKeywords('');
@@ -963,7 +865,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     } else {
       setUploadedDoc(null);
     }
-    setPendingDocFile(null);
     setTitle(ms.title === 'Untitled Draft' ? '' : ms.title);
     setContentType(ms.contentType || 'research_paper');
     setCategory(ms.category || LEGAL_CATEGORIES[0]);
@@ -1002,43 +903,9 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     }
   };
 
-  const handleRevisionFileSelect = async (file: File) => {
-    const check = validateManuscriptDocumentFile(file);
-    if (!check.ok) {
-      showNotice('error', check.error);
-      return;
-    }
-    if (revisingFsManuscript && firebaseUid) {
-      setRevUploading(true);
-      setRevUploadProgress(5);
-      try {
-        const uploaded = await uploadManuscriptDocumentFile({
-          uid: firebaseUid,
-          manuscriptId: revisingFsManuscript.id,
-          file,
-          onProgress: setRevUploadProgress,
-        });
-        setRevUploadedDoc({
-          storagePath: uploaded.storagePath,
-          fileName: uploaded.fileName,
-          mimeType: uploaded.mimeType,
-          downloadURL: uploaded.downloadURL,
-        });
-        showNotice('success', `Revised file "${uploaded.fileName}" uploaded.`);
-      } catch (err) {
-        showNotice('error', err instanceof Error ? err.message : 'Unable to upload revised file.');
-      } finally {
-        setRevUploading(false);
-      }
-      return;
-    }
-    setRevLegacyFile(file);
-  };
-
   const handleRevisionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (revisingFsManuscript && firebaseUid && user) {
-      if (revUploading) return;
       setRevSaving(true);
       try {
         await submitAuthorManuscriptRevision({
@@ -1048,10 +915,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           abstract: revAbstract,
           manuscriptContent: revContent,
           authorResponseNote: revNotes,
-          documentPath: revUploadedDoc?.storagePath,
-          documentName: revUploadedDoc?.fileName,
-          documentMimeType: revUploadedDoc?.mimeType,
-          documentDownloadURL: revUploadedDoc?.downloadURL,
           existingDocumentDownloadURL: revisingFsManuscript.documentDownloadURL,
         });
         showNotice('success', `Revised manuscript resubmitted for ${revisingFsManuscript.manuscriptId}.`);
@@ -1059,8 +922,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         setRevNotes('');
         setRevAbstract('');
         setRevContent('');
-        setRevUploadedDoc(null);
-        setRevLegacyFile(null);
       } catch (err) {
         showNotice('error', err instanceof Error ? err.message : 'Unable to submit revision.');
       } finally {
@@ -1076,7 +937,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       fd.append('abstract', revAbstract || revisingSub.abstract);
       fd.append('bodyText', revContent);
       fd.append('revisionNotes', revNotes);
-      if (revLegacyFile) fd.append('manuscript', revLegacyFile);
       const res = await apiRequest<{ message: string }>(
         `/api/author/submissions/${revisingSub.id}/revise`,
         { method: 'PUT', formData: fd }
@@ -1084,7 +944,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       showNotice('success', res.message);
       setRevisingSub(null);
       setRevNotes('');
-      setRevLegacyFile(null);
       await loadData();
     } catch (err) {
       showNotice('error', err instanceof Error ? err.message : 'Unable to submit revision.');
@@ -1268,15 +1127,14 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           <div className="border-b border-[#E5DFD3] pb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-                Manuscript Submission Studio · PDF / DOC / DOCX &amp; Editor
+                Manuscript Submission Studio · Built-In Editor
               </p>
               <h2 className="font-serif text-3xl font-semibold text-[#0B192C] mt-0.5">
                 Submit Legal Scholarship to {BRAND.fullName}
               </h2>
               <p className="text-xs text-[#5B6676] mt-1">
-                Upload your complete manuscript (<strong>PDF, DOC, or DOCX</strong> up to 15 MB)
-                and/or compose directly in the built-in editor — stored securely in Firebase.
-                Website publication is <strong>Free (₹0)</strong>.
+                Compose and format your complete manuscript directly in the built-in editor —
+                stored securely in Cloud Firestore. Website publication is <strong>Free (₹0)</strong>.
               </p>
             </div>
             {editingDraftId && (
@@ -1578,144 +1436,44 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             />
           </div>
 
-          {/* Manuscript Document Upload (PDF, DOC, DOCX) */}
-          <div className="bg-[#FAF8F3] border border-[#C8A45D]/70 p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-                  Manuscript Document Upload · PDF / DOC / DOCX
-                </div>
-                <h3 className="font-serif text-lg font-semibold text-[#0B192C]">
-                  Upload Research Paper or Legal Article (PDF, DOC, DOCX)
-                </h3>
-              </div>
-              <span className="text-[11px] font-mono text-[#5B6676]">Max 15 MB</span>
-            </div>
-
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDocDragActive(true);
-              }}
-              onDragLeave={() => setDocDragActive(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDocDragActive(false);
-                const file = e.dataTransfer.files?.[0];
-                if (file) void uploadSelectedManuscriptFile(file);
-              }}
-              className={`border-2 border-dashed p-6 text-center transition-colors space-y-2.5 ${
-                docDragActive
-                  ? 'border-[#0B192C] bg-white'
-                  : 'border-[#C8A45D] bg-white/75 hover:bg-white'
-              }`}
-            >
-              <Upload size={24} className="mx-auto text-[#9C7932]" />
-              <p className="text-xs text-[#333D4B]">
-                Drag and drop your manuscript file (<strong>PDF, DOC, or DOCX</strong>), or{' '}
-                <button
-                  type="button"
-                  onClick={() => docInputRef.current?.click()}
-                  className="font-semibold text-[#0B192C] underline cursor-pointer"
-                >
-                  select document from device
-                </button>
-                .
-              </p>
-              <input
-                ref={docInputRef}
-                id="sub-manuscript-file"
-                type="file"
-                accept={MANUSCRIPT_DOC_ACCEPT}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void uploadSelectedManuscriptFile(file);
-                  e.target.value = '';
-                }}
-                className="hidden"
-              />
-            </div>
-
-            {docUploading && (
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs font-mono text-[#0B192C]">
-                  <span>Uploading manuscript to Firebase Storage...</span>
-                  <span>{docUploadProgress}%</span>
-                </div>
-                <div className="h-1.5 bg-[#E5DFD3] overflow-hidden">
-                  <div
-                    className="h-full bg-[#0B192C] transition-all"
-                    style={{ width: `${docUploadProgress}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {uploadedDoc && (
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#A7F3D0] px-4 py-3 text-xs">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <FileText size={16} className="text-[#065F46] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[#0B192C] truncate">
-                      {uploadedDoc.fileName}
-                    </div>
-                    <div className="text-[11px] font-mono text-[#065F46]">
-                      Stored securely in Firebase Storage · Attached to Manuscript
-                    </div>
+          {uploadedDoc && (
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FAF8F3] border border-[#A7F3D0] px-4 py-3 text-xs">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileText size={16} className="text-[#065F46] shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#0B192C] truncate">
+                    Existing attached document: {uploadedDoc.fileName}
+                  </div>
+                  <div className="text-[11px] font-mono text-[#065F46]">
+                    Preserved from saved draft
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPreviewDoc({
-                        title: title || 'Uploaded Manuscript Document',
-                        fileName: uploadedDoc.fileName,
-                        storagePath: uploadedDoc.storagePath,
-                        downloadUrl: uploadedDoc.downloadURL,
-                        subtitle: 'Manuscript Document Upload',
-                      })
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#0B192C] text-[#0B192C] font-semibold cursor-pointer"
-                  >
-                    <Eye size={12} />
-                    <span>Preview</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setUploadedDoc(null)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#FECACA] text-[#991B1B] cursor-pointer"
-                  >
-                    <Trash2 size={12} />
-                    <span>Remove</span>
-                  </button>
-                </div>
               </div>
-            )}
-
-            {pendingDocFile && !uploadedDoc && (
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FFFBEB] border border-[#FDE68A] px-4 py-3 text-xs text-[#92400E]">
-                <span>
-                  Selected file: <strong>{pendingDocFile.name}</strong> — sign in or register
-                  above to complete Firebase upload.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPendingDocFile(null)}
-                  className="underline font-semibold cursor-pointer"
-                >
-                  Clear
-                </button>
-              </div>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewDoc({
+                    title: title || 'Uploaded Manuscript Document',
+                    fileName: uploadedDoc.fileName,
+                    storagePath: uploadedDoc.storagePath,
+                    downloadUrl: uploadedDoc.downloadURL,
+                    subtitle: 'Existing Manuscript Document',
+                  })
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#0B192C] text-[#0B192C] font-semibold cursor-pointer"
+              >
+                <Eye size={12} />
+                <span>Preview / Download</span>
+              </button>
+            </div>
+          )}
 
           <ManuscriptEditor
             id="sub-manuscript-editor"
             label={
-              uploadedDoc || pendingDocFile
-                ? 'Full Manuscript Content (Optional — PDF/DOC/DOCX attached)'
-                : 'Full Manuscript Content (Required unless PDF/DOC/DOCX uploaded)'
+              uploadedDoc
+                ? 'Full Manuscript Content (Optional — Existing document attached)'
+                : 'Full Manuscript Content *'
             }
             value={manuscriptContent}
             onChange={setManuscriptContent}
@@ -1749,7 +1507,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           <div className="flex flex-wrap gap-3 pt-2">
             <button
               type="button"
-              disabled={submitting || savingDraft || docUploading}
+              disabled={submitting || savingDraft}
               onClick={() => void handleSubmitPaper(false)}
               className="px-6 py-3 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
             >
@@ -1757,7 +1515,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             </button>
             <button
               type="button"
-              disabled={submitting || savingDraft || docUploading}
+              disabled={submitting || savingDraft}
               onClick={() => void handleSubmitPaper(true)}
               className="inline-flex items-center gap-1.5 px-6 py-3 text-sm font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
             >
@@ -2364,8 +2122,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                                 setRevAbstract(ms.abstract || '');
                                 setRevContent(ms.manuscriptContent || ms.bodyText || '');
                                 setRevNotes('');
-                                setRevUploadedDoc(null);
-                                setRevLegacyFile(null);
                               }}
                               className="px-4 py-2 text-xs font-semibold bg-[#9C7932] text-white hover:bg-[#826326] cursor-pointer"
                             >
@@ -2716,7 +2472,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         </div>
       </div>
 
-      {/* REVISION MODAL (Document Upload + Formatted Text Editor) */}
+      {/* REVISION MODAL (Formatted Text Editor) */}
       {(revisingSub || revisingFsManuscript) && (
         <div
           className="fixed inset-0 z-50 bg-[#07111F]/75 flex items-center justify-center p-4 overflow-y-auto"
@@ -2759,45 +2515,20 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               />
             </div>
 
-            <div className="bg-[#FAF8F3] border border-[#C8A45D]/70 p-4 space-y-2.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-[#0B192C]">
-                  Upload Revised Manuscript Document (PDF, DOC, DOCX — Optional)
+            {(revisingFsManuscript?.documentName || revisingSub?.file_name) && (
+              <div className="bg-[#FAF8F3] border border-[#E5DFD3] px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[#0B192C]">Existing Attached Document</span>
+                <span className="font-mono text-[#065F46]">
+                  {revisingFsManuscript?.documentName || revisingSub?.file_name}
                 </span>
-                {(revUploadedDoc?.fileName ||
-                  revLegacyFile?.name ||
-                  revisingFsManuscript?.documentName ||
-                  revisingSub?.file_name) && (
-                  <span className="font-mono text-[#065F46]">
-                    Current:{' '}
-                    {revUploadedDoc?.fileName ||
-                      revLegacyFile?.name ||
-                      revisingFsManuscript?.documentName ||
-                      revisingSub?.file_name}
-                  </span>
-                )}
               </div>
-              <input
-                type="file"
-                accept={MANUSCRIPT_DOC_ACCEPT}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleRevisionFileSelect(file);
-                }}
-                className="text-xs w-full"
-              />
-              {revUploading && (
-                <div className="text-[11px] font-mono text-[#0B192C]">
-                  Uploading revised file... {revUploadProgress}%
-                </div>
-              )}
-            </div>
+            )}
 
             <ManuscriptEditor
               id="rev-manuscript-editor"
               label={
-                revUploadedDoc || revisingFsManuscript?.documentDownloadURL || revLegacyFile
-                  ? 'Revised Manuscript Content (Optional — Document Attached)'
+                revisingFsManuscript?.documentDownloadURL
+                  ? 'Revised Manuscript Content (Optional — Existing Document Attached)'
                   : 'Revised Manuscript Content *'
               }
               value={revContent}
@@ -2818,8 +2549,6 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 onClick={() => {
                   setRevisingSub(null);
                   setRevisingFsManuscript(null);
-                  setRevUploadedDoc(null);
-                  setRevLegacyFile(null);
                 }}
                 className="px-4 py-2 text-xs border border-[#D8D0C1] text-[#333D4B] cursor-pointer"
               >
@@ -2827,7 +2556,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               </button>
               <button
                 type="submit"
-                disabled={revSaving || revUploading}
+                disabled={revSaving}
                 className="px-5 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer disabled:opacity-60"
               >
                 {revSaving ? 'Resubmitting...' : 'Resubmit Revised Manuscript'}

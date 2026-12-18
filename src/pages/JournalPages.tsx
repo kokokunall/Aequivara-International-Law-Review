@@ -8,13 +8,10 @@ import {
 } from '../lib/constants';
 import { apiRequest, type PaperSummary } from '../lib/api';
 import {
-  allocateManuscriptId,
   fetchPublishedManuscriptBySlugOrId,
   mapPublishedManuscriptToPaperSummary,
   submitAuthorManuscript,
-  uploadManuscriptDocumentFile,
 } from '../lib/editorialService';
-import { validateManuscriptDocumentFile } from '../lib/editorialUtils';
 import { auth } from '../lib/firebase';
 import { applySeoMetadata } from '../lib/seo';
 import { generateAcademicCitations } from '../lib/workflow';
@@ -237,7 +234,6 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
   const [blogSummary, setBlogSummary] = useState('');
   const [blogBody, setBlogBody] = useState('');
   const [blogAuthorBio, setBlogAuthorBio] = useState(user?.bio || '');
-  const [blogFile, setBlogFile] = useState<File | null>(null);
   const [blogSaving, setBlogSaving] = useState(false);
 
   useEffect(() => {
@@ -283,40 +279,11 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
       showNotice('error', 'Please enter a headline and summary for your Daily Legal News / Blog.');
       return;
     }
-    if (blogFile) {
-      const check = validateManuscriptDocumentFile(blogFile);
-      if (!check.ok) {
-        showNotice('error', check.error);
-        return;
-      }
-    }
     setBlogSaving(true);
     try {
       const firebaseUid = user.firebaseUid || auth.currentUser?.uid || null;
       if (user.role !== 'founder' && firebaseUid) {
-        let preallocatedId: string | undefined;
-        let docFields: {
-          documentPath?: string;
-          documentName?: string;
-          documentMimeType?: string;
-          documentDownloadURL?: string;
-        } = {};
-        if (blogFile) {
-          preallocatedId = allocateManuscriptId();
-          const uploaded = await uploadManuscriptDocumentFile({
-            uid: firebaseUid,
-            manuscriptId: preallocatedId,
-            file: blogFile,
-          });
-          docFields = {
-            documentPath: uploaded.storagePath,
-            documentName: uploaded.fileName,
-            documentMimeType: uploaded.mimeType,
-            documentDownloadURL: uploaded.downloadURL,
-          };
-        }
         const res = await submitAuthorManuscript({
-          preallocatedId,
           authorUid: firebaseUid,
           authorName: user.fullName || user.email.split('@')[0] || 'Author',
           authorEmail: user.email,
@@ -333,7 +300,6 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
           newsDate: blogNewsDate,
           manuscriptContent: blogBody.trim().length >= 100 ? blogBody : `${blogSummary}\n\n${blogBody}`.trim(),
           declarationAccepted: true,
-          ...docFields,
         });
         showNotice(
           'success',
@@ -347,7 +313,6 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
         fd.append('bodyText', blogBody);
         fd.append('authorBio', blogAuthorBio);
         fd.append('newsDate', blogNewsDate);
-        if (blogFile) fd.append('manuscript', blogFile);
 
         if (user.role === 'founder') {
           const res = await apiRequest<{ message: string }>('/api/founder/daily-blog', {
@@ -370,10 +335,9 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
       setBlogTitle('');
       setBlogSummary('');
       setBlogBody('');
-      setBlogFile(null);
       setShowDailyComposer(false);
     } catch (err) {
-      showNotice('error', err instanceof Error ? err.message : 'Unable to upload daily legal blog.');
+      showNotice('error', err instanceof Error ? err.message : 'Unable to submit daily legal blog.');
     } finally {
       setBlogSaving(false);
     }
@@ -521,29 +485,16 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                Author / Contributor Bio (Displayed on published blog)
-              </label>
-              <input
-                value={blogAuthorBio}
-                onChange={(e) => setBlogAuthorBio(e.target.value)}
-                placeholder="Brief 1–2 line academic or professional biography..."
-                className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                Attach PDF / DOCX (Optional)
-              </label>
-              <input
-                type="file"
-                accept=".pdf,.doc,.docx"
-                onChange={(e) => setBlogFile(e.target.files?.[0] || null)}
-                className="w-full px-3 py-2 text-xs border border-[#D8D0C1] bg-[#FAF8F3]"
-              />
-            </div>
+          <div>
+            <label className="block text-xs font-medium text-[#0B192C] mb-1">
+              Author / Contributor Bio (Displayed on published blog)
+            </label>
+            <input
+              value={blogAuthorBio}
+              onChange={(e) => setBlogAuthorBio(e.target.value)}
+              placeholder="Brief 1–2 line academic or professional biography..."
+              className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3]"
+            />
           </div>
 
           <button
@@ -552,7 +503,7 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
             className="px-6 py-3 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
           >
             {blogSaving
-              ? 'Uploading...'
+              ? 'Submitting...'
               : user.role === 'founder'
                 ? 'Publish Live Now'
                 : 'Submit Daily Legal Blog for Review'}
