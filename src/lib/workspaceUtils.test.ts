@@ -11,7 +11,9 @@ import {
   generateInvitationToken,
   isDuplicateFolderName,
   isInvitationExpired,
+  isPlaceholderAuthorName,
   MAX_WORKSPACE_FILE_SIZE_BYTES,
+  resolveAuthorProfileName,
   validateTeamMemberInput,
   validateUploadFile,
 } from './workspaceUtils';
@@ -270,3 +272,27 @@ test('teamInvitations helpers validate tokens, expiration, email ownership, and 
     false
   );
 });
+
+test('isPlaceholderAuthorName and resolveAuthorProfileName reject fixed placeholders and prefer Firestore profile name', () => {
+  assert.equal(isPlaceholderAuthorName(''), true);
+  assert.equal(isPlaceholderAuthorName('   '), true);
+  assert.equal(isPlaceholderAuthorName('Author'), true);
+  assert.equal(isPlaceholderAuthorName('aequivara author'), true);
+  assert.equal(isPlaceholderAuthorName('JurisNova Author'), true);
+  assert.equal(isPlaceholderAuthorName('Add Your Name'), true);
+  assert.equal(isPlaceholderAuthorName('Dr. Kavita Menon'), false);
+
+  assert.deepEqual(
+    resolveAuthorProfileName({ profileDisplayName: 'Author', authFullName: 'Author' }),
+    { name: '', hasRealName: false }
+  );
+  assert.deepEqual(
+    resolveAuthorProfileName({ profileDisplayName: '', authFullName: 'Rohan Deshmukh' }),
+    { name: 'Rohan Deshmukh', hasRealName: true }
+  );
+  assert.deepEqual(
+    resolveAuthorProfileName({ profileDisplayName: 'Prof. Meera Iyer', authFullName: 'Meera' }),
+    { name: 'Prof. Meera Iyer', hasRealName: true }
+  );
+});
+

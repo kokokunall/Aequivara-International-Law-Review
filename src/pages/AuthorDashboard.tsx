@@ -25,6 +25,7 @@ import {
   Settings,
   Trash2,
   Upload,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -77,7 +78,12 @@ import {
   subscribeSentTeamInvitations,
   subscribeTeamMembers,
   subscribeWorkspaceUserProfile,
+  updateWorkspaceDisplayName,
 } from '../lib/workspaceService';
+import {
+  isPlaceholderAuthorName,
+  resolveAuthorProfileName,
+} from '../lib/workspaceUtils';
 import type {
   TeamInvitation,
   WorkspaceFile,
@@ -237,6 +243,12 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [wsLoading, setWsLoading] = useState(false);
   const [wsSyncError, setWsSyncError] = useState('');
 
+  // Author Profile Name editing modal state
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [editProfileNameInput, setEditProfileNameInput] = useState('');
+  const [savingProfileName, setSavingProfileName] = useState(false);
+  const [editProfileError, setEditProfileError] = useState('');
+
   // Firestore Manuscript Submissions, Editorial Applications & In-App Notifications
   const [fsManuscripts, setFsManuscripts] = useState<FirestoreManuscript[]>([]);
   const [fsManuscriptsLoading, setFsManuscriptsLoading] = useState(false);
@@ -380,15 +392,82 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     if (user) {
       if (!authorAffiliation && user.affiliation) setAuthorAffiliation(user.affiliation);
       if (!authorBio && user.bio) setAuthorBio(user.bio);
-      const preferredName = (wsProfile?.displayName || user.fullName || '').trim();
-      if (!guestName && preferredName && preferredName.toLowerCase() !== 'author') {
-        setGuestName(preferredName);
+      const resolved = resolveAuthorProfileName({
+        profileDisplayName: wsProfile?.displayName,
+        authFullName: user.fullName,
+      });
+      if (resolved.hasRealName && isPlaceholderAuthorName(guestName)) {
+        setGuestName(resolved.name);
       }
       if (!guestEmail && user.email) {
         setGuestEmail(user.email);
       }
     }
   }, [user, wsProfile?.displayName, authorAffiliation, authorBio, guestName, guestEmail]);
+
+  const handleProfileNameSaved = useCallback(
+    (nextName: string) => {
+      const clean = nextName.trim();
+      if (!clean || isPlaceholderAuthorName(clean)) return;
+      if (user) {
+        setSession(getAuthToken(), { ...user, fullName: clean });
+      }
+      setGuestName(clean);
+      setWsProfile((prev) =>
+        prev
+          ? { ...prev, displayName: clean, updatedAt: new Date() }
+          : firebaseUid && user
+            ? {
+                uid: firebaseUid,
+                displayName: clean,
+                email: user.email,
+                plan: 'free',
+                createdAt: new Date(),
+                updatedAt: new Date(),
+              }
+            : null
+      );
+    },
+    [user, firebaseUid, setSession]
+  );
+
+  const openEditProfileModal = useCallback(() => {
+    const resolved = resolveAuthorProfileName({
+      profileDisplayName: wsProfile?.displayName,
+      authFullName: user?.fullName,
+    });
+    setEditProfileNameInput(resolved.hasRealName ? resolved.name : '');
+    setEditProfileError('');
+    setEditProfileOpen(true);
+  }, [wsProfile?.displayName, user?.fullName]);
+
+  const handleSaveProfileNameModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUid || !user || savingProfileName) return;
+    setEditProfileError('');
+    const clean = editProfileNameInput.trim();
+    if (clean.length < 2 || clean.length > 120) {
+      setEditProfileError('Please enter your full name (2 to 120 characters).');
+      return;
+    }
+    if (isPlaceholderAuthorName(clean)) {
+      setEditProfileError('Please enter your actual full name instead of a generic label.');
+      return;
+    }
+    setSavingProfileName(true);
+    try {
+      await updateWorkspaceDisplayName(firebaseUid, clean, user.email);
+      handleProfileNameSaved(clean);
+      setEditProfileOpen(false);
+      showNotice('success', 'Your author name has been saved to your profile.');
+    } catch (err) {
+      setEditProfileError(
+        err instanceof Error ? err.message : 'Unable to save your full name.'
+      );
+    } finally {
+      setSavingProfileName(false);
+    }
+  };
 
   useEffect(() => {
     applySeoMetadata({
@@ -493,15 +572,21 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       markReady(key);
     };
 
-    void ensureWorkspaceUserProfile({
-      uid: firebaseUid,
-      email: user.email,
-      displayName: wsProfile?.displayName || user.fullName,
-    }).catch((err) => {
-      if (active) {
-        setWsSyncError(err instanceof Error ? err.message : 'Unable to initialize profile.');
-      }
+    const initialProfileName = resolveAuthorProfileName({
+      profileDisplayName: wsProfile?.displayName,
+      authFullName: user.fullName,
     });
+    if (initialProfileName.hasRealName) {
+      void ensureWorkspaceUserProfile({
+        uid: firebaseUid,
+        email: user.email,
+        displayName: initialProfileName.name,
+      }).catch((err) => {
+        if (active) {
+          setWsSyncError(err instanceof Error ? err.message : 'Unable to initialize profile.');
+        }
+      });
+    }
 
     const unsubProfile = subscribeWorkspaceUserProfile(
       firebaseUid,
@@ -654,14 +739,20 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       draftSaveQueueRef.current = draftSaveQueueRef.current
         .then(async () => {
           setDraftAutoSaveState('saving');
+          const resolvedAuthorForDraft = resolveAuthorProfileName({
+            profileDisplayName: wsProfile?.displayName,
+            authFullName: user.fullName,
+          });
           const effectiveAuthorName = (
-            guestName ||
-            wsProfile?.displayName ||
-            user.fullName ||
+            (!isPlaceholderAuthorName(guestName) ? guestName : '') ||
+            resolvedAuthorForDraft.name ||
             user.email.split('@')[0] ||
             'Author'
           ).trim();
-          const effectiveAuthorEmail = (guestEmail || user.email || '').trim();
+          const trimmedGuestEmail = guestEmail.trim();
+          const effectiveAuthorEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedGuestEmail)
+            ? trimmedGuestEmail
+            : (user.email || '').trim();
           const res = await saveManuscriptDraft({
             existingDraftId: editingDraftIdRef.current,
             preallocatedId: preallocatedMsId,
@@ -1223,10 +1314,12 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
 
             {publicationTier === 'paid_visibility' && (
               <div className="p-4 bg-[#FAF8F3] border border-[#E5DFD3] text-xs text-[#333D4B] leading-relaxed">
-                <strong className="text-[#0B192C]">No payment required now:</strong> Your
-                manuscript enters double-blind peer review first at zero cost. Payment details (₹399
-                per 7 platforms via UPI QR, UPI App, or Bank Transfer) appear at the final step in
-                your Author Dashboard after submission.
+                <strong className="text-[#0B192C]">Direct Online Writing Editor (No File Upload Needed):</strong>{' '}
+                Type or paste your complete manuscript directly in the formatted editor below — all
+                text and metadata save straight to Cloud Firestore without requiring any PDF, DOC,
+                or DOCX upload. Your manuscript enters double-blind peer review first at zero cost;
+                payment details (₹399 per 7 platforms via UPI QR, UPI App, or Bank Transfer) appear
+                at the final step in your Author Dashboard after submission.
               </div>
             )}
           </div>
@@ -1478,7 +1571,14 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             value={manuscriptContent}
             onChange={setManuscriptContent}
             titleForPreview={title}
-            authorForPreview={guestName || wsProfile?.displayName || user?.fullName}
+            authorForPreview={
+              (!isPlaceholderAuthorName(guestName) ? guestName : '') ||
+              resolveAuthorProfileName({
+                profileDisplayName: wsProfile?.displayName,
+                authFullName: user?.fullName,
+              }).name
+            }
+            coAuthorsForPreview={coAuthors}
             institutionForPreview={authorAffiliation}
             categoryForPreview={category}
             abstractForPreview={abstract}
@@ -1563,8 +1663,12 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     );
   }
 
-  const workspaceDisplayName =
-    wsProfile?.displayName || user.fullName || user.email.split('@')[0] || 'Author';
+  const resolvedAuthorProfile = resolveAuthorProfileName({
+    profileDisplayName: wsProfile?.displayName,
+    authFullName: user.fullName,
+  });
+  const hasRealAuthorName = resolvedAuthorProfile.hasRealName;
+  const workspaceDisplayName = resolvedAuthorProfile.name;
 
   const sectionLabels: Record<WorkspaceSection, string> = {
     overview: 'Overview',
@@ -1645,27 +1749,49 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             <div className="w-11 h-11 bg-[#06101D] border border-[#C8A45D]/50 shrink-0 overflow-hidden">
               <img
                 src={`/api/files/${user.photoFileId}`}
-                alt={workspaceDisplayName}
+                alt={hasRealAuthorName ? workspaceDisplayName : 'Author profile'}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
             </div>
           ) : (
             <div className="w-11 h-11 bg-[#132845] border border-[#C8A45D]/50 flex items-center justify-center font-serif text-lg font-semibold text-[#C8A45D] shrink-0">
-              {workspaceDisplayName.charAt(0).toUpperCase()}
+              {hasRealAuthorName ? (
+                workspaceDisplayName.charAt(0).toUpperCase()
+              ) : (
+                <User size={18} />
+              )}
             </div>
           )}
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#C8A45D]">
               {BRAND.abbreviation} Workspace
             </div>
-            <div className="font-serif text-lg font-semibold text-[#FAF8F3] truncate">
-              {workspaceDisplayName}
+            <div
+              data-testid="author-profile-display-name"
+              className={`font-serif text-lg font-semibold truncate ${
+                hasRealAuthorName ? 'text-[#FAF8F3]' : 'text-[#E8D9B5] italic'
+              }`}
+            >
+              {hasRealAuthorName ? workspaceDisplayName : 'Add Your Name'}
             </div>
           </div>
         </div>
-        <div className="text-[11px] font-mono text-[#CBD5E1] truncate border-t border-white/10 pt-2">
-          {user.email}
+        <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+          <span className="text-[11px] font-mono text-[#CBD5E1] truncate">
+            {user.email}
+          </span>
+          {firebaseUid && (
+            <button
+              type="button"
+              onClick={openEditProfileModal}
+              data-testid="author-edit-profile-btn"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider border border-[#C8A45D]/60 text-[#E8D9B5] hover:bg-[#C8A45D] hover:text-[#0B192C] transition-colors shrink-0 cursor-pointer"
+            >
+              <Edit3 size={10} />
+              <span>Edit Profile</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1856,6 +1982,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 />
                 <WorkspaceOverview
                   displayName={workspaceDisplayName}
+                  hasRealName={hasRealAuthorName}
+                  onEditProfile={firebaseUid ? openEditProfileModal : undefined}
                   folders={wsFolders}
                   files={wsFiles}
                   notes={wsNotes}
@@ -1916,7 +2044,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             (firebaseUid ? (
               <TeamMembersModule
                 uid={firebaseUid}
-                ownerName={workspaceDisplayName}
+                ownerName={workspaceDisplayName || user.email.split('@')[0] || 'Workspace Owner'}
                 ownerEmail={user.email}
                 members={wsMembers}
                 sentInvitations={wsSentInvitations}
@@ -2414,6 +2542,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               profile={wsProfile}
               syncError={wsSyncError}
               onToast={showNotice}
+              onProfileNameSaved={handleProfileNameSaved}
             />
           )}
 
@@ -2535,6 +2664,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               onChange={setRevContent}
               titleForPreview={revisingFsManuscript?.title || revisingSub?.title || ''}
               authorForPreview={revisingFsManuscript?.authorName || revisingSub?.author_name || ''}
+              coAuthorsForPreview={revisingFsManuscript?.coAuthors || revisingSub?.co_authors || ''}
               institutionForPreview={
                 revisingFsManuscript?.institution || revisingSub?.author_affiliation || ''
               }
@@ -2709,6 +2839,77 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           </form>
         </div>
       )}
+
+      {/* Edit Author Profile Name Modal */}
+      <DashboardModal
+        open={editProfileOpen}
+        title="Edit Author Profile"
+        subtitle="Your full name is saved to your personal profile and displayed across your workspace and submissions."
+        onClose={() => {
+          if (!savingProfileName) setEditProfileOpen(false);
+        }}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveProfileNameModal} className="space-y-4">
+          {editProfileError && (
+            <div
+              role="alert"
+              className="p-3 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]"
+            >
+              {editProfileError}
+            </div>
+          )}
+          <div>
+            <label
+              htmlFor="modal-author-full-name"
+              className="block text-xs font-medium text-[#0B192C] mb-1"
+            >
+              Full Name *
+            </label>
+            <input
+              id="modal-author-full-name"
+              type="text"
+              required
+              minLength={2}
+              maxLength={120}
+              autoFocus
+              value={editProfileNameInput}
+              onChange={(e) => setEditProfileNameInput(e.target.value)}
+              placeholder="Enter your full name as published"
+              className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[#0B192C] mb-1">
+              Account Email
+            </label>
+            <input
+              type="email"
+              readOnly
+              value={user.email}
+              className="w-full px-3.5 py-2.5 text-sm border border-[#E5DFD3] bg-[#F2EDE2] text-[#5B6676]"
+            />
+          </div>
+          <div className="flex justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              disabled={savingProfileName}
+              onClick={() => setEditProfileOpen(false)}
+              className="px-4 py-2 text-xs border border-[#D8D0C1] text-[#333D4B] hover:bg-[#FAF8F3] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingProfileName}
+              className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
+            >
+              <Save size={13} />
+              <span>{savingProfileName ? 'Saving...' : 'Save Full Name'}</span>
+            </button>
+          </div>
+        </form>
+      </DashboardModal>
     </div>
   );
 }

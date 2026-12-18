@@ -30,7 +30,7 @@ test('unique manuscript and application IDs follow expected Aequivara format', (
 
 test('countManuscriptMetrics computes word count, character count, and reading time excluding markdown tokens', () => {
   const metrics = countManuscriptMetrics(
-    '# Constitutional Guarantees\n\nThis **critical** study examines *algorithmic* due process.\n\n> Judicial review remains essential.\n\n- Safeguard one\n- Safeguard two'
+    '# Constitutional Guarantees\n\nThis **critical** study examines *algorithmic* __due process__.\n\n> Judicial review remains essential.\n\n- Safeguard one\n- Safeguard two'
   );
   assert.equal(metrics.wordCount, 17);
   assert.ok(metrics.characterCount > 100);
@@ -40,21 +40,23 @@ test('countManuscriptMetrics computes word count, character count, and reading t
   assert.deepEqual(empty, { wordCount: 0, characterCount: 0, readingMinutes: 0 });
 });
 
-test('parseManuscriptBlocks and parseInlineFormatting parse headings, quotes, lists, bold, and italics safely', () => {
+test('parseManuscriptBlocks and parseInlineFormatting parse headings, quotes, lists, bold, italics, and underline safely', () => {
   const blocks = parseManuscriptBlocks(
-    '# Section I\n\n## Background\n\n### Subpoint\n\nFirst paragraph with **bold** and *italic*.\n\n> Precedent quote\n\n- Bullet A\n- Bullet B\n\n1. Step one\n2. Step two'
+    '# Section I\n\n## Background\n\n### Subpoint\n\nFirst paragraph with **bold**, *italic*, and __underline__.\n\n> Precedent quote\n\n- Bullet A\n- Bullet B\n\n1. Step one\n2. Step two'
   );
   assert.deepEqual(
     blocks.map((b) => b.type),
     ['h1', 'h2', 'h3', 'p', 'quote', 'ul', 'ol']
   );
 
-  const inline = parseInlineFormatting('Plain **strong** middle *emphasis* end');
+  const inline = parseInlineFormatting('Plain **strong** middle *emphasis* and __underlined__ end');
   assert.deepEqual(inline, [
     { type: 'text', text: 'Plain ' },
     { type: 'bold', text: 'strong' },
     { type: 'text', text: ' middle ' },
     { type: 'italic', text: 'emphasis' },
+    { type: 'text', text: ' and ' },
+    { type: 'underline', text: 'underlined' },
     { type: 'text', text: ' end' },
   ]);
 });

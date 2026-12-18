@@ -25,6 +25,8 @@ import { FirebaseDependencyBanner, WorkspaceSkeleton } from './DashboardModal';
 
 interface WorkspaceOverviewProps {
   displayName: string;
+  hasRealName?: boolean;
+  onEditProfile?: () => void;
   folders: WorkspaceFolder[];
   files: WorkspaceFile[];
   notes: WorkspaceNote[];
@@ -37,6 +39,8 @@ interface WorkspaceOverviewProps {
 
 export function WorkspaceOverview({
   displayName,
+  hasRealName = true,
+  onEditProfile,
   folders,
   files,
   notes,
@@ -72,12 +76,27 @@ export function WorkspaceOverview({
             Workspace Overview · Aequivara Cloud
           </p>
           <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C]">
-            Welcome back, {displayName}
+            {hasRealName && displayName
+              ? `Welcome back, ${displayName}`
+              : 'Welcome to Your Workspace'}
           </h2>
-          <p className="text-xs text-[#5B6676]">
-            Manage your encrypted research files, legal notes, collaborator invitations, and
-            manuscript submissions from one unified workspace.
-          </p>
+          {!hasRealName && onEditProfile ? (
+            <p className="text-xs text-[#5B6676] flex flex-wrap items-center gap-2">
+              <span>Add your full name so it appears on your profile and manuscript submissions.</span>
+              <button
+                type="button"
+                onClick={onEditProfile}
+                className="font-semibold text-[#0B192C] underline underline-offset-2 hover:text-[#9C7932] cursor-pointer"
+              >
+                Add Your Name
+              </button>
+            </p>
+          ) : (
+            <p className="text-xs text-[#5B6676]">
+              Manage your encrypted research files, legal notes, collaborator invitations, and
+              manuscript submissions from one unified workspace.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2.5 shrink-0">

@@ -3,12 +3,15 @@ import { Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  updateProfile,
 } from 'firebase/auth';
 import { BRAND } from '../lib/constants';
 import { apiRequest, type UserProfile } from '../lib/api';
 import { auth } from '../lib/firebase';
 import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseAuthErrors';
 import { applySeoMetadata } from '../lib/seo';
+import { ensureWorkspaceUserProfile } from '../lib/workspaceService';
+import { isPlaceholderAuthorName } from '../lib/workspaceUtils';
 import { useApp } from '../context/AppContext';
 import { AequivaraMonogram } from '../components/BrandMark';
 
@@ -17,6 +20,7 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
   const [mode, setMode] = useState<'login' | 'register'>(defaultTab);
 
   // Email & Password credentials only (Firebase Authentication)
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -81,8 +85,21 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
     setLoading(true);
     try {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const cleanName = fullName.trim();
+      if (cleanName && !isPlaceholderAuthorName(cleanName)) {
+        await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+        await ensureWorkspaceUserProfile({
+          uid: cred.user.uid,
+          email: cred.user.email || email.trim(),
+          displayName: cleanName,
+        }).catch(() => {});
+      }
       const tokenResult = await cred.user.getIdTokenResult();
-      const profile = buildFirebaseUserProfile(cred.user, tokenResult.claims);
+      const baseProfile = buildFirebaseUserProfile(cred.user, tokenResult.claims);
+      const profile =
+        cleanName && !isPlaceholderAuthorName(cleanName)
+          ? { ...baseProfile, fullName: cleanName }
+          : baseProfile;
       setSession(null, profile);
       showNotice('success', 'Account created and signed in.');
       redirectForRole(profile);
@@ -199,6 +216,21 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
           </form>
         ) : (
           <form onSubmit={handleRegister} className="space-y-4">
+            <div>
+              <label htmlFor="reg-full-name" className="block text-xs font-medium text-[#0B192C] mb-1">
+                Full Name (as published)
+              </label>
+              <input
+                id="reg-full-name"
+                type="text"
+                maxLength={120}
+                autoComplete="name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Enter your full name"
+                className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+              />
+            </div>
             <div>
               <label htmlFor="reg-email" className="block text-xs font-medium text-[#0B192C] mb-1">
                 Email Address *

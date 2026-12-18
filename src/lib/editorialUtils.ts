@@ -205,6 +205,7 @@ export function countManuscriptMetrics(content: string): {
     .replace(/^[-*]\s+/gm, '')
     .replace(/^\d+\.\s+/gm, '')
     .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
     .replace(/\*(.*?)\*/g, '$1')
     .trim();
 
@@ -221,11 +222,12 @@ export function countManuscriptMetrics(content: string): {
 export type InlineSegment =
   | { type: 'text'; text: string }
   | { type: 'bold'; text: string }
-  | { type: 'italic'; text: string };
+  | { type: 'italic'; text: string }
+  | { type: 'underline'; text: string };
 
 export function parseInlineFormatting(line: string): InlineSegment[] {
   const segments: InlineSegment[] = [];
-  const pattern = /(\*\*[^*]+\*\*|\*[^*]+\*)/g;
+  const pattern = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -236,6 +238,8 @@ export function parseInlineFormatting(line: string): InlineSegment[] {
     const token = match[0];
     if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
       segments.push({ type: 'bold', text: token.slice(2, -2) });
+    } else if (token.startsWith('__') && token.endsWith('__') && token.length > 4) {
+      segments.push({ type: 'underline', text: token.slice(2, -2) });
     } else if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
       segments.push({ type: 'italic', text: token.slice(1, -1) });
     } else {
@@ -372,7 +376,7 @@ export function validateTextManuscriptInput(input: {
     if (!hasAnything) {
       return {
         ok: false,
-        error: 'Enter a manuscript title, abstract, body text, or attach a PDF/DOC/DOCX file before saving a draft.',
+        error: 'Enter a manuscript title, abstract, or body text before saving a draft.',
       };
     }
     if (metrics.characterCount > MAX_MANUSCRIPT_CONTENT_CHARS) {
@@ -412,7 +416,7 @@ export function validateTextManuscriptInput(input: {
   if (!input.hasUploadedDocument && metrics.characterCount < MIN_MANUSCRIPT_CONTENT_CHARS) {
     return {
       ok: false,
-      error: `Upload a PDF/DOC/DOCX manuscript or write at least ${MIN_MANUSCRIPT_CONTENT_CHARS} characters in the manuscript editor.`,
+      error: `Write or paste at least ${MIN_MANUSCRIPT_CONTENT_CHARS} characters in the manuscript writing editor.`,
     };
   }
   if (metrics.characterCount > MAX_MANUSCRIPT_CONTENT_CHARS) {

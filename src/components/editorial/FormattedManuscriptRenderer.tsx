@@ -21,6 +21,13 @@ function renderInlineSegments(segments: InlineSegment[]) {
         </em>
       );
     }
+    if (seg.type === 'underline') {
+      return (
+        <u key={idx} className="underline underline-offset-2 decoration-[#0B192C]/70 text-[#1E293B]">
+          {seg.text}
+        </u>
+      );
+    }
     return <React.Fragment key={idx}>{seg.text}</React.Fragment>;
   });
 }

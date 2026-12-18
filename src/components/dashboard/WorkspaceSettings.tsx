@@ -3,7 +3,7 @@ import { CheckCircle2, Database, Save, ShieldCheck } from 'lucide-react';
 import { FIREBASE_PROJECT_ID, FIREBASE_STORAGE_BUCKET } from '../../lib/firebase';
 import { updateWorkspaceDisplayName } from '../../lib/workspaceService';
 import type { WorkspaceUserProfile } from '../../lib/workspaceTypes';
-import { formatWorkspaceDate } from '../../lib/workspaceUtils';
+import { formatWorkspaceDate, isPlaceholderAuthorName } from '../../lib/workspaceUtils';
 import { getAuthToken } from '../../lib/api';
 import { ProfileSettingsPanel } from '../ProfileSettingsPanel';
 import { FirebaseDependencyBanner } from './DashboardModal';
@@ -14,6 +14,7 @@ interface WorkspaceSettingsProps {
   profile: WorkspaceUserProfile | null;
   syncError: string;
   onToast: (type: 'success' | 'error', text: string) => void;
+  onProfileNameSaved?: (nextName: string) => void;
 }
 
 export function WorkspaceSettings({
@@ -22,14 +23,17 @@ export function WorkspaceSettings({
   profile,
   syncError,
   onToast,
+  onProfileNameSaved,
 }: WorkspaceSettingsProps) {
-  const [displayName, setDisplayName] = useState(profile?.displayName || '');
+  const [displayName, setDisplayName] = useState(
+    isPlaceholderAuthorName(profile?.displayName) ? '' : profile!.displayName
+  );
   const [saving, setSaving] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
   const hasServerSession = Boolean(getAuthToken());
 
   useEffect(() => {
-    if (profile?.displayName) {
+    if (profile?.displayName && !isPlaceholderAuthorName(profile.displayName)) {
       setDisplayName(profile.displayName);
     }
   }, [profile?.displayName]);
@@ -40,11 +44,13 @@ export function WorkspaceSettings({
     setSaving(true);
     setSavedFlag(false);
     try {
-      await updateWorkspaceDisplayName(uid, displayName);
+      const cleanName = displayName.trim();
+      await updateWorkspaceDisplayName(uid, cleanName, profile?.email || email);
+      onProfileNameSaved?.(cleanName);
       setSavedFlag(true);
-      onToast('success', 'Workspace account profile saved to Firestore.');
+      onToast('success', 'Your author full name has been saved to Firestore.');
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Unable to save workspace profile.');
+      onToast('error', err instanceof Error ? err.message : 'Unable to save author profile.');
     } finally {
       setSaving(false);
     }
@@ -73,15 +79,16 @@ export function WorkspaceSettings({
           <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 gap-5 items-end">
             <div>
               <label htmlFor="ws-display-name" className="block text-xs font-medium text-[#0B192C] mb-1">
-                Workspace Display Name *
+                Author Full Name *
               </label>
               <input
                 id="ws-display-name"
                 required
+                minLength={2}
                 maxLength={120}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Your workspace name"
+                placeholder="Enter your full name as published"
                 className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
               />
             </div>

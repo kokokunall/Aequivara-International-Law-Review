@@ -87,7 +87,7 @@ export function buildFirebaseUserProfile(
     isVerifiedFounder,
     fullName:
       firebaseUser.displayName?.trim() ||
-      (isVerifiedFounder ? BRAND.founder : 'Author'),
+      (isVerifiedFounder ? BRAND.founder : ''),
     role,
     permissions,
     affiliation: '',

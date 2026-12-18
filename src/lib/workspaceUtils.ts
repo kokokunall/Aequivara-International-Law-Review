@@ -488,3 +488,35 @@ export function computeWorkspaceStats(params: {
     fileCountByFolder,
   };
 }
+
+const PLACEHOLDER_AUTHOR_NAMES = new Set([
+  'author',
+  'aequivara author',
+  'jurisnova author',
+  'registered user',
+  'add your name',
+  'workspace owner',
+  'unknown author',
+]);
+
+export function isPlaceholderAuthorName(value: string | null | undefined): boolean {
+  const clean = (value || '').trim();
+  if (!clean) return true;
+  return PLACEHOLDER_AUTHOR_NAMES.has(clean.toLowerCase());
+}
+
+export function resolveAuthorProfileName(params: {
+  profileDisplayName?: string | null;
+  authFullName?: string | null;
+}): { name: string; hasRealName: boolean } {
+  const fromProfile = (params.profileDisplayName || '').trim();
+  if (!isPlaceholderAuthorName(fromProfile)) {
+    return { name: fromProfile, hasRealName: true };
+  }
+  const fromAuth = (params.authFullName || '').trim();
+  if (!isPlaceholderAuthorName(fromAuth)) {
+    return { name: fromAuth, hasRealName: true };
+  }
+  return { name: '', hasRealName: false };
+}
+

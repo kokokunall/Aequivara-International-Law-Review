@@ -9,8 +9,10 @@ import {
   Italic,
   List,
   ListOrdered,
+  Pilcrow,
   Quote,
   RefreshCw,
+  Underline,
 } from 'lucide-react';
 import { countManuscriptMetrics } from '../../lib/editorialUtils';
 import { DashboardModal } from '../dashboard/DashboardModal';
@@ -25,6 +27,7 @@ interface ManuscriptEditorProps {
   onChange: (nextValue: string) => void;
   titleForPreview?: string;
   authorForPreview?: string;
+  coAuthorsForPreview?: string;
   institutionForPreview?: string;
   categoryForPreview?: string;
   abstractForPreview?: string;
@@ -43,13 +46,14 @@ export function ManuscriptEditor({
   onChange,
   titleForPreview,
   authorForPreview,
+  coAuthorsForPreview,
   institutionForPreview,
   categoryForPreview,
   abstractForPreview,
   keywordsForPreview,
   autoSaveState = 'idle',
   lastSavedAtLabel,
-  placeholder = 'Write or paste your complete legal research manuscript here. Use the toolbar above to format section headings, bold legal citations, italicize case names, and insert quotations or lists...',
+  placeholder = 'Write or paste your complete legal research manuscript here. Use the toolbar above to format section headings, paragraphs, bold, italic, underline, quotations, or lists...',
   minHeightClass = 'min-h-[380px]',
   required = true,
 }: ManuscriptEditorProps) {
@@ -99,6 +103,34 @@ export function ManuscriptEditor({
           })
           .join('\n')
       : `${prefix}${fallbackText}`;
+
+    const next = `${value.slice(0, lineStart)}${formatted}${value.slice(lineEnd)}`;
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(lineStart, lineStart + formatted.length);
+    });
+  };
+
+  const applyParagraphFormat = () => {
+    const el = textareaRef.current;
+    if (!el) {
+      onChange(`${value}${value && !value.endsWith('\n\n') ? '\n\n' : ''}Body paragraph text`);
+      return;
+    }
+    const start = el.selectionStart ?? value.length;
+    const end = el.selectionEnd ?? value.length;
+    const lineStart = value.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    const rawLineEnd = value.indexOf('\n', end);
+    const lineEnd = rawLineEnd === -1 ? value.length : rawLineEnd;
+    const selectedBlock = value.slice(lineStart, lineEnd);
+
+    const formatted = selectedBlock.trim()
+      ? selectedBlock
+          .split('\n')
+          .map((line) => line.replace(/^(#{1,3}\s+|>\s+|[-*]\s+|\d+\.\s+)/, ''))
+          .join('\n')
+      : 'Body paragraph text';
 
     const next = `${value.slice(0, lineStart)}${formatted}${value.slice(lineEnd)}`;
     onChange(next);
@@ -177,6 +209,16 @@ export function ManuscriptEditor({
             >
               <Heading3 size={15} />
             </button>
+            <button
+              type="button"
+              onClick={applyParagraphFormat}
+              title="Normal Paragraph (remove heading/list formatting)"
+              aria-label="Format as paragraph"
+              className="inline-flex items-center gap-1 px-2 py-1.5 text-xs text-[#0B192C] bg-white border border-[#E5DFD3] hover:border-[#0B192C] cursor-pointer"
+            >
+              <Pilcrow size={13} />
+              <span className="hidden sm:inline">Paragraph</span>
+            </button>
             <span className="h-4 w-px bg-[#D8D0C1] mx-1" aria-hidden="true" />
             <button
               type="button"
@@ -195,6 +237,15 @@ export function ManuscriptEditor({
               className="p-1.5 text-[#0B192C] bg-white border border-[#E5DFD3] hover:border-[#0B192C] cursor-pointer"
             >
               <Italic size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={() => applyWrapFormatting('__', '__', 'underlined text')}
+              title="Underline text"
+              aria-label="Format underline"
+              className="p-1.5 text-[#0B192C] bg-white border border-[#E5DFD3] hover:border-[#0B192C] cursor-pointer"
+            >
+              <Underline size={13} />
             </button>
             <span className="h-4 w-px bg-[#D8D0C1] mx-1" aria-hidden="true" />
             <button
@@ -278,11 +329,19 @@ export function ManuscriptEditor({
             <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C]">
               {titleForPreview?.trim() || 'Untitled Manuscript'}
             </h2>
-            {(authorForPreview || institutionForPreview) && (
-              <div className="text-xs text-[#333D4B]">
-                {authorForPreview && <span className="font-semibold">{authorForPreview}</span>}
-                {authorForPreview && institutionForPreview ? ' · ' : ''}
-                {institutionForPreview && <span>{institutionForPreview}</span>}
+            {(authorForPreview || coAuthorsForPreview?.trim() || institutionForPreview) && (
+              <div className="text-xs text-[#333D4B] space-y-0.5">
+                <div>
+                  {authorForPreview && <span className="font-semibold">{authorForPreview}</span>}
+                  {authorForPreview && institutionForPreview ? ' · ' : ''}
+                  {institutionForPreview && <span>{institutionForPreview}</span>}
+                </div>
+                {coAuthorsForPreview?.trim() && (
+                  <div className="text-[#5B6676]">
+                    <span className="font-medium text-[#0B192C]">Co-Authors:</span>{' '}
+                    {coAuthorsForPreview}
+                  </div>
+                )}
               </div>
             )}
             {abstractForPreview?.trim() && (

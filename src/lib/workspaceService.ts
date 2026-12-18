@@ -22,6 +22,7 @@ import {
   ref as storageRef,
   uploadBytesResumable,
 } from 'firebase/storage';
+import { updateProfile } from 'firebase/auth';
 import { resolveApiUrl } from './api';
 import { auth, db, storage } from './firebase';
 import {
@@ -45,6 +46,7 @@ import {
   canAcceptTeamInvitation,
   generateInvitationToken,
   INVITATION_TTL_MS,
+  isPlaceholderAuthorName,
   validateUploadFile,
 } from './workspaceUtils';
 
@@ -61,7 +63,7 @@ function toDateOrNull(val: unknown): Date | null {
 function mapUserDoc(uid: string, data: DocumentData): WorkspaceUserProfile {
   return {
     uid: typeof data.uid === 'string' ? data.uid : uid,
-    displayName: typeof data.displayName === 'string' ? data.displayName : 'Author',
+    displayName: typeof data.displayName === 'string' ? data.displayName : '',
     email: typeof data.email === 'string' ? data.email : '',
     plan: data.plan === 'pro' || data.plan === 'standard' ? data.plan : 'free',
     createdAt: toDateOrNull(data.createdAt),
@@ -165,20 +167,25 @@ export async function ensureWorkspaceUserProfile(params: {
   email: string;
   displayName?: string;
 }): Promise<void> {
+  const cleanName = (params.displayName || '').trim();
+  if (isPlaceholderAuthorName(cleanName)) {
+    return;
+  }
   const userRef = doc(db, 'users', params.uid);
   try {
     const existing = await getDoc(userRef);
     if (!existing.exists()) {
-      const derivedName =
-        (params.displayName || '').trim() ||
-        params.email.split('@')[0]?.replace(/[._-]+/g, ' ').trim() ||
-        'Aequivara Author';
       await setDoc(userRef, {
         uid: params.uid,
-        displayName: derivedName.slice(0, 120),
+        displayName: cleanName.slice(0, 120),
         email: params.email,
         plan: 'free',
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (isPlaceholderAuthorName(String(existing.data()?.displayName || ''))) {
+      await updateDoc(userRef, {
+        displayName: cleanName.slice(0, 120),
         updatedAt: serverTimestamp(),
       });
     }
@@ -192,19 +199,45 @@ export async function ensureWorkspaceUserProfile(params: {
   }
 }
 
-export async function updateWorkspaceDisplayName(uid: string, displayName: string): Promise<void> {
+export async function updateWorkspaceDisplayName(
+  uid: string,
+  displayName: string,
+  email?: string
+): Promise<void> {
   const clean = displayName.trim();
-  if (!clean || clean.length > 120) {
-    throw new Error('Display name must be between 1 and 120 characters.');
+  if (!clean || clean.length < 2 || clean.length > 120) {
+    throw new Error('Full name must be between 2 and 120 characters.');
+  }
+  if (isPlaceholderAuthorName(clean)) {
+    throw new Error('Please enter your actual full name.');
   }
   const userRef = doc(db, 'users', uid);
   try {
-    await updateDoc(userRef, {
-      displayName: clean,
-      updatedAt: serverTimestamp(),
-    });
+    const existing = await getDoc(userRef);
+    if (existing.exists()) {
+      await updateDoc(userRef, {
+        displayName: clean,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const resolvedEmail = (email || auth.currentUser?.email || '').trim();
+      if (!resolvedEmail) {
+        throw new Error('Account email is required to initialize your profile.');
+      }
+      await setDoc(userRef, {
+        uid,
+        displayName: clean,
+        email: resolvedEmail,
+        plan: 'free',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (auth.currentUser && auth.currentUser.uid === uid) {
+      await updateProfile(auth.currentUser, { displayName: clean }).catch(() => {});
+    }
   } catch (err) {
-    throw new Error(formatWorkspaceFirebaseError(err, 'updating workspace display name'));
+    throw new Error(formatWorkspaceFirebaseError(err, 'updating author full name'));
   }
 }
 

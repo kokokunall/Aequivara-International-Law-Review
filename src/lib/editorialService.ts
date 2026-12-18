@@ -63,7 +63,7 @@ import {
   validateStructuredCvApplicationInput,
   validateTextManuscriptInput,
 } from './editorialUtils';
-import { db, storage } from './firebase';
+import { auth, db, storage } from './firebase';
 import {
   formatWorkspaceFirebaseError,
   logAndFormatFirestoreError,
@@ -472,13 +472,19 @@ export async function saveManuscriptDraft(params: {
   const manuscriptId = manuscriptRef.id;
   const cleanTitle = params.title.trim().slice(0, 300) || 'Untitled Draft';
 
+  const trimmedEmail = params.authorEmail.trim().toLowerCase().slice(0, 254);
+  const authFallbackEmail = (auth.currentUser?.email || '').trim().toLowerCase().slice(0, 254);
+  const safeDraftEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)
+    ? trimmedEmail
+    : authFallbackEmail;
+
   const basePayload = {
     manuscriptId,
     trackingId: manuscriptId,
     slug: buildManuscriptSlug(cleanTitle, manuscriptId),
     authorUid: params.authorUid,
     authorName: params.authorName.trim().slice(0, 120) || 'Author',
-    authorEmail: params.authorEmail.trim().toLowerCase().slice(0, 254),
+    authorEmail: safeDraftEmail,
     authorBio: (params.authorBio || '').trim().slice(0, 2000),
     title: cleanTitle,
     abstract: params.abstract.trim().slice(0, 6000),
@@ -634,15 +640,24 @@ export async function submitAuthorManuscript(params: {
         createdAt: serverTimestamp(),
       });
     }
+  } catch (err) {
+    throw logAndFormatFirestoreError(
+      err,
+      params.existingDraftId ? OperationType.UPDATE : OperationType.CREATE,
+      `manuscripts/${manuscriptId}`,
+      'saving manuscript submission'
+    );
+  }
 
-    const summaryParts = [];
-    if (hasUploadedDocument && params.documentName) {
-      summaryParts.push(`Document: ${params.documentName.trim()}`);
-    }
-    if (validation.wordCount > 0) {
-      summaryParts.push(`${validation.wordCount} words`);
-    }
+  const summaryParts = [];
+  if (hasUploadedDocument && params.documentName) {
+    summaryParts.push(`Document: ${params.documentName.trim()}`);
+  }
+  if (validation.wordCount > 0) {
+    summaryParts.push(`${validation.wordCount} words`);
+  }
 
+  try {
     await addDoc(collection(db, 'manuscripts', manuscriptId, 'reviewHistory'), {
       action: 'submitted',
       previousStatus: params.existingDraftId ? 'draft' : 'none',
@@ -654,16 +669,16 @@ export async function submitAuthorManuscript(params: {
       authorVisibleNote: '',
       createdAt: serverTimestamp(),
     });
-
-    return { manuscriptId, wordCount: validation.wordCount };
   } catch (err) {
     throw logAndFormatFirestoreError(
       err,
-      params.existingDraftId ? OperationType.UPDATE : OperationType.CREATE,
-      `manuscripts/${manuscriptId}`,
-      'saving manuscript submission'
+      OperationType.CREATE,
+      `manuscripts/${manuscriptId}/reviewHistory`,
+      'recording manuscript submission history'
     );
   }
+
+  return { manuscriptId, wordCount: validation.wordCount };
 }
 
 export async function submitAuthorManuscriptRevision(params: {
