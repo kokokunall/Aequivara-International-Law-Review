@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Camera, CheckCircle2, Save, User } from 'lucide-react';
 import { apiRequest, getAuthToken, type UserProfile } from '../lib/api';
 import { useApp } from '../context/AppContext';
-import { JurisNovaMonogram } from './BrandMark';
+import { AequivaraMonogram } from './BrandMark';
 
 interface ProfileSettingsPanelProps {
   heading?: string;
@@ -106,7 +106,7 @@ export function ProfileSettingsPanel({
               />
             ) : (
               <div className="p-5 text-center space-y-3">
-                <JurisNovaMonogram size={52} variant="navy" />
+                <AequivaraMonogram size={52} variant="navy" />
                 <div className="text-[11px] font-mono uppercase tracking-widest text-[#E8D9B5]">
                   {user.fullName}
                 </div>

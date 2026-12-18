@@ -22,6 +22,137 @@ service cloud.firestore {
       return val is string && val.size() >= 1 && val.size() <= maxLen;
     }
 
+    function hasValidManuscriptDocument(data) {
+      return 'documentPath' in data
+        && isNonEmptyString(data.documentPath, 512)
+        && 'documentName' in data
+        && isNonEmptyString(data.documentName, 240)
+        && 'documentDownloadURL' in data
+        && data.documentDownloadURL is string
+        && data.documentDownloadURL.size() <= 2048
+        && data.documentDownloadURL.matches('^https://.*');
+    }
+
+    function hasValidEditorCvDocument(data) {
+      return 'cvPath' in data
+        && isNonEmptyString(data.cvPath, 512)
+        && 'cvFileName' in data
+        && isNonEmptyString(data.cvFileName, 240)
+        && 'cvDownloadURL' in data
+        && data.cvDownloadURL is string
+        && data.cvDownloadURL.size() <= 2048
+        && data.cvDownloadURL.matches('^https://.*');
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidOptionalHttpsImage(val) {
+      return val is string
+        && (val == '' || (val.size() <= 2000 && val.matches('^https://.*')));
+    }
+
+    function isValidTagsArray(tags) {
+      return tags is list
+        && tags.size() <= 12
+        && (tags.size() == 0 || (tags[0] is string && tags[0].size() <= 40));
+    }
+
+    function isValidSourceLinksArray(links) {
+      return links is list
+        && links.size() <= 8
+        && (
+          links.size() == 0
+          || (
+            links[0] is map
+            && links[0].keys().hasOnly(['label', 'url'])
+            && links[0].label is string
+            && links[0].label.size() <= 140
+            && links[0].url is string
+            && links[0].url.size() <= 1000
+            && links[0].url.matches('^https?://.*')
+          )
+        );
+    }
+
+    function isValidBlogPayload(data) {
+      return data.keys().hasAll([
+          'blogId', 'slug', 'authorUid', 'authorName', 'authorEmail', 'authorProfile',
+          'title', 'subtitle', 'category', 'intro', 'content', 'tags',
+          'featuredImageUrl', 'featuredImagePath', 'featuredImageName', 'featuredImageMimeType',
+          'readingTimeMinutes', 'wordCount', 'status', 'createdAt', 'updatedAt', 'publishedAt'
+        ])
+        && data.keys().hasOnly([
+          'blogId', 'slug', 'authorUid', 'authorName', 'authorEmail', 'authorProfile',
+          'title', 'subtitle', 'category', 'intro', 'content', 'tags',
+          'featuredImageUrl', 'featuredImagePath', 'featuredImageName', 'featuredImageMimeType',
+          'readingTimeMinutes', 'wordCount', 'status', 'createdAt', 'updatedAt', 'publishedAt'
+        ])
+        && isValidId(data.blogId)
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 140
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() <= 120
+        && data.authorEmail is string && data.authorEmail.size() <= 160
+        && data.authorProfile is string && data.authorProfile.size() <= 600
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.subtitle is string && data.subtitle.size() <= 280
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 120
+        && data.intro is string && data.intro.size() <= 1200
+        && data.content is string && data.content.size() <= 120000
+        && isValidTagsArray(data.tags)
+        && isValidOptionalHttpsImage(data.featuredImageUrl)
+        && data.featuredImagePath is string && data.featuredImagePath.size() <= 300
+        && data.featuredImageName is string && data.featuredImageName.size() <= 180
+        && data.featuredImageMimeType is string && data.featuredImageMimeType.size() <= 80
+        && data.readingTimeMinutes is int && data.readingTimeMinutes >= 1 && data.readingTimeMinutes <= 180
+        && data.wordCount is int && data.wordCount >= 0 && data.wordCount <= 40000
+        && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (data.publishedAt == null || data.publishedAt is timestamp);
+    }
+
+    function isValidLegalNewsPayload(data) {
+      return data.keys().hasAll([
+          'newsId', 'slug', 'authorUid', 'authorName', 'authorEmail', 'reporterDesignation',
+          'headline', 'summary', 'category', 'content', 'sourceName', 'sourceLinks',
+          'originalPublicationDate', 'tags',
+          'featuredImageUrl', 'featuredImagePath', 'featuredImageName', 'featuredImageMimeType',
+          'wordCount', 'status', 'createdAt', 'updatedAt', 'publishedAt'
+        ])
+        && data.keys().hasOnly([
+          'newsId', 'slug', 'authorUid', 'authorName', 'authorEmail', 'reporterDesignation',
+          'headline', 'summary', 'category', 'content', 'sourceName', 'sourceLinks',
+          'originalPublicationDate', 'tags',
+          'featuredImageUrl', 'featuredImagePath', 'featuredImageName', 'featuredImageMimeType',
+          'wordCount', 'status', 'createdAt', 'updatedAt', 'publishedAt'
+        ])
+        && isValidId(data.newsId)
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 140
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() <= 120
+        && data.authorEmail is string && data.authorEmail.size() <= 160
+        && data.reporterDesignation is string && data.reporterDesignation.size() <= 140
+        && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 220
+        && data.summary is string && data.summary.size() <= 600
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 120
+        && data.content is string && data.content.size() <= 100000
+        && data.sourceName is string && data.sourceName.size() <= 160
+        && isValidSourceLinksArray(data.sourceLinks)
+        && data.originalPublicationDate is string && data.originalPublicationDate.size() <= 20
+        && isValidTagsArray(data.tags)
+        && isValidOptionalHttpsImage(data.featuredImageUrl)
+        && data.featuredImagePath is string && data.featuredImagePath.size() <= 300
+        && data.featuredImageName is string && data.featuredImageName.size() <= 180
+        && data.featuredImageMimeType is string && data.featuredImageMimeType.size() <= 80
+        && data.wordCount is int && data.wordCount >= 0 && data.wordCount <= 40000
+        && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (data.publishedAt == null || data.publishedAt is timestamp);
+    }
+
     function isOptionalFolderId(data) {
       return !('folderId' in data)
         || data.folderId == null
@@ -166,26 +297,120 @@ service cloud.firestore {
 
     function isValidTeamMemberCreate(data) {
       return data.keys().hasAll(['name', 'email', 'role', 'status', 'invitedAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'email', 'role', 'status', 'invitedAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'role', 'status', 'invitationId', 'acceptedByUid', 'invitedAt', 'updatedAt'])
         && isNonEmptyString(data.name, 120)
         && isValidEmailFormat(data.email)
         && isNotSelfEmail(data.email)
         && data.role in ['Editor', 'Viewer']
         && data.status == 'pending'
+        && (!('invitationId' in data) || isNonEmptyString(data.invitationId, 128))
+        && (!('acceptedByUid' in data) || data.acceptedByUid == null)
         && data.invitedAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidTeamMemberUpdate(data, prev) {
       return data.keys().hasAll(['name', 'email', 'role', 'status', 'invitedAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'email', 'role', 'status', 'invitedAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'role', 'status', 'invitationId', 'acceptedByUid', 'invitedAt', 'updatedAt'])
         && isNonEmptyString(data.name, 120)
         && isValidEmailFormat(data.email)
         && isNotSelfEmail(data.email)
         && data.role in ['Editor', 'Viewer']
         && data.status in ['pending', 'revoked']
+        && (!('invitationId' in data) || isNonEmptyString(data.invitationId, 128))
+        && ((!('acceptedByUid' in prev) && !('acceptedByUid' in data)) || data.acceptedByUid == prev.acceptedByUid)
         && data.invitedAt == prev.invitedAt
         && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamInvitationCreate(data, invitationId) {
+      return isValidId(invitationId)
+        && data.keys().hasAll([
+          'invitationId',
+          'ownerUid',
+          'ownerName',
+          'ownerEmail',
+          'memberId',
+          'inviteeName',
+          'inviteeEmail',
+          'role',
+          'status',
+          'token',
+          'expiresAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'invitationId',
+          'ownerUid',
+          'ownerName',
+          'ownerEmail',
+          'memberId',
+          'inviteeName',
+          'inviteeEmail',
+          'role',
+          'status',
+          'token',
+          'expiresAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.invitationId == invitationId
+        && data.ownerUid == request.auth.uid
+        && isNonEmptyString(data.ownerName, 120)
+        && data.ownerEmail is string
+        && data.ownerEmail.size() <= 254
+        && isNonEmptyString(data.memberId, 128)
+        && isNonEmptyString(data.inviteeName, 120)
+        && isValidEmailFormat(data.inviteeEmail)
+        && data.inviteeEmail == data.inviteeEmail.lower()
+        && isNotSelfEmail(data.inviteeEmail)
+        && data.role in ['Editor', 'Viewer']
+        && data.status == 'pending'
+        && data.token is string
+        && data.token.size() >= 12
+        && data.token.size() <= 128
+        && data.expiresAt is timestamp
+        && data.expiresAt > request.time
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isTeamInvitationInvitee() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && resource.data.inviteeEmail == request.auth.token.email.lower();
+    }
+
+    function isValidTeamInvitationUpdate(data, prev) {
+      return (
+        isOwner(prev.ownerUid)
+        && data.diff(prev).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && data.status == 'revoked'
+        && data.updatedAt is timestamp
+      ) || (
+        isTeamInvitationInvitee()
+        && prev.status == 'pending'
+        && data.ownerUid == prev.ownerUid
+        && data.inviteeEmail == prev.inviteeEmail
+        && data.token == prev.token
+        && data.role == prev.role
+        && data.expiresAt == prev.expiresAt
+        && data.createdAt == prev.createdAt
+        && data.updatedAt is timestamp
+        && (
+          (
+            data.status == 'accepted'
+            && request.time < prev.expiresAt
+            && data.diff(prev).affectedKeys().hasOnly(['status', 'acceptedByUid', 'acceptedAt', 'updatedAt'])
+            && data.acceptedByUid == request.auth.uid
+            && data.acceptedAt is timestamp
+          ) || (
+            data.status == 'rejected'
+            && data.diff(prev).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        )
+      );
     }
 
     function isValidEditorialTeamWrite(data) {
@@ -196,6 +421,18 @@ service cloud.firestore {
         && data.role in ['Managing Editor', 'Section Editor', 'Peer Reviewer', 'Editorial Assistant']
         && data.status in ['pending', 'active', 'suspended']
         && data.updatedAt is timestamp;
+    }
+
+    function isActiveEditor() {
+      return isSignedIn()
+        && request.auth.token.role in ['editor', 'managing_editor', 'reviewer']
+        && exists(/databases/$(database)/documents/editors/$(request.auth.uid))
+        && get(/databases/$(database)/documents/editors/$(request.auth.uid)).data.status == 'active';
+    }
+
+    // Connection verification document used safely on startup
+    match /test/connection {
+      allow read: if true;
     }
 
     // Existing User Workspace & Subcollections (Preserved & Untouched)
@@ -234,6 +471,17 @@ service cloud.firestore {
       }
     }
 
+    // Platform-level securely scoped team invitations (owner & matched invitee only)
+    match /teamInvitations/{invitationId} {
+      allow get, list: if isFounder()
+        || isOwner(resource.data.ownerUid)
+        || isTeamInvitationInvitee();
+      allow create: if isSignedIn()
+        && isValidTeamInvitationCreate(request.resource.data, invitationId);
+      allow update: if isValidTeamInvitationUpdate(request.resource.data, resource.data);
+      allow delete: if isOwner(resource.data.ownerUid) || isFounder();
+    }
+
     // Server-provisioned Founder registry & RBAC governance (client writes strictly forbidden)
     match /admins/{uid} {
       allow read: if isFounder() && request.auth.uid == uid;
@@ -247,24 +495,280 @@ service cloud.firestore {
 
     // Journal Editorial Governance Collections
     match /manuscripts/{manuscriptId} {
-      allow read: if isFounder()
-        || (isSignedIn() && resource.data.authorUid == request.auth.uid);
+      allow read: if resource.data.status == 'published'
+        || isFounder()
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid)
+        || (isActiveEditor() && resource.data.assignedEditorUid == request.auth.uid);
+
       allow create: if isSignedIn()
         && request.resource.data.authorUid == request.auth.uid
-        && request.resource.data.status in ['draft', 'submitted']
-        && isNonEmptyString(request.resource.data.title, 300);
+        && request.resource.data.status in ['draft', 'pending_review', 'submitted']
+        && isNonEmptyString(request.resource.data.title, 300)
+        && isNonEmptyString(request.resource.data.authorName, 120)
+        && isValidEmailFormat(request.resource.data.authorEmail)
+        && (!('wordCount' in request.resource.data) || (request.resource.data.wordCount is int && request.resource.data.wordCount >= 0))
+        && (!('characterCount' in request.resource.data) || (request.resource.data.characterCount is int && request.resource.data.characterCount >= 0))
+        && (!('assignedEditorUid' in request.resource.data) || request.resource.data.assignedEditorUid == '')
+        && (
+          request.resource.data.status == 'draft'
+          || (
+            request.resource.data.declarationOfOriginality == true
+            && isNonEmptyString(request.resource.data.institution, 240)
+            && (!('manuscriptContent' in request.resource.data)
+              || (request.resource.data.manuscriptContent is string && request.resource.data.manuscriptContent.size() <= 180000))
+            && (
+              isNonEmptyString(request.resource.data.manuscriptContent, 180000)
+              || hasValidManuscriptDocument(request.resource.data)
+            )
+          )
+        );
+
       allow update: if isFounder()
         || (isSignedIn()
           && resource.data.authorUid == request.auth.uid
           && request.resource.data.authorUid == resource.data.authorUid
+          && request.resource.data.assignedEditorUid == resource.data.assignedEditorUid
           && resource.data.status in ['draft', 'revision_required']
-          && request.resource.data.status in ['draft', 'submitted']);
+          && request.resource.data.status in ['draft', 'pending_review', 'submitted']
+          && (!('wordCount' in request.resource.data) || (request.resource.data.wordCount is int && request.resource.data.wordCount >= 0))
+          && (!('manuscriptContent' in request.resource.data)
+            || (request.resource.data.manuscriptContent is string && request.resource.data.manuscriptContent.size() <= 180000))
+          && (
+            request.resource.data.status == 'draft'
+            || (
+              request.resource.data.declarationOfOriginality == true
+              && (
+                isNonEmptyString(request.resource.data.manuscriptContent, 180000)
+                || hasValidManuscriptDocument(request.resource.data)
+              )
+            )
+          ))
+        || (isActiveEditor()
+          && resource.data.assignedEditorUid == request.auth.uid
+          && request.resource.data.authorUid == resource.data.authorUid
+          && request.resource.data.assignedEditorUid == resource.data.assignedEditorUid
+          && !(resource.data.status in ['published', 'rejected'])
+          && request.resource.data.status in ['under_review', 'revision_required', 'editor_recommended']);
+
       allow delete: if isFounder();
+
+      match /reviewHistory/{historyId} {
+        allow read: if isFounder()
+          || (isSignedIn() && get(/databases/$(database)/documents/manuscripts/$(manuscriptId)).data.authorUid == request.auth.uid)
+          || (isActiveEditor() && get(/databases/$(database)/documents/manuscripts/$(manuscriptId)).data.assignedEditorUid == request.auth.uid);
+        allow create: if isFounder()
+          || (isSignedIn()
+            && get(/databases/$(database)/documents/manuscripts/$(manuscriptId)).data.authorUid == request.auth.uid
+            && request.resource.data.actorUid == request.auth.uid
+            && request.resource.data.actorRole == 'author'
+            && request.resource.data.nextStatus in ['pending_review', 'submitted'])
+          || (isActiveEditor()
+            && get(/databases/$(database)/documents/manuscripts/$(manuscriptId)).data.assignedEditorUid == request.auth.uid
+            && request.resource.data.actorUid == request.auth.uid
+            && request.resource.data.nextStatus in ['under_review', 'revision_required', 'editor_recommended']);
+        allow update, delete: if false;
+      }
+
+      // Confidential internal editorial notes are NEVER readable by authors
+      match /internalNotes/{noteId} {
+        allow read: if isFounder()
+          || (isActiveEditor() && get(/databases/$(database)/documents/manuscripts/$(manuscriptId)).data.assignedEditorUid == request.auth.uid);
+        allow create: if isFounder()
+          || (isActiveEditor()
+            && get(/databases/$(database)/documents/manuscripts/$(manuscriptId)).data.assignedEditorUid == request.auth.uid
+            && request.resource.data.actorUid == request.auth.uid);
+        allow update, delete: if false;
+      }
+    }
+
+    match /editorApplications/{applicationId} {
+      allow read: if isFounder()
+        || (isSignedIn() && resource.data.applicantUid == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && request.resource.data.applicantUid == request.auth.uid
+        && request.resource.data.status in ['draft', 'pending']
+        && !('assignedRole' in request.resource.data)
+        && (
+          request.resource.data.status == 'draft'
+          || (
+            isNonEmptyString(request.resource.data.applicantName, 120)
+            && isValidEmailFormat(request.resource.data.email)
+            && (
+              isNonEmptyString(request.resource.data.motivation, 3000)
+              || hasValidEditorCvDocument(request.resource.data)
+            )
+          )
+        );
+
+      allow update: if isFounder()
+        || (isSignedIn()
+          && resource.data.applicantUid == request.auth.uid
+          && request.resource.data.applicantUid == resource.data.applicantUid
+          && !('assignedRole' in request.resource.data)
+          && (
+            (
+              resource.data.status == 'draft'
+              && request.resource.data.status in ['draft', 'pending']
+              && (
+                request.resource.data.status == 'draft'
+                || (
+                  isNonEmptyString(request.resource.data.applicantName, 120)
+                  && isValidEmailFormat(request.resource.data.email)
+                  && (
+                    isNonEmptyString(request.resource.data.motivation, 3000)
+                    || hasValidEditorCvDocument(request.resource.data)
+                  )
+                )
+              )
+            )
+            || (
+              resource.data.status == 'additional_info_required'
+              && request.resource.data.status == 'pending'
+            )
+          ));
+
+      // Rejected or processed editorial applications are permanently retained for auditability
+      allow delete: if false;
+
+      match /reviewHistory/{historyId} {
+        allow read: if isFounder()
+          || (isSignedIn() && get(/databases/$(database)/documents/editorApplications/$(applicationId)).data.applicantUid == request.auth.uid);
+        allow create: if isFounder()
+          || (isSignedIn()
+            && get(/databases/$(database)/documents/editorApplications/$(applicationId)).data.applicantUid == request.auth.uid
+            && request.resource.data.actorUid == request.auth.uid
+            && request.resource.data.actorRole == 'applicant'
+            && request.resource.data.nextStatus == 'pending');
+        allow update, delete: if false;
+      }
+
+      // Confidential Founder review comments are NEVER readable by applicants
+      match /internalNotes/{noteId} {
+        allow read, create: if isFounder();
+        allow update, delete: if false;
+      }
     }
 
     match /articles/{articleId} {
       allow read: if resource.data.status == 'published' || isFounder();
       allow create, update, delete: if isFounder();
+    }
+
+    // Independent Daily Blogs collection
+    match /blogs/{blogId} {
+      allow get: if isValidId(blogId) && (
+        resource.data.status == 'published'
+        || isFounder()
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'published'
+        || isFounder()
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(blogId)
+        && isValidBlogPayload(request.resource.data)
+        && request.resource.data.blogId == blogId
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          request.resource.data.status == 'draft'
+          || (
+            request.resource.data.title.size() >= 6
+            && request.resource.data.intro.size() >= 25
+            && request.resource.data.content.size() >= 120
+            && request.resource.data.authorName.size() >= 1
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(blogId)
+        && isValidBlogPayload(request.resource.data)
+        && request.resource.data.blogId == resource.data.blogId
+        && request.resource.data.authorUid == resource.data.authorUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (isFounder() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'publishedAt', 'updatedAt']))
+          || (
+            resource.data.authorUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'slug', 'title', 'subtitle', 'category', 'intro', 'content', 'authorName',
+              'authorProfile', 'tags', 'featuredImageUrl', 'featuredImagePath',
+              'featuredImageName', 'featuredImageMimeType', 'readingTimeMinutes',
+              'wordCount', 'status', 'updatedAt', 'publishedAt'
+            ])
+            && (
+              request.resource.data.status == 'draft'
+              || (
+                request.resource.data.title.size() >= 6
+                && request.resource.data.intro.size() >= 25
+                && request.resource.data.content.size() >= 120
+                && request.resource.data.authorName.size() >= 1
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(blogId)
+        && (isFounder() || (isSignedIn() && resource.data.authorUid == request.auth.uid));
+    }
+
+    // Independent Daily Legal News collection
+    match /legalNews/{newsId} {
+      allow get: if isValidId(newsId) && (
+        resource.data.status == 'published'
+        || isFounder()
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'published'
+        || isFounder()
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(newsId)
+        && isValidLegalNewsPayload(request.resource.data)
+        && request.resource.data.newsId == newsId
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          request.resource.data.status == 'draft'
+          || (
+            request.resource.data.headline.size() >= 8
+            && request.resource.data.summary.size() >= 25
+            && request.resource.data.content.size() >= 100
+            && request.resource.data.authorName.size() >= 1
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(newsId)
+        && isValidLegalNewsPayload(request.resource.data)
+        && request.resource.data.newsId == resource.data.newsId
+        && request.resource.data.authorUid == resource.data.authorUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (isFounder() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'publishedAt', 'updatedAt']))
+          || (
+            resource.data.authorUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'slug', 'headline', 'summary', 'category', 'content', 'sourceName', 'sourceLinks',
+              'originalPublicationDate', 'authorName', 'reporterDesignation', 'tags',
+              'featuredImageUrl', 'featuredImagePath', 'featuredImageName',
+              'featuredImageMimeType', 'wordCount', 'status', 'updatedAt', 'publishedAt'
+            ])
+            && (
+              request.resource.data.status == 'draft'
+              || (
+                request.resource.data.headline.size() >= 8
+                && request.resource.data.summary.size() >= 25
+                && request.resource.data.content.size() >= 100
+                && request.resource.data.authorName.size() >= 1
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(newsId)
+        && (isFounder() || (isSignedIn() && resource.data.authorUid == request.auth.uid));
     }
 
     match /teamMembers/{memberId} {
@@ -278,8 +782,7 @@ service cloud.firestore {
 
     match /editors/{editorId} {
       allow read: if resource.data.status == 'active' || isFounder();
-      allow create, update: if isFounder() && isValidEditorialTeamWrite(request.resource.data);
-      allow delete: if isFounder();
+      allow create, update, delete: if isFounder();
     }
 
     match /platformSettings/{settingId} {
@@ -290,7 +793,12 @@ service cloud.firestore {
     match /notifications/{notificationId} {
       allow read: if isFounder()
         || (isSignedIn() && resource.data.recipientUid == request.auth.uid);
-      allow write: if isFounder();
+      allow create, delete: if isFounder();
+      allow update: if isFounder()
+        || (isSignedIn()
+          && resource.data.recipientUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read == true);
     }
 
     // Immutable audit trail written exclusively by trusted Admin SDK backend

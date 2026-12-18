@@ -49,6 +49,8 @@ export interface PaperSummary {
   body_text?: string;
   file_id: string | null;
   file_name: string;
+  document_download_url?: string;
+  source?: 'sqlite' | 'firestore';
   publication_tier?: PublicationTier;
   payment_status?: string;
   is_daily_news?: number;
@@ -181,7 +183,7 @@ export async function apiRequest<T = any>(
   if (!res.ok) {
     if (!isJson) {
       throw new ApiError(
-        'Backend server could not be reached at this address. Please ensure the live JurisNova server is running.',
+        'Backend server could not be reached at this address. Please ensure the live Aequivara server is running.',
         res.status
       );
     }

@@ -13,6 +13,11 @@ import {
   type EditorialPermission,
 } from '../../lib/constants';
 import { apiRequest } from '../../lib/api';
+import { useApp } from '../../context/AppContext';
+import {
+  fetchFounderUsersFallbackViaFirestore,
+  updateFounderEditorProfilePermissionsViaFirestore,
+} from '../../lib/editorialService';
 import {
   ConfirmModal,
   DashboardModal,
@@ -46,6 +51,7 @@ interface FounderUsersPanelProps {
 }
 
 export function FounderUsersPanel({ onToast }: FounderUsersPanelProps) {
+  const { user } = useApp();
   const [users, setUsers] = useState<ManagedUserRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -81,12 +87,27 @@ export function FounderUsersPanel({ onToast }: FounderUsersPanelProps) {
       setIsIamError(false);
     } catch (err) {
       const formatted = formatFounderApiError(err);
+      if (formatted.isIamUnavailable && user?.isVerifiedFounder) {
+        try {
+          const fsUsers = await fetchFounderUsersFallbackViaFirestore();
+          setUsers(fsUsers);
+          setIsIamError(false);
+          setError('');
+          return;
+        } catch (fsErr) {
+          setError(
+            fsErr instanceof Error ? fsErr.message : 'Unable to load users from Firestore.'
+          );
+          setIsIamError(false);
+          return;
+        }
+      }
       setError(formatted.message);
       setIsIamError(formatted.isIamUnavailable);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?.isVerifiedFounder]);
 
   useEffect(() => {
     void loadUsers();
@@ -152,6 +173,41 @@ export function FounderUsersPanel({ onToast }: FounderUsersPanelProps) {
       setPermTarget(null);
       await loadUsers();
     } catch (err) {
+      const formatted = formatFounderApiError(err);
+      if (formatted.isIamUnavailable && user?.isVerifiedFounder) {
+        try {
+          if (editRole === 'author') {
+            await updateFounderEditorProfilePermissionsViaFirestore({
+              uid: permTarget.uid,
+              role: 'reviewer',
+              permissions: [],
+              status: 'suspended',
+            });
+          } else {
+            const editorRole: 'editor' | 'managing_editor' | 'reviewer' =
+              editRole === 'managing_editor' || editRole === 'reviewer' ? editRole : 'editor';
+            await updateFounderEditorProfilePermissionsViaFirestore({
+              uid: permTarget.uid,
+              role: editorRole,
+              permissions: editPerms,
+              status: 'active',
+            });
+          }
+          onToast(
+            'success',
+            'Editorial permissions saved in Firestore. Firebase Auth custom claims synchronize when Cloud Run Admin SDK is active.'
+          );
+          setPermTarget(null);
+          await loadUsers();
+          return;
+        } catch (fsErr) {
+          onToast(
+            'error',
+            fsErr instanceof Error ? fsErr.message : 'Unable to update permissions in Firestore.'
+          );
+          return;
+        }
+      }
       onToast('error', err instanceof Error ? err.message : 'Unable to update permissions.');
     } finally {
       setPermBusy(false);

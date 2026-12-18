@@ -1,12 +1,25 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
 
+function readAppletFirebaseConfig(): { projectId?: string; firestoreDatabaseId?: string } {
+  try {
+    const raw = fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8');
+    return JSON.parse(raw) as { projectId?: string; firestoreDatabaseId?: string };
+  } catch {
+    return {};
+  }
+}
+
+const appletConfig = readAppletFirebaseConfig();
+
 export const FIREBASE_PROJECT_ID =
-  (process.env.FIREBASE_PROJECT_ID || 'jurisnova-law-review').trim();
+  (process.env.FIREBASE_PROJECT_ID || appletConfig.projectId || 'jurisnova-law-review').trim();
 
 export const FIREBASE_DATABASE_ID =
-  (process.env.FIREBASE_DATABASE_ID || '(default)').trim();
+  (process.env.FIREBASE_DATABASE_ID || appletConfig.firestoreDatabaseId || '(default)').trim();
 
 // Guarded single-instance ADC initialization (never uses static JSON key files)
 function getOrInitAdminApp(): App {

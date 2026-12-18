@@ -200,7 +200,7 @@ export async function notifyFounderActivity(params: {
   await sendJournalEmail({
     to: founderEmail,
     recipientRole: 'founder',
-    subject: `[JNLR Founder Alert] ${params.activityType}${params.itemTitle ? ` — ${params.itemTitle}` : ''}`,
+    subject: `[AILR Founder Alert] ${params.activityType}${params.itemTitle ? ` — ${params.itemTitle}` : ''}`,
     templateKey: `founder_${params.prefKey}`,
     heading: `Founder Notification: ${params.activityType}`,
     lines,

@@ -54,14 +54,14 @@ export function applySeoMetadata(config: SeoConfig): void {
   canonical.href = canonicalUrl;
 
   // Clear previous dynamic Scholar citation tags
-  document.head.querySelectorAll('meta[data-jnlr-scholar="true"]').forEach((n) => n.remove());
+  document.head.querySelectorAll('meta[data-ailr-scholar="true"]').forEach((n) => n.remove());
   if (config.scholarMeta) {
     const addCitation = (name: string, content: string) => {
       if (!content) return;
       const m = document.createElement('meta');
       m.name = name;
       m.content = content;
-      m.setAttribute('data-jnlr-scholar', 'true');
+      m.setAttribute('data-ailr-scholar', 'true');
       document.head.appendChild(m);
     };
     addCitation('citation_journal_title', BRAND.fullName);
@@ -78,12 +78,12 @@ export function applySeoMetadata(config: SeoConfig): void {
   }
 
   // Dynamic JSON-LD block
-  const existingLd = document.head.querySelector('script[data-jnlr-ld="true"]');
+  const existingLd = document.head.querySelector('script[data-ailr-ld="true"]');
   if (existingLd) existingLd.remove();
   if (config.jsonLd) {
     const script = document.createElement('script');
     script.type = 'application/ld+json';
-    script.setAttribute('data-jnlr-ld', 'true');
+    script.setAttribute('data-ailr-ld', 'true');
     script.textContent = JSON.stringify(config.jsonLd);
     document.head.appendChild(script);
   }

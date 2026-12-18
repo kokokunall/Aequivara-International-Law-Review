@@ -8,6 +8,9 @@ import {
   PaperDetailPage,
   PreviousIssuesPage,
 } from './pages/JournalPages';
+import { ResearchPage } from './pages/ResearchPage';
+import { BlogDetailPage, BlogsPage } from './pages/BlogsPage';
+import { LegalNewsDetailPage, LegalNewsPage } from './pages/LegalNewsPage';
 import { VisibilityPage } from './pages/VisibilityPage';
 import {
   AboutPage,
@@ -51,6 +54,17 @@ function RouterView() {
   if (cleanPath === '/contact') return <ContactPage />;
   if (cleanPath === '/apply-editor') return <ApplyEditorPage />;
   if (cleanPath === '/visibility-assistance') return <VisibilityPage />;
+  if (cleanPath === '/research') return <ResearchPage />;
+  if (cleanPath === '/blogs') return <BlogsPage />;
+  if (cleanPath.startsWith('/blogs/')) {
+    const slug = decodeURIComponent(cleanPath.slice('/blogs/'.length));
+    return <BlogDetailPage slug={slug} />;
+  }
+  if (cleanPath === '/news') return <LegalNewsPage />;
+  if (cleanPath.startsWith('/news/')) {
+    const slug = decodeURIComponent(cleanPath.slice('/news/'.length));
+    return <LegalNewsDetailPage slug={slug} />;
+  }
   if (cleanPath === '/current-issue') return <CurrentIssuePage />;
   if (cleanPath === '/previous-issues') return <PreviousIssuesPage />;
   if (cleanPath === '/archive') return <ArchivePage />;
@@ -66,7 +80,9 @@ function RouterView() {
   if (cleanPath === '/founder-activation') return <FounderActivationPage />;
   if (cleanPath === '/activate-editor') return <EditorActivationPage />;
 
-  if (cleanPath === '/submit') return <AuthorDashboard openSubmitImmediately />;
+  if (cleanPath === '/submit' || cleanPath === '/submit-manuscript') {
+    return <AuthorDashboard openSubmitImmediately />;
+  }
   if (cleanPath === '/dashboard' || cleanPath === '/dashboard/author') return <AuthorDashboard />;
   if (cleanPath === '/dashboard/editor') return <EditorDashboard />;
   if (cleanPath === '/founder-console' || cleanPath === '/dashboard/founder') {
@@ -77,7 +93,7 @@ function RouterView() {
     <div className="max-w-xl mx-auto px-4 py-20 text-center space-y-4">
       <h1 className="font-serif text-4xl font-semibold text-[#0B192C]">Page Not Found</h1>
       <p className="text-sm text-[#5B6676]">
-        The requested JurisNova Law Review page could not be located.
+        The requested Aequivara International Law Review page could not be located.
       </p>
       <button
         type="button"
@@ -112,7 +128,7 @@ class AppErrorBoundary extends React.Component<
         <div className="min-h-screen bg-[#FAF8F3] text-[#161B24] flex items-center justify-center p-6">
           <div className="max-w-lg w-full bg-white border border-[#E5DEC9] p-8 space-y-4 text-center shadow-sm">
             <h1 className="font-serif text-3xl font-semibold text-[#0B192C]">
-              JurisNova Law Review
+              Aequivara International Law Review
             </h1>
             <p className="text-sm text-[#5B6676]">
               The page encountered an unexpected issue while rendering. Please reload or return to

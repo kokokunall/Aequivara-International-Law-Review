@@ -58,8 +58,17 @@ import {
   sendJournalEmail,
 } from './server/email';
 import { buildFormattedJournalPdf } from './server/pdf';
-import { FIREBASE_PROJECT_ID } from './server/firebaseAdmin';
+import {
+  adminAuth,
+  adminDb,
+  FieldValue,
+  FIREBASE_PROJECT_ID,
+  formatAdminSdkError,
+  isIamOrCredentialError,
+  Timestamp,
+} from './server/firebaseAdmin';
 import { parseAllowedCorsOrigins } from './server/founderPolicy';
+import { createEditorialRouter } from './server/editorialRoutes';
 import { createFounderRouter } from './server/founderRoutes';
 
 dotenv.config();
@@ -92,12 +101,13 @@ app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
-    service: 'jurisnova-backend',
+    service: 'aequivara-backend',
     firebaseProjectId: FIREBASE_PROJECT_ID,
   });
 });
 
 app.use('/api/founder/admin', createFounderRouter());
+app.use('/api/editorial', createEditorialRouter());
 
 // Allowed document MIME / extensions for manuscripts, CVs & receipts
 const DOC_EXTS = new Set(['.pdf', '.doc', '.docx']);
@@ -110,7 +120,7 @@ function deriveDisplayNameFromEmail(email: string): string {
     .replace(/[._-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!cleaned) return 'JurisNova Author';
+  if (!cleaned) return 'Aequivara Author';
   return cleaned
     .split(' ')
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
@@ -500,7 +510,7 @@ app.get('/api/public/papers/:slug', (req, res) => {
   });
 });
 
-// Download professionally formatted JurisNova Law Review Journal PDF (wrapping actual uploaded PDF if present)
+// Download professionally formatted Aequivara International Law Review Journal PDF (wrapping actual uploaded PDF if present)
 app.get('/api/public/papers/:slug/formatted-pdf', async (req, res) => {
   const row = db
     .prepare(
@@ -558,7 +568,7 @@ app.get('/api/public/papers/:slug/formatted-pdf', async (req, res) => {
       existingPdfBytes: uploadedPdfBytes,
     });
 
-    const safeFileName = `JNLR-${row.tracking_id}-${row.slug.slice(0, 60)}.pdf`.replace(/[^a-zA-Z0-9._-]/g, '-');
+    const safeFileName = `AILR-${row.tracking_id}-${row.slug.slice(0, 60)}.pdf`.replace(/[^a-zA-Z0-9._-]/g, '-');
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
     res.send(Buffer.from(pdfBytes));
@@ -595,7 +605,7 @@ app.post('/api/public/internships/notify', rateLimit('internship_notify', 10, 30
   );
 
   res.status(201).json({
-    message: 'Thank you. You have been added to the JurisNova Law Review Internship notification list.',
+    message: 'Thank you. You have been added to the Aequivara International Law Review Internship notification list.',
   });
 });
 
@@ -617,7 +627,7 @@ app.post('/api/public/contact', rateLimit('contact', 10, 15 * 60 * 1000), async 
 
   res.status(201).json({
     id: Number(result.lastInsertRowid),
-    message: 'Your inquiry has been received by the JurisNova Law Review editorial office.',
+    message: 'Your inquiry has been received by the Aequivara International Law Review editorial office.',
   });
 });
 
@@ -851,9 +861,9 @@ app.post(
         `Research Paper Title: ${paperTitle.trim()}`,
         `Selected Platforms (${pricing.platformCount}): ${parsedPlatforms.join(', ')}`,
         `Payment Reference Provided: ${paymentReference.trim()}`,
-        'Please note: This optional administrative assistance service is separate from JurisNova Law Review peer review and editorial decisions. All third-party platform submissions remain subject to the respective platforms’ independent policies and eligibility criteria.',
+        'Please note: This optional administrative assistance service is separate from Aequivara International Law Review peer review and editorial decisions. All third-party platform submissions remain subject to the respective platforms’ independent policies and eligibility criteria.',
       ],
-      ctaLabel: 'Return to JurisNova Law Review',
+      ctaLabel: 'Return to Aequivara International Law Review',
       ctaPath: '/visibility-assistance',
     });
 
@@ -1454,7 +1464,7 @@ app.post('/api/auth/register/complete', rateLimit('auth_reg_complete', 20, 15 * 
   res.status(201).json({
     token: session.token,
     user,
-    message: 'Account verified and registered! Welcome to JurisNova Law Review.',
+    message: 'Account verified and registered! Welcome to Aequivara International Law Review.',
   });
 });
 
@@ -2403,7 +2413,7 @@ app.post(
         `Dear ${req.user!.fullName},`,
         `We have recorded your payment confirmation for optional external platform visibility assistance on manuscript "${sub.title}" (${sub.tracking_id}).`,
         `Transaction Reference: ${paymentReference.trim()}`,
-        'Founder & Publisher Kunal Koko will verify the transaction and update your payment status in the Author Dashboard. Note: Website publication on JurisNova Law Review remains free and editorial review remains strictly independent.',
+        'Founder & Publisher Kunal Koko will verify the transaction and update your payment status in the Author Dashboard. Note: Website publication on Aequivara International Law Review remains free and editorial review remains strictly independent.',
       ],
       ctaLabel: 'View Author Dashboard',
       ctaPath: '/dashboard/author',
@@ -3078,12 +3088,12 @@ app.post(
         req.user!.id,
         String(authorName || req.user!.fullName).trim().slice(0, 120),
         req.user!.email,
-        String(authorAffiliation || 'Editorial Desk, JurisNova Law Review').trim().slice(0, 200),
+        String(authorAffiliation || 'Editorial Desk, Aequivara International Law Review').trim().slice(0, 200),
         String(authorBio || getSetting('founder_bio', '')).trim().slice(0, 2000),
         category,
         title.trim().slice(0, 300),
         abstract.trim().slice(0, 6000),
-        String(keywords || 'Daily Legal News, JurisNova Law Review').trim().slice(0, 400),
+        String(keywords || 'Daily Legal News, Aequivara International Law Review').trim().slice(0, 400),
         String(bodyText || '').trim().slice(0, 60000),
         fileId,
         fileName,
@@ -3529,8 +3539,97 @@ async function startServer() {
       adminSdkConfigured: false,
       adminSdkAdcConfigured: true,
       firebaseProjectId: FIREBASE_PROJECT_ID,
-      invitationMode: 'pending_record_only',
+      invitationMode: 'firestore_team_invitations',
     });
+  });
+
+  app.post('/api/workspace/invitations/accept', async (req, res) => {
+    const tokenHeader = req.headers.authorization;
+    const idToken =
+      tokenHeader && tokenHeader.startsWith('Bearer ') ? tokenHeader.slice(7).trim() : '';
+    if (!idToken) {
+      res.status(401).json({ error: 'Authentication required. Missing Firebase ID token.' });
+      return;
+    }
+
+    let decoded;
+    try {
+      decoded = await adminAuth.verifyIdToken(idToken, true);
+    } catch (err) {
+      if (isIamOrCredentialError(err)) {
+        const formatted = formatAdminSdkError(err, 'verifying team invitation');
+        res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+        return;
+      }
+      res.status(401).json({ error: 'Invalid or expired Firebase ID token.' });
+      return;
+    }
+
+    const invitationId =
+      typeof req.body?.invitationId === 'string' ? req.body.invitationId.trim() : '';
+    const submittedToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    if (!invitationId || !submittedToken) {
+      res.status(400).json({ error: 'invitationId and token are required.' });
+      return;
+    }
+
+    try {
+      const invRef = adminDb.collection('teamInvitations').doc(invitationId);
+      const snap = await invRef.get();
+      if (!snap.exists) {
+        res.status(404).json({ error: 'Invitation not found.' });
+        return;
+      }
+      const data = snap.data() || {};
+      const authEmail = (decoded.email || '').trim().toLowerCase();
+      if (!authEmail || String(data.inviteeEmail || '').toLowerCase() !== authEmail) {
+        res.status(403).json({
+          error: 'Your signed-in account email does not match this invitation recipient.',
+        });
+        return;
+      }
+      if (data.status !== 'pending') {
+        res.status(409).json({ error: `Invitation is already ${String(data.status)}.` });
+        return;
+      }
+      if (String(data.token || '') !== submittedToken) {
+        res.status(403).json({ error: 'Invitation security token does not match.' });
+        return;
+      }
+      const expiresAtMs =
+        data.expiresAt instanceof Timestamp ? data.expiresAt.toMillis() : Number(data.expiresAt || 0);
+      if (!expiresAtMs || expiresAtMs <= Date.now()) {
+        res.status(410).json({ error: 'This invitation has expired.' });
+        return;
+      }
+
+      const batch = adminDb.batch();
+      batch.update(invRef, {
+        status: 'accepted',
+        acceptedByUid: decoded.uid,
+        acceptedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      if (typeof data.ownerUid === 'string' && typeof data.memberId === 'string' && data.memberId) {
+        batch.update(
+          adminDb
+            .collection('users')
+            .doc(data.ownerUid)
+            .collection('teamMembers')
+            .doc(data.memberId),
+          {
+            status: 'active',
+            acceptedByUid: decoded.uid,
+            updatedAt: FieldValue.serverTimestamp(),
+          }
+        );
+      }
+      await batch.commit();
+      res.json({ ok: true, invitationId, status: 'accepted' });
+    } catch (err) {
+      const formatted = formatAdminSdkError(err, 'accepting team invitation');
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
   });
 
   app.use('/api', (_req, res) => {
@@ -3559,7 +3658,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`JurisNova Law Review (JNLR) server running on http://localhost:${PORT}`);
+    console.log(`Aequivara International Law Review (AILR) server running on http://localhost:${PORT}`);
   });
 }
 

@@ -9,7 +9,7 @@ import {
 import { apiRequest } from '../lib/api';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
-import { JurisNovaMonogram } from '../components/BrandMark';
+import { AequivaraMonogram } from '../components/BrandMark';
 
 function PageFrame({
   kicker,
@@ -40,7 +40,7 @@ export function AboutPage() {
   const { bootstrap, navigate } = useApp();
   useEffect(() => {
     applySeoMetadata({
-      title: 'About JurisNova Law Review',
+      title: 'About Aequivara International Law Review',
       description: `Learn about ${BRAND.fullName} (${BRAND.abbreviation}), published by ${BRAND.publisher} and founded by ${BRAND.founder}.`,
       path: '/about',
     });
@@ -199,7 +199,7 @@ export function EditorialBoardPage() {
               className="w-full h-full object-cover"
             />
           ) : (
-            <JurisNovaMonogram size={44} variant="navy" />
+            <AequivaraMonogram size={44} variant="navy" />
           )}
         </div>
         <div className="space-y-2.5">
@@ -335,7 +335,7 @@ export function FounderProfilePage() {
               />
             ) : (
               <div className="p-6 text-center space-y-4">
-                <JurisNovaMonogram size={68} variant="navy" />
+                <AequivaraMonogram size={68} variant="navy" />
                 <div className="text-xs font-mono tracking-[0.2em] uppercase text-[#E8D9B5]">
                   {BRAND.founder}
                 </div>
@@ -598,7 +598,7 @@ export function PolicyDocumentPage({
       sections: [
         {
           heading: '1. Initial Editorial Screening',
-          body: 'Upon submission, each manuscript receives a unique tracking ID (JNLR-YYYY-XXXX) and is screened for scope alignment, formatting completeness, and originality.',
+          body: 'Upon submission, each manuscript receives a unique tracking ID (AILR-MS-YYYY-XXXX) and is screened for scope alignment, formatting completeness, and originality.',
         },
         {
           heading: '2. Double-Blind Peer Review',
@@ -616,7 +616,7 @@ export function PolicyDocumentPage({
       title: 'Publication Charges: Free Website & Optional Paid Platforms',
       sections: [
         {
-          heading: '1. Website Publication on JurisNova Law Review — FREE (₹0)',
+          heading: '1. Website Publication on Aequivara International Law Review — FREE (₹0)',
           body: `Submitting, peer-reviewing, and publishing accepted Research Papers, Legal Articles, and Daily Legal Blogs directly on the ${BRAND.fullName} (${BRAND.abbreviation}) website is 100% FREE (₹0). Every published work receives an official article webpage, professionally formatted Journal PDF, academic citations, and a publication certificate at zero fee.`,
         },
         {
@@ -964,7 +964,7 @@ export function InternshipsPage() {
   return (
     <PageFrame
       kicker="Academic Training & Fellowships · Coming Soon"
-      title="JurisNova Law Review Internships"
+      title="Aequivara International Law Review Internships"
       subtitle={`Structured remote legal research, editorial copy-editing, and daily legal news internships under ${BRAND.publisher} are launching soon.`}
     >
       <div className="bg-[#0B192C] text-[#FAF8F3] border border-[#C8A45D]/60 p-8 sm:p-10 space-y-4">

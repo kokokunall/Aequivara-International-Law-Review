@@ -15,6 +15,14 @@ export interface FirestoreErrorInfo {
   operationType: OperationType;
   path: string | null;
   uid: string | null;
+  authInfo: {
+    userId: string | null;
+    email: string | null;
+    emailVerified: boolean | null;
+    isAnonymous: boolean | null;
+    tenantId: string | null;
+    providerInfo: Array<{ providerId: string | null; email: string | null }>;
+  };
 }
 
 export function extractFirebaseErrorCode(err: unknown): string {
@@ -48,10 +56,10 @@ export function formatWorkspaceFirebaseError(err: unknown, contextLabel = 'works
   const code = extractFirebaseErrorCode(err);
 
   if (code.includes('permission-denied')) {
-    return `Cloud Firestore access was denied during ${contextLabel}. Ensure firestore.rules are deployed to Firebase project "${FIREBASE_PROJECT_ID}" and you are signed in as the workspace owner.`;
+    return `Cloud Firestore access was denied during ${contextLabel}. Ensure firestore.rules are deployed to Firebase project "${FIREBASE_PROJECT_ID}" and you are signed in as the authorized account.`;
   }
   if (code === 'storage/unauthorized' || code === 'storage/unauthenticated') {
-    return `Firebase Storage rejected this upload. Deploy storage.rules to bucket "${FIREBASE_STORAGE_BUCKET}" so authenticated owners can access users/{uid}/files/.`;
+    return `Firebase Storage rejected this upload. Deploy storage.rules to bucket "${FIREBASE_STORAGE_BUCKET}" so authenticated owners can access users/{uid}/files/{fileId}/.`;
   }
   if (
     code === 'storage/unknown' ||
@@ -80,11 +88,37 @@ export function buildFirestoreErrorInfo(
   operationType: OperationType,
   path: string | null
 ): FirestoreErrorInfo {
+  const current = auth.currentUser;
   return {
     error: err instanceof Error ? err.message : String(err),
     code: extractFirebaseErrorCode(err),
     operationType,
     path,
-    uid: auth.currentUser?.uid ?? null,
+    uid: current?.uid ?? null,
+    authInfo: {
+      userId: current?.uid ?? null,
+      email: current?.email ?? null,
+      emailVerified: current?.emailVerified ?? null,
+      isAnonymous: current?.isAnonymous ?? null,
+      tenantId: current?.tenantId ?? null,
+      providerInfo:
+        current?.providerData?.map((provider) => ({
+          providerId: provider.providerId ?? null,
+          email: provider.email ?? null,
+        })) ?? [],
+    },
   };
+}
+
+export function logAndFormatFirestoreError(
+  err: unknown,
+  operationType: OperationType,
+  path: string | null,
+  contextLabel: string
+): Error {
+  if (isPermissionDeniedError(err)) {
+    const info = buildFirestoreErrorInfo(err, operationType, path);
+    console.error('Firestore Error:', JSON.stringify(info));
+  }
+  return new Error(formatWorkspaceFirebaseError(err, contextLabel));
 }

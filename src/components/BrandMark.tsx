@@ -3,11 +3,12 @@ import { BRAND } from '../lib/constants';
 import type { JournalIssue, PaperSummary } from '../lib/api';
 
 /**
- * Bespoke JurisNova Law Review (JNLR) Crest & Monogram.
- * Combines an architectural octagonal heritage seal, balanced Scales of Justice,
- * and a refined serif-inspired "JN" ligature rendered in brushed gold and ivory.
+ * Bespoke Aequivara International Law Review (AILR) Crest & Monogram.
+ * Combines an architectural octagonal heritage seal, balanced Scales of Justice
+ * (honoring the Latin root of equality and fairness), and an authoritative serif "A"
+ * rendered in brushed gold and ivory.
  */
-export function JurisNovaMonogram({
+export function AequivaraMonogram({
   size = 40,
   variant = 'navy',
 }: {
@@ -20,7 +21,7 @@ export function JurisNovaMonogram({
   const innerFill =
     variant === 'navy' ? '#0B192C' : variant === 'gold' ? '#C8A45D' : '#FFFFFF';
   const strokeMain = variant === 'light' ? '#0B192C' : '#FAF8F3';
-  const goldLight = variant === 'gold' ? '#0B192C' : '#F3E5C2';
+  const goldLight = variant === 'gold' ? '#0B192C' : '#F5E7C6';
   const goldMid = variant === 'gold' ? '#0B192C' : '#C8A45D';
   const goldDeep = variant === 'gold' ? '#07111F' : '#9C7932';
 
@@ -34,7 +35,7 @@ export function JurisNovaMonogram({
       className="shrink-0"
     >
       <defs>
-        <linearGradient id={`jn-gold-${uid}`} x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`ailr-gold-${uid}`} x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor={goldLight} />
           <stop offset="50%" stopColor={goldMid} />
           <stop offset="100%" stopColor={goldDeep} />
@@ -44,74 +45,68 @@ export function JurisNovaMonogram({
       {/* Outer seal backdrop */}
       <rect width="64" height="64" rx="8" fill={outerFill} />
 
-      {/* Architectural chamfered crest frame */}
+      {/* Architectural chamfered octagonal crest frame */}
       <path
         d="M11 6.5H53L57.5 11V53L53 57.5H11L6.5 53V11L11 6.5Z"
         fill={innerFill}
-        stroke={`url(#jn-gold-${uid})`}
+        stroke={`url(#ailr-gold-${uid})`}
         strokeWidth="1.5"
       />
       <path
         d="M14 10H50L54 14V50L50 54H14L10 50V14L14 10Z"
         stroke={goldMid}
-        strokeOpacity="0.4"
+        strokeOpacity="0.42"
         strokeWidth="0.85"
       />
 
-      {/* Classical Scales of Justice crowning the monogram */}
+      {/* Classical balanced Scales of Justice crowning the crest */}
       <line
         x1="32"
         y1="11.5"
         x2="32"
-        y2="20"
-        stroke={`url(#jn-gold-${uid})`}
-        strokeWidth="1.2"
+        y2="20.5"
+        stroke={`url(#ailr-gold-${uid})`}
+        strokeWidth="1.25"
         strokeLinecap="round"
       />
-      <circle cx="32" cy="11.5" r="1.5" fill={goldLight} />
+      <circle cx="32" cy="11.5" r="1.55" fill={goldLight} />
       <path
-        d="M19.5 15.8C24 14.8 28 15.8 32 15.8C36 15.8 40 14.8 44.5 15.8"
-        stroke={`url(#jn-gold-${uid})`}
-        strokeWidth="1.2"
+        d="M18.2 16.4C23.2 15.2 27.6 16 32 16C36.4 16 40.8 15.2 45.8 16.4"
+        stroke={`url(#ailr-gold-${uid})`}
+        strokeWidth="1.25"
         strokeLinecap="round"
       />
-      <path d="M19.5 15.8L17.4 20.5H21.6L19.5 15.8Z" stroke={goldMid} strokeWidth="0.85" />
-      <path d="M44.5 15.8L42.4 20.5H46.6L44.5 15.8Z" stroke={goldMid} strokeWidth="0.85" />
-      <path d="M16.6 20.6C17.6 22.3 21.4 22.3 22.4 20.6" stroke={`url(#jn-gold-${uid})`} strokeWidth="1.1" />
-      <path d="M41.6 20.6C42.6 22.3 46.4 22.3 47.4 20.6" stroke={`url(#jn-gold-${uid})`} strokeWidth="1.1" />
+      <path d="M18.2 16.4L15.8 21.8H20.6L18.2 16.4Z" stroke={goldMid} strokeWidth="0.85" />
+      <path d="M45.8 16.4L43.4 21.8H48.2L45.8 16.4Z" stroke={goldMid} strokeWidth="0.85" />
+      <path d="M15 21.9C16 23.8 20.4 23.8 21.4 21.9" stroke={`url(#ailr-gold-${uid})`} strokeWidth="1.15" />
+      <path d="M42.6 21.9C43.6 23.8 48 23.8 49 21.9" stroke={`url(#ailr-gold-${uid})`} strokeWidth="1.15" />
 
-      {/* Sculpted Serif Monogram: J */}
+      {/* Architectural Serif Monogram: A (Equality, Equilibrium & Justice) */}
       <path
-        d="M24.5 23.5V38.6C24.5 42.6 21.6 44.9 18 44.9C16.3 44.9 15 44.4 14.2 43.6"
+        d="M20.5 45L31.4 22.8H32.6L43.5 45"
         stroke={strokeMain}
-        strokeWidth="2.55"
-        strokeLinecap="square"
-      />
-      <line
-        x1="20.2"
-        y1="23.5"
-        x2="28.8"
-        y2="23.5"
-        stroke={`url(#jn-gold-${uid})`}
-        strokeWidth="1.7"
-        strokeLinecap="square"
-      />
-      <circle cx="15.2" cy="43.2" r="1.3" fill={goldLight} />
-
-      {/* Sculpted Serif Monogram: N */}
-      <path
-        d="M33.2 44.6V23.5H34.8L47.8 42.6V23.5"
-        stroke={strokeMain}
-        strokeWidth="2.45"
+        strokeWidth="2.65"
         strokeLinejoin="miter"
         strokeLinecap="square"
       />
-      <line x1="30.8" y1="44.6" x2="35.6" y2="44.6" stroke={goldMid} strokeWidth="1.2" />
-      <line x1="45.4" y1="23.5" x2="49.8" y2="23.5" stroke={goldMid} strokeWidth="1.2" />
+      {/* Balanced gold crossbar representing equal scales */}
+      <line
+        x1="25"
+        y1="37.4"
+        x2="39"
+        y2="37.4"
+        stroke={`url(#ailr-gold-${uid})`}
+        strokeWidth="1.8"
+        strokeLinecap="square"
+      />
+      {/* Classical serif footers */}
+      <line x1="17.2" y1="45" x2="24" y2="45" stroke={goldLight} strokeWidth="1.25" strokeLinecap="square" />
+      <line x1="40" y1="45" x2="46.8" y2="45" stroke={goldLight} strokeWidth="1.25" strokeLinecap="square" />
+      <circle cx="32" cy="31.5" r="1.25" fill={goldLight} />
 
       {/* Architectural Pedestal Rule */}
-      <line x1="15.5" y1="49" x2="48.5" y2="49" stroke={`url(#jn-gold-${uid})`} strokeWidth="1.1" />
-      <line x1="23" y1="51.3" x2="41" y2="51.3" stroke={goldMid} strokeOpacity="0.65" strokeWidth="0.8" />
+      <line x1="15.5" y1="49.2" x2="48.5" y2="49.2" stroke={`url(#ailr-gold-${uid})`} strokeWidth="1.1" />
+      <line x1="23" y1="51.6" x2="41" y2="51.6" stroke={goldMid} strokeOpacity="0.65" strokeWidth="0.8" />
     </svg>
   );
 }
@@ -156,7 +151,7 @@ export function JournalCover({
       </div>
 
       <div className="relative z-10 pl-3 my-6 space-y-4">
-        <JurisNovaMonogram size={compact ? 46 : 58} variant="navy" />
+        <AequivaraMonogram size={compact ? 46 : 58} variant="navy" />
         <div>
           <p className="text-[11px] tracking-[0.24em] text-[#C8A45D] uppercase font-sans">
             {BRAND.publisher}
@@ -166,7 +161,9 @@ export function JournalCover({
               compact ? 'text-2xl' : 'text-3xl md:text-4xl'
             }`}
           >
-            JurisNova
+            Aequivara
+            <br />
+            International
             <br />
             Law Review
           </h3>
@@ -239,7 +236,7 @@ export function PublicationCertificateModal({
         <div className="border-2 border-[#0B192C] p-6 md:p-10 bg-white relative">
           <div className="border border-[#C8A45D] p-6 md:p-10 text-center space-y-5">
             <div className="flex justify-center">
-              <JurisNovaMonogram size={62} variant="navy" />
+              <AequivaraMonogram size={62} variant="navy" />
             </div>
             <div>
               <p className="text-xs tracking-[0.25em] text-[#9C7932] uppercase font-sans">

@@ -61,7 +61,7 @@ const CORE_ASSISTANCE_DETAILS = [
       'Helping authors understand Google Scholar profile setup.',
       'Checking discoverability and providing guidance on indexing eligibility.',
     ],
-    note: 'IMPORTANT: Google Scholar indexing is automated and controlled by Google’s systems. JurisNova Law Review and Koko Legal Publications cannot directly submit papers for guaranteed inclusion, guarantee indexing or sell Google Scholar listings.',
+    note: 'IMPORTANT: Google Scholar indexing is automated and controlled by Google’s systems. Aequivara International Law Review and Koko Legal Publications cannot directly submit papers for guaranteed inclusion, guarantee indexing or sell Google Scholar listings.',
   },
 ];
 
@@ -929,7 +929,7 @@ export function VisibilityPage() {
                 <PaymentCheckoutPanel
                   platformCount={selectedPlatforms.length}
                   paymentInstructions={bootstrap?.settings.paymentInstructions}
-                  paymentNote={`JNLR ${selectedPlatforms.length} Platforms`}
+                  paymentNote={`AILR ${selectedPlatforms.length} Platforms`}
                 />
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

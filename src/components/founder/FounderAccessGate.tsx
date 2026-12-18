@@ -16,7 +16,7 @@ import { BRAND } from '../../lib/constants';
 import { apiRequest, type UserProfile } from '../../lib/api';
 import { auth } from '../../lib/firebase';
 import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../../lib/firebaseAuthErrors';
-import { JurisNovaMonogram } from '../BrandMark';
+import { AequivaraMonogram } from '../BrandMark';
 
 interface FounderAccessGateProps {
   user: UserProfile | null;
@@ -52,7 +52,7 @@ export function FounderAccessGate({
   if (!authReady) {
     return (
       <div className="max-w-lg mx-auto px-4 py-20 text-center space-y-3">
-        <JurisNovaMonogram size={44} variant="navy" />
+        <AequivaraMonogram size={44} variant="navy" />
         <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#5B6676]">
           Verifying Firebase Authentication &amp; Claims...
         </p>
@@ -299,13 +299,13 @@ export function FounderAccessGate({
       <div className="bg-white border border-[#C8A45D] p-8 sm:p-10 space-y-6">
         <div className="text-center space-y-2.5 border-b border-[#E5DFD3] pb-5">
           <div className="flex justify-center">
-            <JurisNovaMonogram size={48} variant="navy" />
+            <AequivaraMonogram size={48} variant="navy" />
           </div>
           <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9C7932]">
             Restricted Administrative Portal
           </p>
           <h1 className="font-serif text-3xl font-semibold text-[#0B192C]">
-            JurisNova Founder Console
+            Aequivara Founder Console
           </h1>
           <p className="text-xs text-[#5B6676] leading-relaxed">
             Authenticate via Firebase Authentication using the designated Founder account for{' '}

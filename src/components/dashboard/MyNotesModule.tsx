@@ -81,6 +81,35 @@ export function MyNotesModule({
   const [deleteError, setDeleteError] = useState('');
 
   const debounceTimerRef = useRef<number | null>(null);
+  const savingPromiseRef = useRef<Promise<boolean> | null>(null);
+  const queuedSaveRef = useRef(false);
+  const latestDraftRef = useRef({
+    noteId: '' as string,
+    title: '',
+    content: '',
+    color: 'ivory' as NoteColorKey,
+    folderId: '',
+    isPinned: false,
+  });
+
+  useEffect(() => {
+    latestDraftRef.current = {
+      noteId: selectedNoteId || '',
+      title: draftTitle,
+      content: draftContent,
+      color: draftColor,
+      folderId: draftFolderId,
+      isPinned: draftPinned,
+    };
+  }, [selectedNoteId, draftTitle, draftContent, draftColor, draftFolderId, draftPinned]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
 
   const stats = useMemo(
     () => computeWorkspaceStats({ folders, files: [], notes, members: [] }),
@@ -112,6 +141,7 @@ export function MyNotesModule({
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
+    queuedSaveRef.current = false;
     if (!note) {
       setSelectedNoteId(null);
       setDraftTitle('');
@@ -161,33 +191,59 @@ export function MyNotesModule({
   }, [selectedNote, draftTitle, draftContent, draftColor, draftFolderId, draftPinned]);
 
   const persistCurrentEditor = useCallback(async (): Promise<boolean> => {
-    if (!selectedNote) return true;
-    const cleanTitle = draftTitle.trim();
-    if (!cleanTitle) {
-      setSaveStatus('error');
-      setSaveError('Note title cannot be empty.');
-      return false;
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
-    setSaveStatus('saving');
-    setSaveError('');
-    try {
-      await updateWorkspaceNote(uid, selectedNote.id, {
-        title: cleanTitle,
-        content: draftContent,
-        color: draftColor,
-        folderId: draftFolderId || null,
-        isPinned: draftPinned,
-      });
-      setSaveStatus('saved');
-      return true;
-    } catch (err) {
-      setSaveStatus('error');
-      setSaveError(err instanceof Error ? err.message : 'Unable to save note.');
-      return false;
+    if (savingPromiseRef.current) {
+      queuedSaveRef.current = true;
+      return savingPromiseRef.current;
     }
-  }, [uid, selectedNote, draftTitle, draftContent, draftColor, draftFolderId, draftPinned]);
 
-  // Debounced auto-save (>= 1200ms) skipping no-op updates
+    const runSave = async (): Promise<boolean> => {
+      let ok = true;
+      do {
+        queuedSaveRef.current = false;
+        const snapshot = latestDraftRef.current;
+        if (!snapshot.noteId) return true;
+        const cleanTitle = snapshot.title.trim();
+        if (!cleanTitle) {
+          setSaveStatus('error');
+          setSaveError('Note title cannot be empty.');
+          return false;
+        }
+        setSaveStatus('saving');
+        setSaveError('');
+        try {
+          await updateWorkspaceNote(uid, snapshot.noteId, {
+            title: cleanTitle,
+            content: snapshot.content,
+            color: snapshot.color,
+            folderId: snapshot.folderId || null,
+            isPinned: snapshot.isPinned,
+          });
+        } catch (err) {
+          setSaveStatus('error');
+          setSaveError(err instanceof Error ? err.message : 'Unable to save note.');
+          ok = false;
+          break;
+        }
+      } while (queuedSaveRef.current);
+
+      if (ok) {
+        setSaveStatus('saved');
+      }
+      return ok;
+    };
+
+    const promise = runSave().finally(() => {
+      savingPromiseRef.current = null;
+    });
+    savingPromiseRef.current = promise;
+    return promise;
+  }, [uid]);
+
+  // Debounced auto-save (1200ms) skipping no-op updates and preventing overlapping saves
   useEffect(() => {
     if (!selectedNote || !hasUnsavedChanges) return;
     setSaveStatus('dirty');

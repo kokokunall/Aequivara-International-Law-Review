@@ -4,7 +4,7 @@ import { BRAND, CONTENT_TYPE_LABELS, LEGAL_CATEGORIES } from '../lib/constants';
 import { resolveAssetUrl } from '../lib/api';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
-import { JournalCover, JurisNovaMonogram } from '../components/BrandMark';
+import { JournalCover, AequivaraMonogram } from '../components/BrandMark';
 
 const HERO_IMG = resolveAssetUrl('src/assets/images/hero_jurisprudence_hall_1797370218031.jpg');
 const EDITORIAL_IMG = resolveAssetUrl('src/assets/images/editorial_law_volumes_1797370219228.jpg');
@@ -85,11 +85,11 @@ export function HomePage() {
                 </button>
               </div>
 
-              <div className="pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[#CBD5E1]">
+              <div className="pt-4 border-t border-white/15 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-6 gap-y-1.5 text-xs text-[#CBD5E1]">
                 <span>Free Website Publication (₹0)</span>
-                <span aria-hidden="true">·</span>
+                <span className="hidden sm:inline" aria-hidden="true">·</span>
                 <span>Double-Blind Peer Review</span>
-                <span aria-hidden="true">·</span>
+                <span className="hidden sm:inline" aria-hidden="true">·</span>
                 <span>15 Core Legal Research Domains</span>
               </div>
             </div>
@@ -313,7 +313,7 @@ export function HomePage() {
                     <span>Read Full Paper</span>
                     <ArrowRight size={14} />
                   </button>
-                  {!bootstrap?.isStaticFallback && (
+                  {!bootstrap?.isStaticFallback && leadFeature.source !== 'firestore' && (
                     <a
                       href={`/api/public/papers/${encodeURIComponent(leadFeature.slug)}/formatted-pdf`}
                       download
@@ -570,7 +570,7 @@ export function HomePage() {
 
           <div className="lg:col-span-7 flex flex-col justify-center space-y-6">
             <p className="text-xs font-mono tracking-[0.2em] uppercase text-[#9C7932]">
-              About JurisNova Law Review
+              About Aequivara International Law Review
             </p>
             <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0B192C] leading-tight">
               A Principled Forum for Contemporary Legal Research and Jurisprudence
@@ -618,7 +618,7 @@ export function HomePage() {
                 onClick={() => navigate('/about')}
                 className="text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
               >
-                Read About JurisNova
+                Read About Aequivara
               </button>
               <button
                 type="button"
@@ -699,7 +699,7 @@ export function HomePage() {
                   />
                 ) : (
                   <div className="text-center p-2 space-y-2">
-                    <JurisNovaMonogram size={48} variant="navy" />
+                    <AequivaraMonogram size={48} variant="navy" />
                     <span className="block font-mono text-[10px] tracking-widest text-[#E8D9B5] uppercase">
                       Founder
                     </span>

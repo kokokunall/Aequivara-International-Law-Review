@@ -1,21 +1,29 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Check,
   Bell,
   BookOpen,
   CheckCircle2,
   CreditCard,
   Download,
+  Edit3,
+  Eye,
   FileText,
-  FileUp,
   FolderOpen,
+  History,
   LayoutDashboard,
   Lock,
   LogOut,
   Menu,
+  Newspaper,
   NotebookPen,
+  PenSquare,
   Plus,
   RefreshCw,
+  Save,
+  Send,
   Settings,
+  Trash2,
   Upload,
   Users,
   X,
@@ -40,14 +48,42 @@ import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseA
 import { applySeoMetadata } from '../lib/seo';
 import { canAuthorEditSubmission } from '../lib/workflow';
 import {
+  allocateManuscriptId,
+  fetchManuscriptReviewHistory,
+  markNotificationRead,
+  saveManuscriptDraft,
+  submitAuthorManuscript,
+  submitAuthorManuscriptRevision,
+  subscribeApplicantApplications,
+  subscribeAuthorManuscripts,
+  subscribeUserNotifications,
+  uploadManuscriptDocumentFile,
+} from '../lib/editorialService';
+import type {
+  FirestoreEditorApplication,
+  FirestoreManuscript,
+  FirestoreNotification,
+  ReviewHistoryRecord,
+} from '../lib/editorialTypes';
+import {
+  EDITOR_APPLICATION_STATUS_LABELS,
+  formatEditorialTimestamp,
+  getEditorialStatusBadgeClasses,
+  MANUSCRIPT_DOC_ACCEPT,
+  validateManuscriptDocumentFile,
+} from '../lib/editorialUtils';
+import {
   ensureWorkspaceUserProfile,
   subscribeFiles,
   subscribeFolders,
   subscribeNotes,
+  subscribeReceivedTeamInvitations,
+  subscribeSentTeamInvitations,
   subscribeTeamMembers,
   subscribeWorkspaceUserProfile,
 } from '../lib/workspaceService';
 import type {
+  TeamInvitation,
   WorkspaceFile,
   WorkspaceFolder,
   WorkspaceNote,
@@ -57,11 +93,25 @@ import type {
 } from '../lib/workspaceTypes';
 import { useApp } from '../context/AppContext';
 import { PaymentCheckoutPanel } from '../components/PaymentCheckoutPanel';
+import { DocumentPreviewModal } from '../components/DocumentPreviewModal';
+import { DashboardModal } from '../components/dashboard/DashboardModal';
 import { WorkspaceOverview } from '../components/dashboard/WorkspaceOverview';
 import { MyFilesModule } from '../components/dashboard/MyFilesModule';
 import { MyNotesModule } from '../components/dashboard/MyNotesModule';
 import { TeamMembersModule } from '../components/dashboard/TeamMembersModule';
 import { WorkspaceSettings } from '../components/dashboard/WorkspaceSettings';
+import { FormattedManuscriptRenderer } from '../components/editorial/FormattedManuscriptRenderer';
+import {
+  ManuscriptEditor,
+  type DraftAutoSaveState,
+} from '../components/editorial/ManuscriptEditor';
+import { listAuthorBlogs, listAuthorNews } from '../lib/publishingService';
+import type { BlogPost, LegalNewsItem } from '../lib/publishingTypes';
+import { PublishWorkSection } from '../components/publishing/PublishWorkSection';
+import { BlogEditorPanel } from '../components/publishing/BlogEditorPanel';
+import { NewsEditorPanel } from '../components/publishing/NewsEditorPanel';
+import { MyBlogsPanel } from '../components/publishing/MyBlogsPanel';
+import { MyNewsPanel } from '../components/publishing/MyNewsPanel';
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
   not_applicable: 'Free Website Publication (₹0)',
@@ -122,18 +172,18 @@ function WritingFormatGuideSidebar() {
             </ul>
           </div>
           <div>
-            <h4 className="font-semibold text-[#0B192C] mb-1">2. Word Count &amp; Typography</h4>
+            <h4 className="font-semibold text-[#0B192C] mb-1">2. Word Count &amp; Typesetting</h4>
             <ul className="list-disc pl-4 space-y-1">
               <li><strong>Research Papers:</strong> 4,000–8,000 words (excluding footnotes).</li>
               <li><strong>Legal Articles:</strong> 2,000–4,000 words.</li>
-              <li><strong>Formatting:</strong> Times New Roman / Garamond, 12 pt body, 1.5 line spacing, 1-inch margins, PDF/DOC/DOCX (max 15 MB).</li>
+              <li><strong>Built-In Formatting:</strong> Use H1/H2 headings, bold emphasis, italicized case citations, and clear paragraphs directly in the writing editor.</li>
             </ul>
           </div>
           <div>
             <h4 className="font-semibold text-[#0B192C] mb-1">3. Citation &amp; Blind Review</h4>
             <ul className="list-disc pl-4 space-y-1">
               <li>Use uniform <strong>OSCOLA (4th ed.)</strong>, <strong>Bluebook (21st ed.)</strong>, or <strong>ILI Style</strong> footnotes.</li>
-              <li>Remove author name from the uploaded file body for double-blind peer review; put your bio in the portal form.</li>
+              <li>Omit identifying details from the manuscript body text for double-blind peer review; keep your bio in the author fields.</li>
               <li>Zero plagiarism tolerance — cite every primary and secondary source accurately.</li>
             </ul>
           </div>
@@ -186,26 +236,117 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [wsFiles, setWsFiles] = useState<WorkspaceFile[]>([]);
   const [wsNotes, setWsNotes] = useState<WorkspaceNote[]>([]);
   const [wsMembers, setWsMembers] = useState<WorkspaceTeamMember[]>([]);
+  const [wsSentInvitations, setWsSentInvitations] = useState<TeamInvitation[]>([]);
+  const [wsReceivedInvitations, setWsReceivedInvitations] = useState<TeamInvitation[]>([]);
   const [wsLoading, setWsLoading] = useState(false);
   const [wsSyncError, setWsSyncError] = useState('');
 
-  // Guest Author fields (used when submitting Free Website Publication without logging in)
+  // Firestore Manuscript Submissions, Editorial Applications & In-App Notifications
+  const [fsManuscripts, setFsManuscripts] = useState<FirestoreManuscript[]>([]);
+  const [fsManuscriptsLoading, setFsManuscriptsLoading] = useState(false);
+  const [fsNotifications, setFsNotifications] = useState<FirestoreNotification[]>([]);
+  const [fsEditorApps, setFsEditorApps] = useState<FirestoreEditorApplication[]>([]);
+  const [editorialSyncError, setEditorialSyncError] = useState('');
+  const [historyByManuscript, setHistoryByManuscript] = useState<Record<string, ReviewHistoryRecord[]>>({});
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
+  const [loadingHistoryId, setLoadingHistoryId] = useState<string | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{
+    title: string;
+    fileName: string;
+    storagePath: string;
+    downloadUrl?: string;
+    subtitle?: string;
+  } | null>(null);
+  const [previewTextMs, setPreviewTextMs] = useState<FirestoreManuscript | null>(null);
+
+  // Independent Daily Blogs & Legal News state (scoped to authenticated authorUid)
+  const [authorBlogs, setAuthorBlogs] = useState<BlogPost[]>([]);
+  const [authorBlogsLoading, setAuthorBlogsLoading] = useState(false);
+  const [authorBlogsError, setAuthorBlogsError] = useState('');
+  const [editingBlog, setEditingBlog] = useState<BlogPost | null>(null);
+
+  const [authorNews, setAuthorNews] = useState<LegalNewsItem[]>([]);
+  const [authorNewsLoading, setAuthorNewsLoading] = useState(false);
+  const [authorNewsError, setAuthorNewsError] = useState('');
+  const [editingNews, setEditingNews] = useState<LegalNewsItem | null>(null);
+
+  const loadAuthorPublishing = useCallback(async () => {
+    if (!firebaseUid) {
+      setAuthorBlogs([]);
+      setAuthorNews([]);
+      return;
+    }
+    setAuthorBlogsLoading(true);
+    setAuthorNewsLoading(true);
+    setAuthorBlogsError('');
+    setAuthorNewsError('');
+    await Promise.all([
+      listAuthorBlogs(firebaseUid)
+        .then((items) => setAuthorBlogs(items))
+        .catch((err) => setAuthorBlogsError(err instanceof Error ? err.message : 'Unable to load your blogs.')),
+      listAuthorNews(firebaseUid)
+        .then((items) => setAuthorNews(items))
+        .catch((err) => setAuthorNewsError(err instanceof Error ? err.message : 'Unable to load your legal news.')),
+    ]);
+    setAuthorBlogsLoading(false);
+    setAuthorNewsLoading(false);
+  }, [firebaseUid]);
+
+  useEffect(() => {
+    if (firebaseUid) {
+      void loadAuthorPublishing();
+    } else {
+      setAuthorBlogs([]);
+      setAuthorNews([]);
+    }
+  }, [firebaseUid, loadAuthorPublishing]);
+
+  // Honor ?tab= query param for deep links into publishing flows
+  useEffect(() => {
+    const qTab = new URLSearchParams(search).get('tab');
+    const allowed: WorkspaceSection[] = [
+      'overview', 'publish', 'files', 'notes', 'team', 'submissions', 'new',
+      'blogs', 'new_blog', 'news', 'new_news', 'notifications', 'settings',
+    ];
+    if (qTab && allowed.includes(qTab as WorkspaceSection)) {
+      setTab(qTab as WorkspaceSection);
+    }
+  }, [search]);
+
+  // Author Details & Submission Confirmation
   const [guestName, setGuestName] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
   const [guestSuccess, setGuestSuccess] = useState<{
     trackingId: string;
     title: string;
     authorEmail: string;
+    wordCount?: number;
+    isFirebaseSaved?: boolean;
+    submittedAt?: string;
   } | null>(null);
 
-  // Inline Email Auth state (required when choosing Paid External Platform Visibility without being signed in)
+  // Inline Email Auth state
+  const [showInlineAuthCard, setShowInlineAuthCard] = useState(false);
   const [inlineAuthMode, setInlineAuthMode] = useState<'register' | 'login'>('register');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
 
-  // Submission form state
+  // Manuscript Form, Document Upload & Auto-Save Draft state
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [preallocatedMsId, setPreallocatedMsId] = useState<string | null>(null);
+  const [uploadedDoc, setUploadedDoc] = useState<{
+    storagePath: string;
+    fileName: string;
+    mimeType: string;
+    downloadURL: string;
+  } | null>(null);
+  const [pendingDocFile, setPendingDocFile] = useState<File | null>(null);
+  const [docDragActive, setDocDragActive] = useState(false);
+  const [docUploading, setDocUploading] = useState(false);
+  const [docUploadProgress, setDocUploadProgress] = useState(0);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
   const [title, setTitle] = useState('');
   const [contentType, setContentType] = useState<ContentType>('research_paper');
   const [category, setCategory] = useState<string>(LEGAL_CATEGORIES[0]);
@@ -214,19 +355,35 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [coAuthors, setCoAuthors] = useState('');
   const [authorAffiliation, setAuthorAffiliation] = useState(user?.affiliation || '');
   const [authorBio, setAuthorBio] = useState(user?.bio || '');
+  const [declarationConfirmed, setDeclarationConfirmed] = useState(false);
   const [publicationTier, setPublicationTier] = useState<PublicationTier>('free_website');
   const [isDailyNews, setIsDailyNews] = useState(false);
   const [newsDate, setNewsDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [bodyText, setBodyText] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [manuscriptContent, setManuscriptContent] = useState('');
+  const [draftAutoSaveState, setDraftAutoSaveState] = useState<DraftAutoSaveState>('idle');
+  const [draftLastSavedLabel, setDraftLastSavedLabel] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [formError, setFormError] = useState('');
+  const draftSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const editingDraftIdRef = useRef<string | null>(null);
+  editingDraftIdRef.current = editingDraftId;
 
-  // Revision modal state
+  // Revision Modal state (Document Upload + Text Editor)
   const [revisingSub, setRevisingSub] = useState<any>(null);
+  const [revisingFsManuscript, setRevisingFsManuscript] = useState<FirestoreManuscript | null>(null);
   const [revNotes, setRevNotes] = useState('');
   const [revAbstract, setRevAbstract] = useState('');
-  const [revFile, setRevFile] = useState<File | null>(null);
+  const [revContent, setRevContent] = useState('');
+  const [revLegacyFile, setRevLegacyFile] = useState<File | null>(null);
+  const [revUploadedDoc, setRevUploadedDoc] = useState<{
+    storagePath: string;
+    fileName: string;
+    mimeType: string;
+    downloadURL: string;
+  } | null>(null);
+  const [revUploading, setRevUploading] = useState(false);
+  const [revUploadProgress, setRevUploadProgress] = useState(0);
   const [revSaving, setRevSaving] = useState(false);
 
   // Post-Payment Confirmation modal state
@@ -241,8 +398,15 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     if (user) {
       if (!authorAffiliation && user.affiliation) setAuthorAffiliation(user.affiliation);
       if (!authorBio && user.bio) setAuthorBio(user.bio);
+      const preferredName = (wsProfile?.displayName || user.fullName || '').trim();
+      if (!guestName && preferredName && preferredName.toLowerCase() !== 'author') {
+        setGuestName(preferredName);
+      }
+      if (!guestEmail && user.email) {
+        setGuestEmail(user.email);
+      }
     }
-  }, [user, authorAffiliation, authorBio]);
+  }, [user, wsProfile?.displayName, authorAffiliation, authorBio, guestName, guestEmail]);
 
   useEffect(() => {
     applySeoMetadata({
@@ -311,14 +475,21 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       setWsFiles([]);
       setWsNotes([]);
       setWsMembers([]);
+      setWsSentInvitations([]);
+      setWsReceivedInvitations([]);
       setWsLoading(false);
       setWsSyncError('');
+      setFsManuscripts([]);
+      setFsManuscriptsLoading(false);
+      setEditorialSyncError('');
       return;
     }
 
     let active = true;
     setWsLoading(true);
     setWsSyncError('');
+    setFsManuscriptsLoading(true);
+    setEditorialSyncError('');
 
     const loaded = {
       folders: false,
@@ -400,6 +571,55 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       handleSubError('members')
     );
 
+    const unsubSentInvitations = subscribeSentTeamInvitations(
+      firebaseUid,
+      (items) => {
+        if (active) setWsSentInvitations(items);
+      },
+      () => {}
+    );
+
+    const unsubReceivedInvitations = subscribeReceivedTeamInvitations(
+      user.email,
+      (items) => {
+        if (active) setWsReceivedInvitations(items);
+      },
+      () => {}
+    );
+
+    const unsubManuscripts = subscribeAuthorManuscripts(
+      firebaseUid,
+      (items) => {
+        if (!active) return;
+        setFsManuscripts(items);
+        setFsManuscriptsLoading(false);
+        setEditorialSyncError('');
+      },
+      (msg) => {
+        if (!active) return;
+        setFsManuscriptsLoading(false);
+        setEditorialSyncError(msg);
+      }
+    );
+
+    const unsubFsNotifications = subscribeUserNotifications(
+      firebaseUid,
+      (items) => {
+        if (active) setFsNotifications(items);
+      },
+      (msg) => {
+        if (active) setEditorialSyncError(msg);
+      }
+    );
+
+    const unsubEditorApps = subscribeApplicantApplications(
+      firebaseUid,
+      (items) => {
+        if (active) setFsEditorApps(items);
+      },
+      () => {}
+    );
+
     return () => {
       active = false;
       unsubProfile();
@@ -407,6 +627,11 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       unsubFiles();
       unsubNotes();
       unsubMembers();
+      unsubSentInvitations();
+      unsubReceivedInvitations();
+      unsubManuscripts();
+      unsubFsNotifications();
+      unsubEditorApps();
     };
   }, [authReady, firebaseUid, user?.email]);
 
@@ -433,92 +658,290 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     }
   };
 
+  const uploadSelectedManuscriptFile = async (file: File) => {
+    setFormError('');
+    const check = validateManuscriptDocumentFile(file);
+    if (!check.ok) {
+      setFormError(check.error);
+      return;
+    }
+
+    if (!firebaseUid) {
+      setPendingDocFile(file);
+      showNotice(
+        'success',
+        `Selected "${file.name}" (${check.extension}). Sign in or register above to upload to Firebase Storage.`
+      );
+      return;
+    }
+
+    const targetId = editingDraftIdRef.current || preallocatedMsId || allocateManuscriptId();
+    if (!editingDraftIdRef.current && !preallocatedMsId) {
+      setPreallocatedMsId(targetId);
+    }
+
+    setDocUploading(true);
+    setDocUploadProgress(5);
+    try {
+      const uploaded = await uploadManuscriptDocumentFile({
+        uid: firebaseUid,
+        manuscriptId: targetId,
+        file,
+        onProgress: setDocUploadProgress,
+      });
+      setUploadedDoc({
+        storagePath: uploaded.storagePath,
+        fileName: uploaded.fileName,
+        mimeType: uploaded.mimeType,
+        downloadURL: uploaded.downloadURL,
+      });
+      setPendingDocFile(null);
+      showNotice('success', `Manuscript "${uploaded.fileName}" uploaded to Firebase Storage.`);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to upload manuscript file.');
+    } finally {
+      setDocUploading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (firebaseUid && pendingDocFile && !docUploading && !uploadedDoc) {
+      void uploadSelectedManuscriptFile(pendingDocFile);
+    }
+  }, [firebaseUid]);
+
+  // Serialized Firestore auto-save for manuscript drafts (authenticated authors)
+  useEffect(() => {
+    if (!firebaseUid || !user || tab !== 'new' || submitting || docUploading) return;
+    const hasDraftContent =
+      title.trim().length >= 3 ||
+      abstract.trim().length >= 15 ||
+      manuscriptContent.trim().length >= 20 ||
+      Boolean(uploadedDoc);
+    if (!hasDraftContent) return;
+
+    const timer = window.setTimeout(() => {
+      draftSaveQueueRef.current = draftSaveQueueRef.current
+        .then(async () => {
+          setDraftAutoSaveState('saving');
+          const effectiveAuthorName = (
+            guestName ||
+            wsProfile?.displayName ||
+            user.fullName ||
+            user.email.split('@')[0] ||
+            'Author'
+          ).trim();
+          const effectiveAuthorEmail = (guestEmail || user.email || '').trim();
+          const res = await saveManuscriptDraft({
+            existingDraftId: editingDraftIdRef.current,
+            preallocatedId: preallocatedMsId,
+            authorUid: firebaseUid,
+            authorName: effectiveAuthorName,
+            authorEmail: effectiveAuthorEmail,
+            authorBio,
+            title,
+            abstract,
+            keywords,
+            category,
+            contentType,
+            coAuthors,
+            institution: authorAffiliation,
+            publicationTier,
+            isDailyNews,
+            newsDate,
+            manuscriptContent,
+            declarationAccepted: declarationConfirmed,
+            documentPath: uploadedDoc?.storagePath || '',
+            documentName: uploadedDoc?.fileName || '',
+            documentMimeType: uploadedDoc?.mimeType || '',
+            documentDownloadURL: uploadedDoc?.downloadURL || '',
+          });
+          if (!editingDraftIdRef.current) {
+            editingDraftIdRef.current = res.manuscriptId;
+            setEditingDraftId(res.manuscriptId);
+            setPreallocatedMsId(null);
+          }
+          setDraftAutoSaveState('saved');
+          setDraftLastSavedLabel(
+            new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+          );
+        })
+        .catch(() => {
+          setDraftAutoSaveState('error');
+        });
+    }, 1800);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    firebaseUid,
+    user,
+    tab,
+    submitting,
+    docUploading,
+    title,
+    abstract,
+    keywords,
+    category,
+    contentType,
+    coAuthors,
+    authorAffiliation,
+    authorBio,
+    publicationTier,
+    isDailyNews,
+    newsDate,
+    manuscriptContent,
+    declarationConfirmed,
+    uploadedDoc,
+    preallocatedMsId,
+    guestName,
+    guestEmail,
+    wsProfile?.displayName,
+  ]);
+
   const handleSubmitPaper = async (saveAsDraft: boolean) => {
     setFormError('');
     setGuestSuccess(null);
 
-    if (!user && publicationTier === 'paid_visibility') {
+    if (!firebaseUid || !user) {
+      setShowInlineAuthCard(true);
       setFormError(
-        'Author registration or sign-in is required for Paid External Platform Visibility (₹399 / 7 platforms). Please enter your email above to get a temporary code and set your password, or select Free Website Publication (₹0) to submit directly without logging in.'
+        'Please sign in or create an account above to save manuscript drafts or submit directly to Cloud Firestore.'
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
-    if (!user && (!guestName.trim() || !guestEmail.trim())) {
-      setFormError('Please enter your Author Full Name and Email Address.');
+    if (docUploading) {
+      setFormError('Please wait for your manuscript file upload to complete.');
       return;
     }
 
-    if (!title.trim() || !abstract.trim()) {
-      setFormError('Title and abstract are required.');
+    const effectiveAuthorName = (guestName || wsProfile?.displayName || user?.fullName || '').trim();
+    const effectiveAuthorEmail = (guestEmail || user?.email || '').trim();
+
+    if (saveAsDraft) {
+      setSavingDraft(true);
+      setDraftAutoSaveState('saving');
+      try {
+        const draftRes = await saveManuscriptDraft({
+          existingDraftId: editingDraftIdRef.current,
+          preallocatedId: preallocatedMsId,
+          authorUid: firebaseUid,
+          authorName: effectiveAuthorName || user.email.split('@')[0] || 'Author',
+          authorEmail: effectiveAuthorEmail,
+          authorBio,
+          title,
+          abstract,
+          keywords,
+          category,
+          contentType,
+          coAuthors,
+          institution: authorAffiliation,
+          publicationTier,
+          isDailyNews,
+          newsDate,
+          manuscriptContent,
+          declarationAccepted: declarationConfirmed,
+          documentPath: uploadedDoc?.storagePath || '',
+          documentName: uploadedDoc?.fileName || '',
+          documentMimeType: uploadedDoc?.mimeType || '',
+          documentDownloadURL: uploadedDoc?.downloadURL || '',
+        });
+        editingDraftIdRef.current = draftRes.manuscriptId;
+        setEditingDraftId(draftRes.manuscriptId);
+        setPreallocatedMsId(null);
+        setDraftAutoSaveState('saved');
+        setDraftLastSavedLabel(
+          new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+        );
+        showNotice('success', `Manuscript draft saved in Firestore (${draftRes.manuscriptId}).`);
+      } catch (err) {
+        setDraftAutoSaveState('error');
+        setFormError(err instanceof Error ? err.message : 'Unable to save manuscript draft.');
+      } finally {
+        setSavingDraft(false);
+      }
       return;
     }
 
     setSubmitting(true);
     try {
-      const fd = new FormData();
-      fd.append('title', title);
-      fd.append('contentType', contentType);
-      fd.append('category', category);
-      fd.append('abstract', abstract);
-      fd.append('keywords', keywords);
-      fd.append('coAuthors', coAuthors);
-      fd.append('authorAffiliation', authorAffiliation);
-      fd.append('authorBio', authorBio);
-      fd.append('publicationTier', publicationTier);
-      if (contentType === 'legal_blog' && isDailyNews) {
-        fd.append('isDailyNews', 'true');
-        fd.append('newsDate', newsDate);
-      }
-      fd.append('bodyText', bodyText);
-      if (file) fd.append('manuscript', file);
-
-      if (!user || !getAuthToken()) {
-        fd.append('authorName', guestName.trim() || user?.fullName || user?.email || 'Author');
-        fd.append('authorEmail', guestEmail.trim() || user?.email || '');
-
-        const res = await apiRequest<{ trackingId: string; message: string }>(
-          '/api/public/submissions',
-          { method: 'POST', formData: fd }
-        );
-        showNotice('success', res.message);
-        setGuestSuccess({
-          trackingId: res.trackingId,
-          title: title.trim(),
-          authorEmail: guestEmail.trim() || user?.email || '',
+      let activeDoc = uploadedDoc;
+      let targetPrealloc = preallocatedMsId;
+      if (!activeDoc && pendingDocFile) {
+        const allocId = editingDraftIdRef.current || targetPrealloc || allocateManuscriptId();
+        targetPrealloc = editingDraftIdRef.current ? null : allocId;
+        const up = await uploadManuscriptDocumentFile({
+          uid: firebaseUid,
+          manuscriptId: allocId,
+          file: pendingDocFile,
+          onProgress: setDocUploadProgress,
         });
-        setTitle('');
-        setAbstract('');
-        setKeywords('');
-        setCoAuthors('');
-        setBodyText('');
-        setFile(null);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
+        activeDoc = {
+          storagePath: up.storagePath,
+          fileName: up.fileName,
+          mimeType: up.mimeType,
+          downloadURL: up.downloadURL,
+        };
+        setUploadedDoc(activeDoc);
+        setPendingDocFile(null);
       }
 
-      fd.append('saveAsDraft', String(saveAsDraft));
-      const res = await apiRequest<{ trackingId: string; message: string }>(
-        '/api/author/submissions',
-        { method: 'POST', formData: fd }
+      const res = await submitAuthorManuscript({
+        existingDraftId: editingDraftIdRef.current,
+        preallocatedId: targetPrealloc,
+        authorUid: firebaseUid,
+        authorName: effectiveAuthorName,
+        authorEmail: effectiveAuthorEmail,
+        authorBio,
+        title,
+        abstract,
+        keywords,
+        category,
+        contentType,
+        coAuthors,
+        institution: authorAffiliation,
+        publicationTier,
+        isDailyNews,
+        newsDate,
+        manuscriptContent,
+        declarationAccepted: declarationConfirmed,
+        documentPath: activeDoc?.storagePath || '',
+        documentName: activeDoc?.fileName || '',
+        documentMimeType: activeDoc?.mimeType || '',
+        documentDownloadURL: activeDoc?.downloadURL || '',
+      });
+
+      showNotice(
+        'success',
+        `Manuscript submitted (${res.manuscriptId}) — Status: Pending Review.`
       );
-      if (authorBio.trim() && authorBio.trim() !== user.bio) {
-        setSession(getAuthToken(), {
-          ...user,
-          bio: authorBio.trim(),
-          affiliation: authorAffiliation.trim() || user.affiliation,
-        });
-      }
-      showNotice('success', res.message);
+      setGuestSuccess({
+        trackingId: res.manuscriptId,
+        title: title.trim(),
+        authorEmail: effectiveAuthorEmail,
+        wordCount: res.wordCount,
+        isFirebaseSaved: true,
+        submittedAt: new Date().toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        }),
+      });
+      editingDraftIdRef.current = null;
+      setEditingDraftId(null);
+      setPreallocatedMsId(null);
+      setUploadedDoc(null);
+      setPendingDocFile(null);
       setTitle('');
       setAbstract('');
       setKeywords('');
       setCoAuthors('');
-      setBodyText('');
-      setFile(null);
-      setTab('submissions');
-      await loadData();
+      setManuscriptContent('');
+      setDeclarationConfirmed(false);
+      setDraftAutoSaveState('idle');
+      setDraftLastSavedLabel('');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Submission failed.');
     } finally {
@@ -526,15 +949,134 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     }
   };
 
+  const handleResumeDraftManuscript = (ms: FirestoreManuscript) => {
+    editingDraftIdRef.current = ms.id;
+    setEditingDraftId(ms.id);
+    setPreallocatedMsId(null);
+    if (ms.documentPath && ms.documentDownloadURL) {
+      setUploadedDoc({
+        storagePath: ms.documentPath,
+        fileName: ms.documentName || `${ms.manuscriptId}.pdf`,
+        mimeType: ms.documentMimeType || '',
+        downloadURL: ms.documentDownloadURL,
+      });
+    } else {
+      setUploadedDoc(null);
+    }
+    setPendingDocFile(null);
+    setTitle(ms.title === 'Untitled Draft' ? '' : ms.title);
+    setContentType(ms.contentType || 'research_paper');
+    setCategory(ms.category || LEGAL_CATEGORIES[0]);
+    setAbstract(ms.abstract || '');
+    setKeywords(ms.keywords || '');
+    setCoAuthors(ms.coAuthors || '');
+    setAuthorAffiliation(ms.institution || authorAffiliation);
+    setAuthorBio(ms.authorBio || authorBio);
+    setPublicationTier(ms.publicationTier || 'free_website');
+    setIsDailyNews(Boolean(ms.isDailyNews));
+    if (ms.newsDate) setNewsDate(ms.newsDate);
+    setManuscriptContent(ms.manuscriptContent || ms.bodyText || '');
+    setDeclarationConfirmed(Boolean(ms.declarationAccepted));
+    setDraftAutoSaveState('saved');
+    setTab('new');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showNotice('success', `Resumed draft "${ms.title}" in the Manuscript Studio.`);
+  };
+
+  const handleToggleHistory = async (manuscriptId: string) => {
+    if (expandedHistoryId === manuscriptId) {
+      setExpandedHistoryId(null);
+      return;
+    }
+    setExpandedHistoryId(manuscriptId);
+    if (!historyByManuscript[manuscriptId]) {
+      setLoadingHistoryId(manuscriptId);
+      try {
+        const items = await fetchManuscriptReviewHistory(manuscriptId);
+        setHistoryByManuscript((prev) => ({ ...prev, [manuscriptId]: items }));
+      } catch (err) {
+        showNotice('error', err instanceof Error ? err.message : 'Unable to load decision timeline.');
+      } finally {
+        setLoadingHistoryId(null);
+      }
+    }
+  };
+
+  const handleRevisionFileSelect = async (file: File) => {
+    const check = validateManuscriptDocumentFile(file);
+    if (!check.ok) {
+      showNotice('error', check.error);
+      return;
+    }
+    if (revisingFsManuscript && firebaseUid) {
+      setRevUploading(true);
+      setRevUploadProgress(5);
+      try {
+        const uploaded = await uploadManuscriptDocumentFile({
+          uid: firebaseUid,
+          manuscriptId: revisingFsManuscript.id,
+          file,
+          onProgress: setRevUploadProgress,
+        });
+        setRevUploadedDoc({
+          storagePath: uploaded.storagePath,
+          fileName: uploaded.fileName,
+          mimeType: uploaded.mimeType,
+          downloadURL: uploaded.downloadURL,
+        });
+        showNotice('success', `Revised file "${uploaded.fileName}" uploaded.`);
+      } catch (err) {
+        showNotice('error', err instanceof Error ? err.message : 'Unable to upload revised file.');
+      } finally {
+        setRevUploading(false);
+      }
+      return;
+    }
+    setRevLegacyFile(file);
+  };
+
   const handleRevisionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (revisingFsManuscript && firebaseUid && user) {
+      if (revUploading) return;
+      setRevSaving(true);
+      try {
+        await submitAuthorManuscriptRevision({
+          authorUid: firebaseUid,
+          authorEmail: user.email,
+          manuscriptId: revisingFsManuscript.id,
+          abstract: revAbstract,
+          manuscriptContent: revContent,
+          authorResponseNote: revNotes,
+          documentPath: revUploadedDoc?.storagePath,
+          documentName: revUploadedDoc?.fileName,
+          documentMimeType: revUploadedDoc?.mimeType,
+          documentDownloadURL: revUploadedDoc?.downloadURL,
+          existingDocumentDownloadURL: revisingFsManuscript.documentDownloadURL,
+        });
+        showNotice('success', `Revised manuscript resubmitted for ${revisingFsManuscript.manuscriptId}.`);
+        setRevisingFsManuscript(null);
+        setRevNotes('');
+        setRevAbstract('');
+        setRevContent('');
+        setRevUploadedDoc(null);
+        setRevLegacyFile(null);
+      } catch (err) {
+        showNotice('error', err instanceof Error ? err.message : 'Unable to submit revision.');
+      } finally {
+        setRevSaving(false);
+      }
+      return;
+    }
+
     if (!revisingSub) return;
     setRevSaving(true);
     try {
       const fd = new FormData();
       fd.append('abstract', revAbstract || revisingSub.abstract);
+      fd.append('bodyText', revContent);
       fd.append('revisionNotes', revNotes);
-      if (revFile) fd.append('manuscript', revFile);
+      if (revLegacyFile) fd.append('manuscript', revLegacyFile);
       const res = await apiRequest<{ message: string }>(
         `/api/author/submissions/${revisingSub.id}/revise`,
         { method: 'PUT', formData: fd }
@@ -542,10 +1084,10 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       showNotice('success', res.message);
       setRevisingSub(null);
       setRevNotes('');
-      setRevFile(null);
+      setRevLegacyFile(null);
       await loadData();
     } catch (err) {
-      showNotice('error', err instanceof Error ? err.message : 'Unable to upload revision.');
+      showNotice('error', err instanceof Error ? err.message : 'Unable to submit revision.');
     } finally {
       setRevSaving(false);
     }
@@ -582,19 +1124,24 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Main Manuscript Submission Column */}
       <div className="lg:col-span-8 space-y-6">
-        {/* Direct Free Submission Success Confirmation Banner */}
-        {!user && guestSuccess && (
+        {/* Direct Submission Success Confirmation Banner */}
+        {guestSuccess && (
           <div className="bg-white border-2 border-[#0B192C] p-6 sm:p-8 space-y-4">
             <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-              Manuscript Submitted Successfully · Free Website Publication
+              Manuscript Recorded in Cloud Firestore · Status: Pending Review
             </p>
             <h2 className="font-serif text-3xl font-semibold text-[#0B192C]">
-              Tracking ID: <span className="font-mono">{guestSuccess.trackingId}</span>
+              Manuscript ID: <span className="font-mono">{guestSuccess.trackingId}</span>
             </h2>
             <p className="text-sm text-[#333D4B] leading-relaxed">
-              Your manuscript <strong>“{guestSuccess.title}”</strong> has entered initial editorial
-              screening under <strong>{guestSuccess.authorEmail}</strong>. You did not need an
-              account to submit for Free Website Publication (₹0).
+              Your manuscript <strong>“{guestSuccess.title}”</strong>
+              {typeof guestSuccess.wordCount === 'number'
+                ? ` (${guestSuccess.wordCount.toLocaleString()} words)`
+                : ''}{' '}
+              has been saved directly in Cloud Firestore under{' '}
+              <strong>{guestSuccess.authorEmail}</strong>
+              {guestSuccess.submittedAt ? ` on ${guestSuccess.submittedAt}` : ''}. Track live review
+              status, preview formatted text, and inspect editorial decisions in My Manuscripts.
             </p>
             <div className="flex flex-wrap gap-3 pt-1">
               <button
@@ -602,28 +1149,29 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 onClick={() => setGuestSuccess(null)}
                 className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
               >
-                Submit Another Manuscript
+                Write Another Manuscript
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  navigate(`/auth?tab=register&email=${encodeURIComponent(guestSuccess.authorEmail)}`)
-                }
+                onClick={() => {
+                  setGuestSuccess(null);
+                  setTab('submissions');
+                }}
                 className="px-5 py-2.5 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
               >
-                Register Author Account
+                Track in My Manuscripts
               </button>
             </div>
           </div>
         )}
 
-        {/* Inline Registration / Sign In Prompt ONLY when Paid Visibility is selected & user is NOT signed in */}
-        {!user && publicationTier === 'paid_visibility' && (
+        {/* Inline Account Sign-In / Sign-Up Card for signed-out authors */}
+        {!user && (
           <div className="bg-white border-2 border-[#0B192C] p-6 sm:p-8 space-y-5">
             <div className="border-b border-[#E5DFD3] pb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-                  Authentication Required for Paid External Visibility (₹399 / 7 Platforms)
+                  Author Authentication Required for Firestore Submission &amp; Auto-Save
                 </p>
                 <h2 className="font-serif text-2xl font-semibold text-[#0B192C] mt-0.5">
                   Sign Up or Sign In with Email &amp; Password
@@ -707,8 +1255,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                   {authBusy
                     ? 'Authenticating...'
                     : inlineAuthMode === 'register'
-                      ? 'Sign Up & Unlock Paid Visibility'
-                      : 'Sign In & Unlock Paid Visibility'}
+                      ? 'Sign Up & Enable Submissions'
+                      : 'Sign In & Enable Submissions'}
                 </span>
               </button>
             </form>
@@ -717,23 +1265,36 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
 
         {/* Manuscript Form */}
         <div className="bg-white border border-[#E5DFD3] p-6 sm:p-10 space-y-6">
-          <div className="border-b border-[#E5DFD3] pb-4">
-            <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-              Manuscript Submission Form
-            </p>
-            <h2 className="font-serif text-3xl font-semibold text-[#0B192C] mt-0.5">
-              Submit Legal Scholarship to {BRAND.fullName}
-            </h2>
-            <p className="text-xs text-[#5B6676] mt-1">
-              Website publication on {BRAND.fullName} is <strong>Free (₹0)</strong> and requires{' '}
-              <strong>no login or registration</strong>. Quick temporary-code registration is
-              required only if you select optional External Platform Visibility (₹399 per 7 platforms).
-            </p>
+          <div className="border-b border-[#E5DFD3] pb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
+                Manuscript Submission Studio · PDF / DOC / DOCX &amp; Editor
+              </p>
+              <h2 className="font-serif text-3xl font-semibold text-[#0B192C] mt-0.5">
+                Submit Legal Scholarship to {BRAND.fullName}
+              </h2>
+              <p className="text-xs text-[#5B6676] mt-1">
+                Upload your complete manuscript (<strong>PDF, DOC, or DOCX</strong> up to 15 MB)
+                and/or compose directly in the built-in editor — stored securely in Firebase.
+                Website publication is <strong>Free (₹0)</strong>.
+              </p>
+            </div>
+            {editingDraftId && (
+              <span className="font-mono text-[11px] px-2.5 py-1 bg-[#FAF8F3] border border-[#D8D0C1] text-[#9C7932]">
+                Draft ID: {editingDraftId}
+              </span>
+            )}
           </div>
 
           {formError && (
             <div className="p-3 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
               {formError}
+            </div>
+          )}
+
+          {editorialSyncError && !formError && (
+            <div className="p-3 bg-[#FFFBEB] border border-[#F59E0B] text-xs text-[#92400E]">
+              {editorialSyncError}
             </div>
           )}
 
@@ -764,11 +1325,11 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                     />
                     <span>Free Website Publication</span>
                   </span>
-                  <span className="font-mono text-xs font-semibold text-[#0B192C]">₹0 · No Login</span>
+                  <span className="font-mono text-xs font-semibold text-[#0B192C]">₹0 · Free</span>
                 </div>
                 <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
-                  100% Free publication on {BRAND.fullName} website. Submit directly by filling your
-                  details below — no login or registration required.
+                  100% Free publication on {BRAND.fullName} website. Sign in or register above to
+                  save drafts and submit directly to Cloud Firestore.
                 </p>
               </label>
 
@@ -812,48 +1373,64 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             )}
           </div>
 
-          {/* Author Details when submitting directly without signing in */}
-          {!user && (
-            <div className="p-4 bg-[#FAF8F3] border border-[#E5DFD3] space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-[#0B192C]">
-                  Author Contact Details (Required for Direct Submission)
-                </p>
-                <span className="text-[11px] font-mono text-[#9C7932]">
-                  {publicationTier === 'free_website' ? 'No Login Required' : 'Account Sync'}
+          {/* Author Contact & Tracking Details */}
+          <div className="p-4 bg-[#FAF8F3] border border-[#E5DFD3] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[#0B192C]">
+                Author Details &amp; Submission Date
+              </p>
+              <div className="flex items-center gap-3 text-[11px] font-mono text-[#5B6676]">
+                <span>
+                  Submission Date:{' '}
+                  <strong className="text-[#0B192C]">
+                    {new Date().toLocaleDateString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </strong>
                 </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="guest-name" className="block text-xs font-medium text-[#0B192C] mb-1">
-                    Author Full Name *
-                  </label>
-                  <input
-                    id="guest-name"
-                    required
-                    value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
-                    placeholder="Your full name as published"
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="guest-email" className="block text-xs font-medium text-[#0B192C] mb-1">
-                    Author Email Address *
-                  </label>
-                  <input
-                    id="guest-email"
-                    type="email"
-                    required
-                    value={guestEmail}
-                    onChange={(e) => setGuestEmail(e.target.value)}
-                    placeholder="author@university.edu"
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
-                  />
-                </div>
+                {!user && (
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineAuthCard((v) => !v)}
+                    className="text-[#9C7932] underline hover:text-[#0B192C] cursor-pointer"
+                  >
+                    {showInlineAuthCard ? 'Hide Sign In' : 'Sign In to Track Status'}
+                  </button>
+                )}
               </div>
             </div>
-          )}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="guest-name" className="block text-xs font-medium text-[#0B192C] mb-1">
+                  Author Full Name *
+                </label>
+                <input
+                  id="guest-name"
+                  required
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  placeholder="Your full name as published"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                />
+              </div>
+              <div>
+                <label htmlFor="guest-email" className="block text-xs font-medium text-[#0B192C] mb-1">
+                  Author Email Address *
+                </label>
+                <input
+                  id="guest-email"
+                  type="email"
+                  required
+                  value={guestEmail}
+                  onChange={(e) => setGuestEmail(e.target.value)}
+                  placeholder="author@university.edu"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                />
+              </div>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
@@ -945,10 +1522,11 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             </div>
             <div>
               <label htmlFor="sub-affil" className="block text-xs font-medium text-[#0B192C] mb-1">
-                Institutional Affiliation
+                Institution / University / Law Firm *
               </label>
               <input
                 id="sub-affil"
+                required
                 value={authorAffiliation}
                 onChange={(e) => setAuthorAffiliation(e.target.value)}
                 placeholder="University, Law School, Chamber, or Firm"
@@ -988,10 +1566,11 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
 
           <div>
             <label htmlFor="sub-keywords" className="block text-xs font-medium text-[#0B192C] mb-1">
-              Keywords (comma-separated)
+              Keywords (comma-separated) *
             </label>
             <input
               id="sub-keywords"
+              required
               value={keywords}
               onChange={(e) => setKeywords(e.target.value)}
               placeholder="e.g. Constitutional Morality, Judicial Review, Federalism"
@@ -999,55 +1578,192 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             />
           </div>
 
-          <div>
-            <label htmlFor="sub-file" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-              Upload Manuscript File (PDF, DOC, or DOCX — max 15MB)
-            </label>
-            <div className="border border-dashed border-[#B89242] bg-[#FAF8F3] p-4 flex items-center gap-3">
-              <FileUp size={18} className="text-[#9C7932] shrink-0" />
+          {/* Manuscript Document Upload (PDF, DOC, DOCX) */}
+          <div className="bg-[#FAF8F3] border border-[#C8A45D]/70 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#9C7932]">
+                  Manuscript Document Upload · PDF / DOC / DOCX
+                </div>
+                <h3 className="font-serif text-lg font-semibold text-[#0B192C]">
+                  Upload Research Paper or Legal Article (PDF, DOC, DOCX)
+                </h3>
+              </div>
+              <span className="text-[11px] font-mono text-[#5B6676]">Max 15 MB</span>
+            </div>
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDocDragActive(true);
+              }}
+              onDragLeave={() => setDocDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDocDragActive(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file) void uploadSelectedManuscriptFile(file);
+              }}
+              className={`border-2 border-dashed p-6 text-center transition-colors space-y-2.5 ${
+                docDragActive
+                  ? 'border-[#0B192C] bg-white'
+                  : 'border-[#C8A45D] bg-white/75 hover:bg-white'
+              }`}
+            >
+              <Upload size={24} className="mx-auto text-[#9C7932]" />
+              <p className="text-xs text-[#333D4B]">
+                Drag and drop your manuscript file (<strong>PDF, DOC, or DOCX</strong>), or{' '}
+                <button
+                  type="button"
+                  onClick={() => docInputRef.current?.click()}
+                  className="font-semibold text-[#0B192C] underline cursor-pointer"
+                >
+                  select document from device
+                </button>
+                .
+              </p>
               <input
-                id="sub-file"
+                ref={docInputRef}
+                id="sub-manuscript-file"
                 type="file"
-                accept=".pdf,.doc,.docx"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
-                className="text-xs text-[#333D4B] w-full"
+                accept={MANUSCRIPT_DOC_ACCEPT}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void uploadSelectedManuscriptFile(file);
+                  e.target.value = '';
+                }}
+                className="hidden"
               />
             </div>
+
+            {docUploading && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs font-mono text-[#0B192C]">
+                  <span>Uploading manuscript to Firebase Storage...</span>
+                  <span>{docUploadProgress}%</span>
+                </div>
+                <div className="h-1.5 bg-[#E5DFD3] overflow-hidden">
+                  <div
+                    className="h-full bg-[#0B192C] transition-all"
+                    style={{ width: `${docUploadProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {uploadedDoc && (
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#A7F3D0] px-4 py-3 text-xs">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <FileText size={16} className="text-[#065F46] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#0B192C] truncate">
+                      {uploadedDoc.fileName}
+                    </div>
+                    <div className="text-[11px] font-mono text-[#065F46]">
+                      Stored securely in Firebase Storage · Attached to Manuscript
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewDoc({
+                        title: title || 'Uploaded Manuscript Document',
+                        fileName: uploadedDoc.fileName,
+                        storagePath: uploadedDoc.storagePath,
+                        downloadUrl: uploadedDoc.downloadURL,
+                        subtitle: 'Manuscript Document Upload',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#0B192C] text-[#0B192C] font-semibold cursor-pointer"
+                  >
+                    <Eye size={12} />
+                    <span>Preview</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUploadedDoc(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#FECACA] text-[#991B1B] cursor-pointer"
+                  >
+                    <Trash2 size={12} />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {pendingDocFile && !uploadedDoc && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FFFBEB] border border-[#FDE68A] px-4 py-3 text-xs text-[#92400E]">
+                <span>
+                  Selected file: <strong>{pendingDocFile.name}</strong> — sign in or register
+                  above to complete Firebase upload.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPendingDocFile(null)}
+                  className="underline font-semibold cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
           </div>
 
-          <div>
-            <label htmlFor="sub-body" className="block text-xs font-medium text-[#0B192C] mb-1">
-              Full Article / Manuscript Text (Optional — displayed cleanly on published paper page &amp; formatted journal PDF)
-            </label>
-            <textarea
-              id="sub-body"
-              rows={6}
-              value={bodyText}
-              onChange={(e) => setBodyText(e.target.value)}
-              placeholder="Paste the full text for web reading alongside your uploaded PDF/DOCX..."
-              className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+          <ManuscriptEditor
+            id="sub-manuscript-editor"
+            label={
+              uploadedDoc || pendingDocFile
+                ? 'Full Manuscript Content (Optional — PDF/DOC/DOCX attached)'
+                : 'Full Manuscript Content (Required unless PDF/DOC/DOCX uploaded)'
+            }
+            value={manuscriptContent}
+            onChange={setManuscriptContent}
+            titleForPreview={title}
+            authorForPreview={guestName || wsProfile?.displayName || user?.fullName}
+            institutionForPreview={authorAffiliation}
+            categoryForPreview={category}
+            abstractForPreview={abstract}
+            keywordsForPreview={keywords}
+            autoSaveState={firebaseUid ? draftAutoSaveState : 'idle'}
+            lastSavedAtLabel={draftLastSavedLabel}
+          />
+
+          {/* Mandatory Declaration of Originality */}
+          <label className="flex items-start gap-3 p-4 bg-[#FAF8F3] border border-[#D8D0C1] text-xs text-[#333D4B] cursor-pointer">
+            <input
+              id="sub-declaration"
+              type="checkbox"
+              checked={declarationConfirmed}
+              onChange={(e) => setDeclarationConfirmed(e.target.checked)}
+              className="mt-0.5 accent-[#0B192C]"
             />
-          </div>
+            <span>
+              <strong className="text-[#0B192C]">Declaration of Originality *:</strong> I hereby
+              declare that this manuscript is original, unpublished work, is not under concurrent
+              consideration by any other journal, and complies with {BRAND.fullName} citation and
+              anti-plagiarism standards.
+            </span>
+          </label>
 
           <div className="flex flex-wrap gap-3 pt-2">
             <button
               type="button"
-              disabled={submitting}
-              onClick={() => handleSubmitPaper(false)}
+              disabled={submitting || savingDraft || docUploading}
+              onClick={() => void handleSubmitPaper(false)}
               className="px-6 py-3 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
             >
-              {submitting ? 'Submitting...' : 'Submit Manuscript for Review'}
+              {submitting ? 'Submitting Manuscript...' : 'Submit Manuscript'}
             </button>
-            {user && (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleSubmitPaper(true)}
-                className="px-6 py-3 text-sm font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
-              >
-                Save as Draft
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={submitting || savingDraft || docUploading}
+              onClick={() => void handleSubmitPaper(true)}
+              className="inline-flex items-center gap-1.5 px-6 py-3 text-sm font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
+            >
+              <Save size={14} />
+              <span>{savingDraft ? 'Saving Draft...' : 'Save Draft'}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1073,16 +1789,15 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
         <div className="border-b border-[#E5DFD3] pb-6">
           <p className="text-xs font-mono tracking-[0.2em] uppercase text-[#9C7932]">
-            Manuscript Submission Portal · {BRAND.fullName}
+            Manuscript Writing &amp; Submission Portal · {BRAND.fullName}
           </p>
           <h1 className="font-serif text-4xl sm:text-5xl font-semibold text-[#0B192C] mt-1">
-            Submit Your Research Paper or Legal Blog
+            Write &amp; Submit Your Research Paper or Legal Blog
           </h1>
           <p className="text-sm text-[#333D4B] mt-2 max-w-3xl">
-            <strong>Free Website Publication (₹0)</strong> requires{' '}
-            <strong>no login or registration</strong> — just fill in your details and upload your
-            manuscript below. Sign in or create an account with email and password for optional Paid
-            External Platform Visibility (₹399 / 7 platforms).
+            Draft, format, and preview your complete manuscript directly in the editor below. Sign
+            in or create a free author account above to save drafts and submit directly to Cloud
+            Firestore for editorial review.
           </p>
         </div>
         {renderSubmissionForm()}
@@ -1095,11 +1810,16 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
 
   const sectionLabels: Record<WorkspaceSection, string> = {
     overview: 'Overview',
+    publish: 'Publish Your Work',
     files: 'My Files',
     notes: 'My Notes',
     team: 'Team Members',
     submissions: 'My Manuscripts',
-    new: 'New Submission & Writing Guide',
+    new: 'Submit Research Manuscript',
+    blogs: 'My Daily Blogs',
+    new_blog: editingBlog ? 'Edit Daily Blog' : 'Publish Daily Blog',
+    news: 'My Legal News',
+    new_news: editingNews ? 'Edit Legal News' : 'Publish Daily News',
     notifications: 'Notifications',
     settings: 'Settings',
   };
@@ -1111,10 +1831,14 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     count?: number;
   }> = [
     { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={15} /> },
+    { id: 'publish', label: 'Publish Your Work', icon: <Send size={15} /> },
     { id: 'files', label: 'My Files', icon: <FolderOpen size={15} />, count: wsFiles.length },
     { id: 'notes', label: 'My Notes', icon: <NotebookPen size={15} />, count: wsNotes.length },
     { id: 'team', label: 'Team Members', icon: <Users size={15} />, count: wsMembers.length },
   ];
+
+  const totalManuscriptCount = fsManuscripts.length + submissions.length;
+  const unreadNotifCount = fsNotifications.filter((n) => !n.read).length + notifications.length;
 
   const journalNavItems: Array<{
     id: WorkspaceSection;
@@ -1126,14 +1850,26 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       id: 'submissions',
       label: 'My Manuscripts',
       icon: <FileText size={15} />,
-      count: submissions.length,
+      count: totalManuscriptCount,
     },
-    { id: 'new', label: 'New Submission', icon: <Plus size={15} /> },
+    { id: 'new', label: 'Submit Manuscript', icon: <Plus size={15} /> },
+    {
+      id: 'blogs',
+      label: 'My Blogs',
+      icon: <PenSquare size={15} />,
+      count: authorBlogs.length,
+    },
+    {
+      id: 'news',
+      label: 'My News',
+      icon: <Newspaper size={15} />,
+      count: authorNews.length,
+    },
     {
       id: 'notifications',
       label: 'Notifications',
       icon: <Bell size={15} />,
-      count: notifications.length,
+      count: unreadNotifCount,
     },
     { id: 'settings', label: 'Settings', icon: <Settings size={15} /> },
   ];
@@ -1348,20 +2084,46 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         <div className="lg:col-span-9 min-w-0">
           {tab === 'overview' &&
             (firebaseUid ? (
-              <WorkspaceOverview
-                displayName={workspaceDisplayName}
-                folders={wsFolders}
-                files={wsFiles}
-                notes={wsNotes}
-                members={wsMembers}
-                submissionsCount={submissions.length}
-                loading={wsLoading}
-                syncError={wsSyncError}
-                onNavigateSection={selectSection}
-              />
+              <div className="space-y-8">
+                <PublishWorkSection
+                  compact
+                  manuscriptsCount={totalManuscriptCount}
+                  blogsCount={authorBlogs.length}
+                  newsCount={authorNews.length}
+                  onSelect={(next) => {
+                    if (next === 'new_blog') setEditingBlog(null);
+                    if (next === 'new_news') setEditingNews(null);
+                    selectSection(next);
+                  }}
+                />
+                <WorkspaceOverview
+                  displayName={workspaceDisplayName}
+                  folders={wsFolders}
+                  files={wsFiles}
+                  notes={wsNotes}
+                  members={wsMembers}
+                  submissionsCount={totalManuscriptCount}
+                  loading={wsLoading}
+                  syncError={wsSyncError}
+                  onNavigateSection={selectSection}
+                />
+              </div>
             ) : (
               renderFirebaseRequiredNotice('Workspace Overview')
             ))}
+
+          {tab === 'publish' && (
+            <PublishWorkSection
+              manuscriptsCount={totalManuscriptCount}
+              blogsCount={authorBlogs.length}
+              newsCount={authorNews.length}
+              onSelect={(next) => {
+                if (next === 'new_blog') setEditingBlog(null);
+                if (next === 'new_news') setEditingNews(null);
+                selectSection(next);
+              }}
+            />
+          )}
 
           {tab === 'files' &&
             (firebaseUid ? (
@@ -1399,6 +2161,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 ownerName={workspaceDisplayName}
                 ownerEmail={user.email}
                 members={wsMembers}
+                sentInvitations={wsSentInvitations}
+                receivedInvitations={wsReceivedInvitations}
                 loading={wsLoading}
                 syncError={wsSyncError}
                 onToast={showNotice}
@@ -1407,21 +2171,60 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               renderFirebaseRequiredNotice('Team Members')
             ))}
 
-          {/* TAB: MY SUBMISSIONS (Preserved Intact) */}
+          {/* TAB: MY SUBMISSIONS (Firestore + Legacy Records) */}
           {tab === 'submissions' && (
             <div className="space-y-4">
-              {loading ? (
+              {editorialSyncError && (
+                <div className="p-4 bg-[#FFFBEB] border border-[#F59E0B] text-xs text-[#92400E]">
+                  {editorialSyncError}
+                </div>
+              )}
+
+              {fsEditorApps.length > 0 && (
+                <div className="bg-white border border-[#C8A45D]/50 p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-[#9C7932]">
+                      Editorial Board Application Tracker
+                    </div>
+                    <div className="text-sm font-semibold text-[#0B192C]">
+                      {fsEditorApps[0].applicationId} ·{' '}
+                      <span
+                        className={`inline-block px-2 py-0.5 text-[11px] font-medium ${getEditorialStatusBadgeClasses(fsEditorApps[0].status)}`}
+                      >
+                        {EDITOR_APPLICATION_STATUS_LABELS[fsEditorApps[0].status]}
+                      </span>
+                    </div>
+                    {fsEditorApps[0].applicantNote && (
+                      <p className="text-xs text-[#333D4B]">
+                        <strong className="text-[#0B192C]">Founder Note:</strong>{' '}
+                        {fsEditorApps[0].applicantNote}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/apply-editor')}
+                    className="px-4 py-2 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
+                  >
+                    View Application Details
+                  </button>
+                </div>
+              )}
+
+              {(loading || fsManuscriptsLoading) &&
+              fsManuscripts.length === 0 &&
+              submissions.length === 0 ? (
                 <div className="bg-white border border-[#E5DFD3] p-8 text-sm text-[#5B6676]">
                   Loading your manuscripts...
                 </div>
-              ) : submissions.length === 0 ? (
+              ) : fsManuscripts.length === 0 && submissions.length === 0 ? (
                 <div className="bg-white border border-[#E5DFD3] p-12 text-center space-y-4">
                   <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
                     No Manuscripts Submitted Yet
                   </h2>
                   <p className="text-sm text-[#5B6676] max-w-md mx-auto">
                     Submit your original research paper, legal article, or daily legal blog to receive a
-                    tracking ID and enter editorial review. Website publication is free.
+                    unique manuscript ID and track real-time editorial decisions. Website publication is free.
                   </p>
                   <button
                     type="button"
@@ -1432,153 +2235,420 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                   </button>
                 </div>
               ) : (
-                submissions.map((sub) => {
-                  const status = sub.status as SubmissionStatus;
-                  const tier = (sub.publication_tier || 'free_website') as PublicationTier;
-                  const payStatus = sub.payment_status || 'not_applicable';
-                  return (
-                    <div
-                      key={sub.id}
-                      className="bg-white border border-[#E5DFD3] p-6 space-y-4"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5DFD3] pb-4">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#5B6676] tabular-nums">
-                            <span className="font-semibold text-[#0B192C]">{sub.tracking_id}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{CONTENT_TYPE_LABELS[sub.content_type as ContentType]}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{sub.category}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Submitted {String(sub.created_at).slice(0, 10)}</span>
+                <>
+                  {fsManuscripts.map((ms) => {
+                    const statusKey = ms.status as SubmissionStatus;
+                    const historyOpen = expandedHistoryId === ms.id;
+                    const historyItems = historyByManuscript[ms.id] || [];
+                    return (
+                      <div key={ms.id} className="bg-white border border-[#E5DFD3] p-6 space-y-4">
+                        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5DFD3] pb-4">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#5B6676] tabular-nums">
+                              <span className="font-semibold text-[#0B192C]">{ms.manuscriptId}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{CONTENT_TYPE_LABELS[ms.contentType]}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{ms.category}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{ms.wordCount.toLocaleString()} words</span>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {ms.status === 'draft'
+                                  ? `Updated ${formatEditorialTimestamp(ms.updatedAt)}`
+                                  : `Submitted ${formatEditorialTimestamp(ms.submittedAt)}`}
+                              </span>
+                            </div>
+                            <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
+                              {ms.title}
+                            </h2>
+                            <div className="text-xs text-[#5B6676] flex flex-wrap gap-x-4 gap-y-1">
+                              <span>
+                                <strong className="text-[#0B192C]">Institution:</strong>{' '}
+                                {ms.institution || '—'}
+                              </span>
+                              {ms.coAuthors && (
+                                <span>
+                                  <strong className="text-[#0B192C]">Co-Authors:</strong>{' '}
+                                  {ms.coAuthors}
+                                </span>
+                              )}
+                              <span>
+                                <strong className="text-[#0B192C]">Keywords:</strong>{' '}
+                                {ms.keywords || '—'}
+                              </span>
+                            </div>
                           </div>
-                          <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
-                            {sub.title}
-                          </h2>
-                          <div className="text-xs text-[#5B6676] pt-0.5">
-                            <strong className="text-[#0B192C]">Option:</strong>{' '}
-                            {PUBLICATION_TIER_LABELS[tier]} ·{' '}
-                            <span className="text-[#9C7932]">
-                              {PAYMENT_STATUS_LABELS[payStatus] || payStatus}
+                          <div className="text-right space-y-1">
+                            <span
+                              className={`inline-block px-2.5 py-1 text-xs font-semibold ${getEditorialStatusBadgeClasses(ms.status)}`}
+                            >
+                              {SUBMISSION_STATUS_LABELS[statusKey] || ms.status}
                             </span>
-                            {sub.payment_reference && ` (Ref: ${sub.payment_reference})`}
+                            {ms.decisionAt && (
+                              <div className="text-[11px] font-mono text-[#5B6676] tabular-nums">
+                                Decision: {formatEditorialTimestamp(ms.decisionAt)}
+                              </div>
+                            )}
                           </div>
                         </div>
-                        <div className="text-right">
-                          <div className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
-                            Status
+
+                        <p className="text-sm text-[#333D4B] leading-relaxed">{ms.abstract}</p>
+
+                        {ms.authorFeedback && (
+                          <div className="bg-[#FAF8F3] border border-[#C8A45D]/40 p-4 text-xs text-[#333D4B]">
+                            <strong className="text-[#0B192C]">Editorial Decision Feedback:</strong>{' '}
+                            {ms.authorFeedback}
                           </div>
-                          <div className="text-sm font-semibold text-[#0B192C]">
-                            {SUBMISSION_STATUS_LABELS[status] || status}
-                          </div>
-                        </div>
-                      </div>
-
-                      <p className="text-sm text-[#333D4B] leading-relaxed">{sub.abstract}</p>
-
-                      {sub.author_bio && (
-                        <p className="text-xs text-[#5B6676]">
-                          <strong className="text-[#0B192C]">Author Bio:</strong> {sub.author_bio}
-                        </p>
-                      )}
-
-                      {(sub.editor_comments || sub.founder_notes) && (
-                        <div className="bg-[#FAF8F3] border border-[#E5DFD3] p-4 space-y-2 text-xs text-[#333D4B]">
-                          {sub.editor_comments && (
-                            <p>
-                              <strong className="text-[#0B192C]">Editorial Feedback:</strong>{' '}
-                              {sub.editor_comments}
-                            </p>
-                          )}
-                          {sub.founder_notes && (
-                            <p>
-                              <strong className="text-[#0B192C]">Publisher / Decision Note:</strong>{' '}
-                              {sub.founder_notes}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-3 pt-1">
-                        {sub.file_id && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              downloadProtectedFile(sub.file_id, sub.file_name || `${sub.tracking_id}.pdf`).catch(
-                                (e) => showNotice('error', e.message)
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#0B192C]/30 text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
-                          >
-                            <Download size={13} />
-                            <span>Download Manuscript ({sub.file_name})</span>
-                          </button>
                         )}
 
-                        {canAuthorEditSubmission(status) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRevisingSub(sub);
-                              setRevAbstract(sub.abstract);
-                              setRevNotes('');
-                              setRevFile(null);
-                            }}
-                            className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
-                          >
-                            {status === 'draft' ? 'Complete & Submit Draft' : 'Upload Revised Manuscript'}
-                          </button>
-                        )}
-
-                        {tier === 'paid_visibility' &&
-                          payStatus !== 'verified_paid' &&
-                          status !== 'draft' &&
-                          status !== 'rejected' && (
+                        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                          {ms.status === 'draft' && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setPayingSub(sub);
-                                setPayReference(sub.payment_reference || '');
-                                setPayMode(sub.payment_mode || 'UPI Transfer');
-                                setPayReceipt(null);
-                              }}
-                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#C8A45D] bg-[#FAF8F3] text-[#0B192C] hover:bg-[#F2EDE2] cursor-pointer"
+                              onClick={() => handleResumeDraftManuscript(ms)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
                             >
-                              <CreditCard size={13} className="text-[#9C7932]" />
-                              <span>
-                                {payStatus === 'submitted_pending_verification'
-                                  ? 'Update Payment Confirmation (₹399 / 7 Platforms)'
-                                  : 'Complete Final Payment (₹399 / 7 Platforms)'}
-                              </span>
+                              <Edit3 size={13} />
+                              <span>Resume Draft in Editor</span>
                             </button>
                           )}
 
-                        {payStatus === 'verified_paid' && (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-[#0B192C]">
-                            <CheckCircle2 size={14} className="text-[#9C7932]" />
-                            <span>External Platform Payment Verified</span>
-                          </span>
-                        )}
+                          {ms.manuscriptContent && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTextMs(ms)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
+                            >
+                              <Eye size={13} />
+                              <span>Read Formatted Manuscript</span>
+                            </button>
+                          )}
 
-                        {status === 'published' && (
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/paper/${sub.slug}`)}
-                            className="px-4 py-2 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] cursor-pointer"
-                          >
-                            View Published Paper &amp; Formatted PDF
-                          </button>
+                          {(ms.documentPath || ms.documentDownloadURL) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewDoc({
+                                  title: ms.title,
+                                  fileName: ms.documentName || `${ms.manuscriptId}.pdf`,
+                                  storagePath: ms.documentPath || '',
+                                  downloadUrl: ms.documentDownloadURL,
+                                  subtitle: `${ms.manuscriptId} · ${ms.authorName}`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-[#0B192C]/30 bg-[#FAF8F3] text-[#0B192C] hover:bg-[#F2EDE2] cursor-pointer"
+                            >
+                              <FileText size={13} className="text-[#9C7932]" />
+                              <span>Uploaded Document ({ms.documentName || 'View / Download'})</span>
+                            </button>
+                          )}
+
+                          {ms.status !== 'draft' && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleHistory(ms.id)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#D8D0C1] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
+                            >
+                              <History size={13} />
+                              <span>{historyOpen ? 'Hide Timeline' : 'Decision History'}</span>
+                            </button>
+                          )}
+
+                          {ms.status === 'revision_required' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRevisingFsManuscript(ms);
+                                setRevisingSub(null);
+                                setRevAbstract(ms.abstract || '');
+                                setRevContent(ms.manuscriptContent || ms.bodyText || '');
+                                setRevNotes('');
+                                setRevUploadedDoc(null);
+                                setRevLegacyFile(null);
+                              }}
+                              className="px-4 py-2 text-xs font-semibold bg-[#9C7932] text-white hover:bg-[#826326] cursor-pointer"
+                            >
+                              Revise &amp; Resubmit Manuscript
+                            </button>
+                          )}
+                        </div>
+
+                        {historyOpen && (
+                          <div className="border-t border-[#E5DFD3] pt-3 space-y-2">
+                            <div className="text-[11px] font-mono uppercase tracking-wider text-[#5B6676]">
+                              Editorial Review History
+                            </div>
+                            {loadingHistoryId === ms.id ? (
+                              <p className="text-xs text-[#5B6676]">Loading history...</p>
+                            ) : historyItems.length === 0 ? (
+                              <p className="text-xs text-[#5B6676]">No history entries yet.</p>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {historyItems.map((h) => (
+                                  <div
+                                    key={h.id}
+                                    className="text-xs bg-[#FAF8F3] border border-[#E5DFD3] px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                                  >
+                                    <div>
+                                      <span className="font-semibold text-[#0B192C]">{h.summary}</span>
+                                      {h.authorVisibleNote && (
+                                        <p className="text-[11px] text-[#333D4B] mt-0.5">
+                                          Note: {h.authorVisibleNote}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <span className="font-mono text-[11px] text-[#5B6676] tabular-nums">
+                                      {formatEditorialTimestamp(h.createdAt)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+
+                  {submissions.map((sub) => {
+                    const status = sub.status as SubmissionStatus;
+                    const tier = (sub.publication_tier || 'free_website') as PublicationTier;
+                    const payStatus = sub.payment_status || 'not_applicable';
+                    return (
+                      <div
+                        key={`legacy-${sub.id}`}
+                        className="bg-white border border-[#E5DFD3] p-6 space-y-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5DFD3] pb-4">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#5B6676] tabular-nums">
+                              <span className="font-semibold text-[#0B192C]">{sub.tracking_id}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{CONTENT_TYPE_LABELS[sub.content_type as ContentType]}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{sub.category}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>Submitted {String(sub.created_at).slice(0, 10)}</span>
+                            </div>
+                            <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
+                              {sub.title}
+                            </h2>
+                            <div className="text-xs text-[#5B6676] pt-0.5">
+                              <strong className="text-[#0B192C]">Option:</strong>{' '}
+                              {PUBLICATION_TIER_LABELS[tier]} ·{' '}
+                              <span className="text-[#9C7932]">
+                                {PAYMENT_STATUS_LABELS[payStatus] || payStatus}
+                              </span>
+                              {sub.payment_reference && ` (Ref: ${sub.payment_reference})`}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
+                              Status
+                            </div>
+                            <div className="text-sm font-semibold text-[#0B192C]">
+                              {SUBMISSION_STATUS_LABELS[status] || status}
+                            </div>
+                          </div>
+                        </div>
+
+                        <p className="text-sm text-[#333D4B] leading-relaxed">{sub.abstract}</p>
+
+                        {(sub.editor_comments || sub.founder_notes) && (
+                          <div className="bg-[#FAF8F3] border border-[#E5DFD3] p-4 space-y-2 text-xs text-[#333D4B]">
+                            {sub.editor_comments && (
+                              <p>
+                                <strong className="text-[#0B192C]">Editorial Feedback:</strong>{' '}
+                                {sub.editor_comments}
+                              </p>
+                            )}
+                            {sub.founder_notes && (
+                              <p>
+                                <strong className="text-[#0B192C]">Publisher / Decision Note:</strong>{' '}
+                                {sub.founder_notes}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                          {sub.file_id && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadProtectedFile(sub.file_id, sub.file_name || `${sub.tracking_id}.pdf`).catch(
+                                  (e) => showNotice('error', e.message)
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#0B192C]/30 text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
+                            >
+                              <Download size={13} />
+                              <span>Download Manuscript ({sub.file_name})</span>
+                            </button>
+                          )}
+
+                          {canAuthorEditSubmission(status) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRevisingSub(sub);
+                                setRevisingFsManuscript(null);
+                                setRevAbstract(sub.abstract);
+                                setRevNotes('');
+                                setRevContent(sub.body_text || '');
+                              }}
+                              className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+                            >
+                              {status === 'draft' ? 'Complete & Submit Draft' : 'Revise Manuscript Text'}
+                            </button>
+                          )}
+
+                          {tier === 'paid_visibility' &&
+                            payStatus !== 'verified_paid' &&
+                            status !== 'draft' &&
+                            status !== 'rejected' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPayingSub(sub);
+                                  setPayReference(sub.payment_reference || '');
+                                  setPayMode(sub.payment_mode || 'UPI Transfer');
+                                  setPayReceipt(null);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#C8A45D] bg-[#FAF8F3] text-[#0B192C] hover:bg-[#F2EDE2] cursor-pointer"
+                              >
+                                <CreditCard size={13} className="text-[#9C7932]" />
+                                <span>
+                                  {payStatus === 'submitted_pending_verification'
+                                    ? 'Update Payment Confirmation (₹399 / 7 Platforms)'
+                                    : 'Complete Final Payment (₹399 / 7 Platforms)'}
+                                </span>
+                              </button>
+                            )}
+
+                          {payStatus === 'verified_paid' && (
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-[#0B192C]">
+                              <CheckCircle2 size={14} className="text-[#9C7932]" />
+                              <span>External Platform Payment Verified</span>
+                            </span>
+                          )}
+
+                          {status === 'published' && (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/paper/${sub.slug}`)}
+                              className="px-4 py-2 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] cursor-pointer"
+                            >
+                              View Published Paper &amp; Formatted PDF
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
               )}
             </div>
           )}
 
           {/* TAB: NEW SUBMISSION + WRITING GUIDE */}
           {tab === 'new' && renderSubmissionForm()}
+
+          {/* TAB: MY DAILY BLOGS */}
+          {tab === 'blogs' &&
+            (firebaseUid ? (
+              <MyBlogsPanel
+                blogs={authorBlogs}
+                loading={authorBlogsLoading}
+                error={authorBlogsError}
+                onNewBlog={() => {
+                  setEditingBlog(null);
+                  selectSection('new_blog');
+                }}
+                onEditBlog={(post) => {
+                  setEditingBlog(post);
+                  selectSection('new_blog');
+                }}
+                onRefresh={loadAuthorPublishing}
+                onNavigateLive={(slug) => navigate(`/blogs/${encodeURIComponent(slug)}`)}
+                onToast={showNotice}
+              />
+            ) : (
+              renderFirebaseRequiredNotice('Daily Blogs')
+            ))}
+
+          {/* TAB: NEW / EDIT DAILY BLOG */}
+          {tab === 'new_blog' &&
+            (firebaseUid ? (
+              <BlogEditorPanel
+                key={editingBlog?.id || 'new-blog'}
+                authorUid={firebaseUid}
+                authorEmail={user.email}
+                defaultAuthorName={workspaceDisplayName}
+                defaultAuthorProfile={user.bio || ''}
+                editingBlog={editingBlog}
+                onCancel={() => {
+                  setEditingBlog(null);
+                  selectSection('blogs');
+                }}
+                onSaved={async () => {
+                  setEditingBlog(null);
+                  await loadAuthorPublishing();
+                  selectSection('blogs');
+                }}
+                onToast={showNotice}
+              />
+            ) : (
+              renderFirebaseRequiredNotice('Daily Blog Editor')
+            ))}
+
+          {/* TAB: MY LEGAL NEWS */}
+          {tab === 'news' &&
+            (firebaseUid ? (
+              <MyNewsPanel
+                newsItems={authorNews}
+                loading={authorNewsLoading}
+                error={authorNewsError}
+                onNewNews={() => {
+                  setEditingNews(null);
+                  selectSection('new_news');
+                }}
+                onEditNews={(item) => {
+                  setEditingNews(item);
+                  selectSection('new_news');
+                }}
+                onRefresh={loadAuthorPublishing}
+                onNavigateLive={(slug) => navigate(`/news/${encodeURIComponent(slug)}`)}
+                onToast={showNotice}
+              />
+            ) : (
+              renderFirebaseRequiredNotice('Legal News')
+            ))}
+
+          {/* TAB: NEW / EDIT LEGAL NEWS */}
+          {tab === 'new_news' &&
+            (firebaseUid ? (
+              <NewsEditorPanel
+                key={editingNews?.id || 'new-news'}
+                authorUid={firebaseUid}
+                authorEmail={user.email}
+                defaultAuthorName={workspaceDisplayName}
+                editingNews={editingNews}
+                onCancel={() => {
+                  setEditingNews(null);
+                  selectSection('news');
+                }}
+                onSaved={async () => {
+                  setEditingNews(null);
+                  await loadAuthorPublishing();
+                  selectSection('news');
+                }}
+                onToast={showNotice}
+              />
+            ) : (
+              renderFirebaseRequiredNotice('Legal News Editor')
+            ))}
 
           {/* TAB: SETTINGS */}
           {tab === 'settings' && (
@@ -1594,47 +2664,82 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           {/* TAB: NOTIFICATIONS */}
           {tab === 'notifications' && (
             <div className="bg-white border border-[#E5DFD3] divide-y divide-[#E5DFD3]">
-              {notifications.length === 0 ? (
+              {fsNotifications.length === 0 && notifications.length === 0 ? (
                 <div className="p-8 text-sm text-[#5B6676]">No editorial notifications yet.</div>
               ) : (
-                notifications.map((n) => (
-                  <div key={n.id} className="p-5 space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#5B6676] tabular-nums">
-                      <span>{n.created_at}</span>
-                      <span>{n.delivery_status === 'sent' ? 'Email Sent' : 'Recorded in Inbox'}</span>
+                <>
+                  {fsNotifications.map((n) => (
+                    <div
+                      key={n.id}
+                      className={`p-5 space-y-1.5 ${n.read ? 'bg-white' : 'bg-[#FAF8F3]'}`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#5B6676] tabular-nums">
+                        <span>{formatEditorialTimestamp(n.createdAt)}</span>
+                        <div className="flex items-center gap-2">
+                          <span>{n.relatedRecordId}</span>
+                          {!n.read ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                markNotificationRead(n.id).catch((e) =>
+                                  showNotice('error', e instanceof Error ? e.message : 'Failed to update')
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+                            >
+                              <Check size={11} />
+                              <span>Mark Read</span>
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-[#5B6676]">Read</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="font-semibold text-sm text-[#0B192C]">{n.title}</div>
+                      <p className="text-xs text-[#333D4B]">{n.message}</p>
                     </div>
-                    <div className="font-semibold text-sm text-[#0B192C]">{n.subject}</div>
-                    <p className="text-xs text-[#333D4B]">{n.body_preview}</p>
-                  </div>
-                ))
+                  ))}
+                  {notifications.map((n) => (
+                    <div key={`legacy-${n.id}`} className="p-5 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#5B6676] tabular-nums">
+                        <span>{n.created_at}</span>
+                        <span>In-App Notice</span>
+                      </div>
+                      <div className="font-semibold text-sm text-[#0B192C]">{n.subject}</div>
+                      <p className="text-xs text-[#333D4B]">{n.body_preview}</p>
+                    </div>
+                  ))}
+                </>
               )}
             </div>
           )}
         </div>
       </div>
 
-      {/* REVISION UPLOAD MODAL */}
-      {revisingSub && (
+      {/* REVISION MODAL (Document Upload + Formatted Text Editor) */}
+      {(revisingSub || revisingFsManuscript) && (
         <div
-          className="fixed inset-0 z-50 bg-[#07111F]/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#07111F]/75 flex items-center justify-center p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
-          aria-label="Upload Revised Manuscript"
+          aria-label="Revise & Resubmit Manuscript"
         >
           <form
             onSubmit={handleRevisionSubmit}
-            className="bg-white border border-[#C8A45D] max-w-xl w-full p-6 sm:p-8 space-y-4"
+            className="bg-white border border-[#C8A45D] max-w-3xl w-full p-6 sm:p-8 space-y-4 my-6"
           >
             <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
-              Revise &amp; Resubmit — {revisingSub.tracking_id}
+              Revise &amp; Resubmit —{' '}
+              {revisingFsManuscript ? revisingFsManuscript.manuscriptId : revisingSub?.tracking_id}
             </h3>
             <div>
               <label htmlFor="rev-abs" className="block text-xs font-medium text-[#0B192C] mb-1">
-                Updated Abstract
+                Updated Abstract *
               </label>
               <textarea
                 id="rev-abs"
-                rows={4}
+                rows={3}
+                required
                 value={revAbstract}
                 onChange={(e) => setRevAbstract(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3]"
@@ -1642,46 +2747,133 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             </div>
             <div>
               <label htmlFor="rev-notes" className="block text-xs font-medium text-[#0B192C] mb-1">
-                Response to Editorial Feedback / Revision Notes
+                Response to Editorial Feedback / Revision Summary
               </label>
               <textarea
                 id="rev-notes"
                 rows={3}
                 value={revNotes}
                 onChange={(e) => setRevNotes(e.target.value)}
+                placeholder="Summarize how editorial comments were addressed..."
                 className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3]"
               />
             </div>
-            <div>
-              <label htmlFor="rev-file" className="block text-xs font-medium text-[#0B192C] mb-1">
-                Upload Revised File (PDF, DOC, DOCX)
-              </label>
+
+            <div className="bg-[#FAF8F3] border border-[#C8A45D]/70 p-4 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[#0B192C]">
+                  Upload Revised Manuscript Document (PDF, DOC, DOCX — Optional)
+                </span>
+                {(revUploadedDoc?.fileName ||
+                  revLegacyFile?.name ||
+                  revisingFsManuscript?.documentName ||
+                  revisingSub?.file_name) && (
+                  <span className="font-mono text-[#065F46]">
+                    Current:{' '}
+                    {revUploadedDoc?.fileName ||
+                      revLegacyFile?.name ||
+                      revisingFsManuscript?.documentName ||
+                      revisingSub?.file_name}
+                  </span>
+                )}
+              </div>
               <input
-                id="rev-file"
                 type="file"
-                accept=".pdf,.doc,.docx"
-                onChange={(e) => setRevFile(e.target.files?.[0] || null)}
+                accept={MANUSCRIPT_DOC_ACCEPT}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleRevisionFileSelect(file);
+                }}
                 className="text-xs w-full"
               />
+              {revUploading && (
+                <div className="text-[11px] font-mono text-[#0B192C]">
+                  Uploading revised file... {revUploadProgress}%
+                </div>
+              )}
             </div>
+
+            <ManuscriptEditor
+              id="rev-manuscript-editor"
+              label={
+                revUploadedDoc || revisingFsManuscript?.documentDownloadURL || revLegacyFile
+                  ? 'Revised Manuscript Content (Optional — Document Attached)'
+                  : 'Revised Manuscript Content *'
+              }
+              value={revContent}
+              onChange={setRevContent}
+              titleForPreview={revisingFsManuscript?.title || revisingSub?.title || ''}
+              authorForPreview={revisingFsManuscript?.authorName || revisingSub?.author_name || ''}
+              institutionForPreview={
+                revisingFsManuscript?.institution || revisingSub?.author_affiliation || ''
+              }
+              categoryForPreview={revisingFsManuscript?.category || revisingSub?.category || ''}
+              abstractForPreview={revAbstract}
+              keywordsForPreview={revisingFsManuscript?.keywords || revisingSub?.keywords || ''}
+              minHeightClass="min-h-[260px]"
+            />
             <div className="flex justify-end gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setRevisingSub(null)}
+                onClick={() => {
+                  setRevisingSub(null);
+                  setRevisingFsManuscript(null);
+                  setRevUploadedDoc(null);
+                  setRevLegacyFile(null);
+                }}
                 className="px-4 py-2 text-xs border border-[#D8D0C1] text-[#333D4B] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={revSaving}
-                className="px-5 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+                disabled={revSaving || revUploading}
+                className="px-5 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer disabled:opacity-60"
               >
-                {revSaving ? 'Uploading...' : 'Resubmit Manuscript'}
+                {revSaving ? 'Resubmitting...' : 'Resubmit Revised Manuscript'}
               </button>
             </div>
           </form>
         </div>
+      )}
+
+      {/* TEXT MANUSCRIPT READER MODAL */}
+      <DashboardModal
+        open={Boolean(previewTextMs)}
+        title={previewTextMs?.title || 'Manuscript Reader'}
+        subtitle={
+          previewTextMs
+            ? `${previewTextMs.manuscriptId} · ${previewTextMs.wordCount.toLocaleString()} words`
+            : ''
+        }
+        onClose={() => setPreviewTextMs(null)}
+        maxWidthClass="max-w-3xl"
+      >
+        {previewTextMs && (
+          <div className="space-y-5">
+            <div className="bg-[#FAF8F3] border border-[#E5DFD3] p-4 text-xs text-[#333D4B] space-y-1.5">
+              <div>
+                <strong>Author:</strong> {previewTextMs.authorName} ({previewTextMs.institution || '—'})
+              </div>
+              <div>
+                <strong>Abstract:</strong> {previewTextMs.abstract}
+              </div>
+            </div>
+            <FormattedManuscriptRenderer content={previewTextMs.manuscriptContent} />
+          </div>
+        )}
+      </DashboardModal>
+
+      {previewDoc && (
+        <DocumentPreviewModal
+          open={Boolean(previewDoc)}
+          title={previewDoc.title}
+          fileName={previewDoc.fileName}
+          storagePath={previewDoc.storagePath}
+          downloadUrl={previewDoc.downloadUrl}
+          subtitle={previewDoc.subtitle}
+          onClose={() => setPreviewDoc(null)}
+        />
       )}
 
       {/* POST-PAYMENT CONFIRMATION MODAL */}
@@ -1709,7 +2901,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               compact
               platformCount={7}
               paymentInstructions={bootstrap?.settings.paymentInstructions}
-              paymentNote={`JNLR ${payingSub.tracking_id}`}
+              paymentNote={`AILR ${payingSub.tracking_id}`}
             />
 
             <div>

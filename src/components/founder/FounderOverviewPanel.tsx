@@ -88,6 +88,13 @@ export function FounderOverviewPanel({
       sub: 'Editors & reviewers',
     },
     {
+      label: 'Editor Applications',
+      value: stats?.totalEditorApplications ?? 0,
+      icon: <UserCheck size={15} className="text-[#9C7932]" />,
+      tab: 'editor_applications',
+      sub: `${stats?.pendingEditorApplications ?? 0} pending review`,
+    },
+    {
       label: 'Workspace Files',
       value: stats?.totalFiles ?? 0,
       icon: <FolderOpen size={15} className="text-[#9C7932]" />,
@@ -111,7 +118,7 @@ export function FounderOverviewPanel({
             Platform Executive Overview · Live Firestore Aggregates
           </p>
           <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C] mt-0.5">
-            JurisNova Governance Summary
+            Aequivara Governance Summary
           </h2>
         </div>
         <button

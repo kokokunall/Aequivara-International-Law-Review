@@ -5,6 +5,12 @@ import {
   type EditorialPermission,
 } from '../../lib/constants';
 import { apiRequest } from '../../lib/api';
+import { useApp } from '../../context/AppContext';
+import {
+  deleteFounderTeamMemberViaFirestore,
+  fetchFounderTeamMembersViaFirestore,
+  upsertFounderTeamMemberViaFirestore,
+} from '../../lib/editorialService';
 import {
   ConfirmModal,
   DashboardModal,
@@ -33,6 +39,7 @@ interface FounderTeamPanelProps {
 }
 
 export function FounderTeamPanel({ onToast }: FounderTeamPanelProps) {
+  const { user } = useApp();
   const [members, setMembers] = useState<TeamMemberRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -59,12 +66,27 @@ export function FounderTeamPanel({ onToast }: FounderTeamPanelProps) {
       setIsIamError(false);
     } catch (err) {
       const formatted = formatFounderApiError(err);
+      if (formatted.isIamUnavailable && user?.isVerifiedFounder) {
+        try {
+          const fsMembers = await fetchFounderTeamMembersViaFirestore();
+          setMembers(fsMembers);
+          setIsIamError(false);
+          setError('');
+          return;
+        } catch (fsErr) {
+          setError(
+            fsErr instanceof Error ? fsErr.message : 'Unable to load team members from Firestore.'
+          );
+          setIsIamError(false);
+          return;
+        }
+      }
       setError(formatted.message);
       setIsIamError(formatted.isIamUnavailable);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?.isVerifiedFounder]);
 
   useEffect(() => {
     void loadTeam();
@@ -119,6 +141,35 @@ export function FounderTeamPanel({ onToast }: FounderTeamPanelProps) {
       setModalOpen(false);
       await loadTeam();
     } catch (err) {
+      const formatted = formatFounderApiError(err);
+      if (formatted.isIamUnavailable && user?.isVerifiedFounder && user.firebaseUid) {
+        try {
+          await upsertFounderTeamMemberViaFirestore({
+            id: editing?.id,
+            name,
+            email,
+            role,
+            permissions,
+            status,
+            actorUid: user.firebaseUid,
+          });
+          onToast(
+            'success',
+            editing
+              ? 'Editorial team member updated in Firestore.'
+              : 'Editorial team member added to Firestore.'
+          );
+          setModalOpen(false);
+          await loadTeam();
+          return;
+        } catch (fsErr) {
+          onToast(
+            'error',
+            fsErr instanceof Error ? fsErr.message : 'Unable to save team member in Firestore.'
+          );
+          return;
+        }
+      }
       onToast('error', err instanceof Error ? err.message : 'Unable to save team member.');
     } finally {
       setSaving(false);
@@ -137,6 +188,22 @@ export function FounderTeamPanel({ onToast }: FounderTeamPanelProps) {
       setRemoveTarget(null);
       await loadTeam();
     } catch (err) {
+      const formatted = formatFounderApiError(err);
+      if (formatted.isIamUnavailable && user?.isVerifiedFounder) {
+        try {
+          await deleteFounderTeamMemberViaFirestore(removeTarget.id);
+          onToast('success', 'Editorial team member removed from Firestore.');
+          setRemoveTarget(null);
+          await loadTeam();
+          return;
+        } catch (fsErr) {
+          onToast(
+            'error',
+            fsErr instanceof Error ? fsErr.message : 'Unable to remove team member from Firestore.'
+          );
+          return;
+        }
+      }
       onToast('error', err instanceof Error ? err.message : 'Unable to remove team member.');
     } finally {
       setRemoving(false);

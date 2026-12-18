@@ -3,6 +3,7 @@ import type {
   InviteableTeamRole,
   NoteColorKey,
   NoteColorOption,
+  TeamInvitation,
   TeamMemberStatus,
   TeamRole,
   WorkspaceFile,
@@ -372,6 +373,86 @@ export function filterTeamMembers(
     }
     return true;
   });
+}
+
+export function buildWorkspaceStoragePath(
+  uid: string,
+  fileId: string,
+  originalFileName: string
+): string {
+  const sanitizedFileName =
+    originalFileName
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .replace(/\.{2,}/g, '.')
+      .slice(0, 140) || 'document';
+  return `users/${uid}/files/${fileId}/${sanitizedFileName}`;
+}
+
+export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function generateInvitationToken(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789abcdefghjkmnpqrstuvwxyz';
+  const bytes = new Uint8Array(24);
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let raw = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    raw += alphabet[bytes[i] % alphabet.length];
+  }
+  return `JN-INV-${raw}`;
+}
+
+export function isInvitationExpired(expiresAt: Date | null, now: Date = new Date()): boolean {
+  if (!expiresAt || Number.isNaN(expiresAt.getTime())) return true;
+  return expiresAt.getTime() <= now.getTime();
+}
+
+export function canAcceptTeamInvitation(params: {
+  invitation: Pick<TeamInvitation, 'status' | 'inviteeEmail' | 'token' | 'expiresAt'>;
+  authenticatedEmail: string;
+  tokenInput?: string;
+  now?: Date;
+}): { ok: true } | { ok: false; error: string } {
+  const authEmail = params.authenticatedEmail.trim().toLowerCase();
+  const targetEmail = params.invitation.inviteeEmail.trim().toLowerCase();
+
+  if (!authEmail) {
+    return { ok: false, error: 'You must be signed in with a verified email address to respond to an invitation.' };
+  }
+  if (!targetEmail || authEmail !== targetEmail) {
+    return {
+      ok: false,
+      error: `This invitation belongs to "${params.invitation.inviteeEmail}". Sign in with that exact email address to accept.`,
+    };
+  }
+  if (params.invitation.status === 'revoked') {
+    return { ok: false, error: 'This invitation has been revoked by the workspace owner.' };
+  }
+  if (params.invitation.status === 'rejected') {
+    return { ok: false, error: 'This invitation was already declined.' };
+  }
+  if (params.invitation.status === 'accepted') {
+    return { ok: false, error: 'This invitation has already been accepted.' };
+  }
+  if (params.invitation.status !== 'pending') {
+    return { ok: false, error: 'Invitation is no longer pending.' };
+  }
+  if (isInvitationExpired(params.invitation.expiresAt, params.now)) {
+    return { ok: false, error: 'This invitation has expired. Ask the workspace owner to send a fresh invitation.' };
+  }
+  if (params.tokenInput !== undefined) {
+    const submitted = params.tokenInput.trim();
+    if (!submitted || submitted !== params.invitation.token) {
+      return { ok: false, error: 'The invitation security token does not match.' };
+    }
+  }
+  return { ok: true };
 }
 
 export function computeWorkspaceStats(params: {

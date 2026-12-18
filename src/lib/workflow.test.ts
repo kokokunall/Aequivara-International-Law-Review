@@ -26,10 +26,10 @@ test('all 15 legal research categories are configured and validated', () => {
   assert.equal(isValidCategory('Unrecognized Law'), false);
 });
 
-test('tracking IDs, order references, and permanent slugs use JNLR identity', () => {
-  assert.equal(formatTrackingId(2026, 7), 'JNLR-2026-0007');
-  assert.equal(formatOrderReference('VIS', 2026, 12), 'JNLR-VIS-2026-0012');
-  assert.equal(formatOrderReference('ED', 2026, 3), 'JNLR-ED-2026-0003');
+test('tracking IDs, order references, and permanent slugs use AILR identity', () => {
+  assert.equal(formatTrackingId(2026, 7), 'AILR-2026-0007');
+  assert.equal(formatOrderReference('VIS', 2026, 12), 'AILR-VIS-2026-0012');
+  assert.equal(formatOrderReference('ED', 2026, 3), 'AILR-ED-2026-0003');
   assert.equal(
     generateSlug('Constitutional Morality & Judicial Review in 2026!'),
     'constitutional-morality-judicial-review-in-2026'
@@ -76,14 +76,14 @@ test('email, password, and external URL validation block unsafe inputs', () => {
   assert.equal(isValidEmail('invalid-email'), false);
   assert.equal(validatePasswordStrength('short1'), 'Password must be at least 8 characters long.');
   assert.equal(validatePasswordStrength('onlyletters'), 'Password must include both letters and numbers.');
-  assert.equal(validatePasswordStrength('JurisNova2026'), null);
+  assert.equal(validatePasswordStrength('Aequivara2026'), null);
 
   assert.equal(sanitizeExternalUrl('https://www.ssrn.com/'), 'https://www.ssrn.com/');
   assert.equal(sanitizeExternalUrl('javascript:alert(1)'), null);
   assert.equal(sanitizeExternalUrl('data:text/html,hi'), null);
 });
 
-test('academic citations format cleanly with JurisNova Law Review branding', () => {
+test('academic citations format cleanly with Aequivara International Law Review branding', () => {
   const cites = generateAcademicCitations({
     authorName: 'A. Sharma',
     coAuthors: ['R. Verma'],
@@ -92,9 +92,9 @@ test('academic citations format cleanly with JurisNova Law Review branding', () 
     issueNumber: 1,
     year: 2026,
     contentType: 'research_paper',
-    url: 'https://jurisnovalawreview.org/paper/digital-privacy',
+    url: 'https://aequivaralawreview.org/paper/digital-privacy',
   });
-  assert.match(cites.bluebook, /JurisNova Law Review \(JNLR\)/);
+  assert.match(cites.bluebook, /Aequivara International Law Review \(AILR\)/);
   assert.match(cites.oscola, /Vol\. 1, Issue 1/);
   assert.match(cites.apa, /A\. Sharma & R\. Verma/);
 });
@@ -106,7 +106,7 @@ test('visibility pricing calculates ₹399 per every 7 academic platforms and bu
   assert.deepEqual(calculateVisibilityFee(14), { platformCount: 14, batchCount: 2, amountInr: 798 });
   assert.deepEqual(calculateVisibilityFee(21), { platformCount: 21, batchCount: 3, amountInr: 1197 });
 
-  const link = buildUpiPaymentLink(399, 'JNLR Visibility');
+  const link = buildUpiPaymentLink(399, 'AILR Visibility');
   assert.match(link, /^upi:\/\/pay\?/);
   assert.match(link, /pa=kunalgameing20050830%40oksbi/);
   assert.match(link, /am=399/);
@@ -115,7 +115,7 @@ test('visibility pricing calculates ₹399 per every 7 academic platforms and bu
 test('formatted journal PDF handles long author lists, long URLs, newlines/tabs, and long bio pagination cleanly', async () => {
   const { buildFormattedJournalPdf } = await import('../../server/pdf');
   const bytes = await buildFormattedJournalPdf({
-    trackingId: 'JNLR-2026-0099',
+    trackingId: 'AILR-2026-0099',
     slug: 'very-long-jurisprudential-and-constitutional-analysis-of-federalism-and-comparative-public-law',
     title: 'Constitutional Morality, Algorithmic Governance, and Comparative Public Law Remedies Across Post-Colonial Democracies in 2026',
     authorName: 'Dr. A. Sharma\t\nLL.D.',
@@ -132,7 +132,7 @@ test('formatted journal PDF handles long author lists, long URLs, newlines/tabs,
     issueNumber: 1,
     publishedAt: '2026-02-01T00:00:00.000Z',
     editorialEmail: 'Kunal2005singhh@gmail.com',
-    baseUrl: 'https://jurisnovalawreview.example.org/extremely-long-repository-subpath',
+    baseUrl: 'https://aequivaralawreview.example.org/extremely-long-repository-subpath',
   });
   assert.ok(bytes instanceof Uint8Array);
   assert.ok(bytes.byteLength > 2000);

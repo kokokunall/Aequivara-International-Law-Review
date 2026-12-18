@@ -69,7 +69,7 @@ export function WorkspaceOverview({
       <div className="bg-white border border-[#E5DFD3] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#9C7932]">
-            Workspace Overview · JurisNova Cloud
+            Workspace Overview · Aequivara Cloud
           </p>
           <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C]">
             Welcome back, {displayName}

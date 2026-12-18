@@ -12,6 +12,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
   type DocumentData,
 } from 'firebase/firestore';
@@ -21,22 +22,31 @@ import {
   ref as storageRef,
   uploadBytesResumable,
 } from 'firebase/storage';
-import { db, storage } from './firebase';
+import { resolveApiUrl } from './api';
+import { auth, db, storage } from './firebase';
 import {
-  buildFirestoreErrorInfo,
   formatWorkspaceFirebaseError,
+  logAndFormatFirestoreError,
   OperationType,
 } from './firestoreError';
 import type {
   InviteableTeamRole,
   NoteColorKey,
+  TeamInvitation,
+  TeamInvitationStatus,
   WorkspaceFile,
   WorkspaceFolder,
   WorkspaceNote,
   WorkspaceTeamMember,
   WorkspaceUserProfile,
 } from './workspaceTypes';
-import { validateUploadFile } from './workspaceUtils';
+import {
+  buildWorkspaceStoragePath,
+  canAcceptTeamInvitation,
+  generateInvitationToken,
+  INVITATION_TTL_MS,
+  validateUploadFile,
+} from './workspaceUtils';
 
 function toDateOrNull(val: unknown): Date | null {
   if (val instanceof Timestamp) return val.toDate();
@@ -117,7 +127,35 @@ function mapTeamMemberDoc(id: string, data: DocumentData): WorkspaceTeamMember {
     email: typeof data.email === 'string' ? data.email : '',
     role,
     status,
+    invitationId: typeof data.invitationId === 'string' ? data.invitationId : undefined,
+    acceptedByUid: typeof data.acceptedByUid === 'string' ? data.acceptedByUid : null,
     invitedAt: toDateOrNull(data.invitedAt),
+    updatedAt: toDateOrNull(data.updatedAt),
+  };
+}
+
+function mapTeamInvitationDoc(id: string, data: DocumentData): TeamInvitation {
+  const statusRaw = data.status;
+  const status: TeamInvitationStatus =
+    statusRaw === 'accepted' || statusRaw === 'rejected' || statusRaw === 'revoked'
+      ? statusRaw
+      : 'pending';
+  return {
+    id,
+    invitationId: typeof data.invitationId === 'string' && data.invitationId ? data.invitationId : id,
+    ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : '',
+    ownerName: typeof data.ownerName === 'string' ? data.ownerName : 'Workspace Owner',
+    ownerEmail: typeof data.ownerEmail === 'string' ? data.ownerEmail : '',
+    memberId: typeof data.memberId === 'string' ? data.memberId : '',
+    inviteeName: typeof data.inviteeName === 'string' ? data.inviteeName : '',
+    inviteeEmail: typeof data.inviteeEmail === 'string' ? data.inviteeEmail : '',
+    role: data.role === 'Viewer' ? 'Viewer' : 'Editor',
+    status,
+    token: typeof data.token === 'string' ? data.token : '',
+    expiresAt: toDateOrNull(data.expiresAt),
+    acceptedByUid: typeof data.acceptedByUid === 'string' ? data.acceptedByUid : null,
+    acceptedAt: toDateOrNull(data.acceptedAt),
+    createdAt: toDateOrNull(data.createdAt),
     updatedAt: toDateOrNull(data.updatedAt),
   };
 }
@@ -134,7 +172,7 @@ export async function ensureWorkspaceUserProfile(params: {
       const derivedName =
         (params.displayName || '').trim() ||
         params.email.split('@')[0]?.replace(/[._-]+/g, ' ').trim() ||
-        'JurisNova Author';
+        'Aequivara Author';
       await setDoc(userRef, {
         uid: params.uid,
         displayName: derivedName.slice(0, 120),
@@ -145,8 +183,12 @@ export async function ensureWorkspaceUserProfile(params: {
       });
     }
   } catch (err) {
-    console.warn('ensureWorkspaceUserProfile:', buildFirestoreErrorInfo(err, OperationType.WRITE, `users/${params.uid}`));
-    throw new Error(formatWorkspaceFirebaseError(err, 'initializing workspace profile'));
+    throw logAndFormatFirestoreError(
+      err,
+      OperationType.WRITE,
+      `users/${params.uid}`,
+      'initializing workspace profile'
+    );
   }
 }
 
@@ -251,6 +293,59 @@ export function subscribeTeamMembers(
   );
 }
 
+export function subscribeSentTeamInvitations(
+  ownerUid: string,
+  onData: (invitations: TeamInvitation[]) => void,
+  onError: (msg: string) => void
+): () => void {
+  const q = query(
+    collection(db, 'teamInvitations'),
+    where('ownerUid', '==', ownerUid),
+    limit(200)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => mapTeamInvitationDoc(d.id, d.data()))
+        .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
+      onData(items);
+    },
+    (err) => {
+      onError(formatWorkspaceFirebaseError(err, 'loading sent workspace invitations'));
+    }
+  );
+}
+
+export function subscribeReceivedTeamInvitations(
+  inviteeEmail: string,
+  onData: (invitations: TeamInvitation[]) => void,
+  onError: (msg: string) => void
+): () => void {
+  const cleanEmail = inviteeEmail.trim().toLowerCase();
+  if (!cleanEmail) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'teamInvitations'),
+    where('inviteeEmail', '==', cleanEmail),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => mapTeamInvitationDoc(d.id, d.data()))
+        .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
+      onData(items);
+    },
+    (err) => {
+      onError(formatWorkspaceFirebaseError(err, 'loading received team invitations'));
+    }
+  );
+}
+
 // ==========================================
 // FOLDERS CRUD
 // ==========================================
@@ -301,26 +396,60 @@ export async function deleteWorkspaceFolder(
   uid: string,
   folderId: string,
   filesInFolder: WorkspaceFile[],
-  notesInFolder: WorkspaceNote[]
+  notesInFolder: WorkspaceNote[],
+  mode: 'unfile' | 'delete_all' = 'unfile'
 ): Promise<void> {
   try {
-    const batch = writeBatch(db);
+    if (mode === 'delete_all') {
+      for (const file of filesInFolder) {
+        if (file.storagePath) {
+          try {
+            await deleteObject(storageRef(storage, file.storagePath));
+          } catch (storageErr) {
+            const code = (storageErr as { code?: string })?.code || '';
+            if (code !== 'storage/object-not-found') {
+              throw new Error(
+                formatWorkspaceFirebaseError(storageErr, `removing "${file.name}" from storage`)
+              );
+            }
+          }
+        }
+      }
+    }
+
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
     for (const file of filesInFolder) {
-      batch.update(doc(db, 'users', uid, 'files', file.id), {
-        folderId: null,
-        updatedAt: serverTimestamp(),
-      });
+      const ref = doc(db, 'users', uid, 'files', file.id);
+      if (mode === 'delete_all') {
+        ops.push((b) => b.delete(ref));
+      } else {
+        ops.push((b) => b.update(ref, { folderId: null, updatedAt: serverTimestamp() }));
+      }
     }
     for (const note of notesInFolder) {
-      batch.update(doc(db, 'users', uid, 'notes', note.id), {
-        folderId: null,
-        updatedAt: serverTimestamp(),
-      });
+      const ref = doc(db, 'users', uid, 'notes', note.id);
+      if (mode === 'delete_all') {
+        ops.push((b) => b.delete(ref));
+      } else {
+        ops.push((b) => b.update(ref, { folderId: null, updatedAt: serverTimestamp() }));
+      }
     }
-    batch.delete(doc(db, 'users', uid, 'folders', folderId));
-    await batch.commit();
+    ops.push((b) => b.delete(doc(db, 'users', uid, 'folders', folderId)));
+
+    // Commit in <=400-operation Firestore batches
+    for (let i = 0; i < ops.length; i += 400) {
+      const chunk = ops.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const apply of chunk) apply(batch);
+      await batch.commit();
+    }
   } catch (err) {
-    throw new Error(formatWorkspaceFirebaseError(err, 'deleting folder'));
+    throw logAndFormatFirestoreError(
+      err,
+      OperationType.DELETE,
+      `users/${uid}/folders/${folderId}`,
+      'deleting folder'
+    );
   }
 }
 
@@ -340,8 +469,7 @@ export async function uploadWorkspaceFile(params: {
   }
 
   const fileDocRef = doc(collection(db, 'users', params.uid, 'files'));
-  const sanitizedFileName = params.file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
-  const objectPath = `users/${params.uid}/files/${fileDocRef.id}_${sanitizedFileName}`;
+  const objectPath = buildWorkspaceStoragePath(params.uid, fileDocRef.id, params.file.name);
   const objectRef = storageRef(storage, objectPath);
 
   let downloadURL: string;
@@ -504,49 +632,287 @@ export async function deleteWorkspaceNote(uid: string, noteId: string): Promise<
 }
 
 // ==========================================
-// TEAM MEMBERS CRUD
+// TEAM MEMBERS & TEAM INVITATIONS CRUD
 // ==========================================
 export async function inviteWorkspaceTeamMember(
   uid: string,
-  input: { name: string; email: string; role: InviteableTeamRole }
-): Promise<string> {
+  input: {
+    name: string;
+    email: string;
+    role: InviteableTeamRole;
+    ownerName: string;
+    ownerEmail: string;
+  }
+): Promise<{ memberId: string; invitationId: string; token: string }> {
+  const memberRef = doc(collection(db, 'users', uid, 'teamMembers'));
+  const invitationRef = doc(collection(db, 'teamInvitations'));
+  const token = generateInvitationToken();
+  const expiresAt = Timestamp.fromMillis(Date.now() + INVITATION_TTL_MS);
+  const cleanEmail = input.email.trim().toLowerCase();
+  const cleanName = input.name.trim();
+
   try {
-    const ref = await addDoc(collection(db, 'users', uid, 'teamMembers'), {
-      name: input.name.trim(),
-      email: input.email.trim().toLowerCase(),
+    const batch = writeBatch(db);
+    batch.set(memberRef, {
+      name: cleanName,
+      email: cleanEmail,
       role: input.role,
       status: 'pending',
+      invitationId: invitationRef.id,
       invitedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    return ref.id;
+    batch.set(invitationRef, {
+      invitationId: invitationRef.id,
+      ownerUid: uid,
+      ownerName: (input.ownerName || 'Workspace Owner').trim().slice(0, 120),
+      ownerEmail: input.ownerEmail.trim().toLowerCase(),
+      memberId: memberRef.id,
+      inviteeName: cleanName,
+      inviteeEmail: cleanEmail,
+      role: input.role,
+      status: 'pending',
+      token,
+      expiresAt,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return { memberId: memberRef.id, invitationId: invitationRef.id, token };
   } catch (err) {
-    throw new Error(formatWorkspaceFirebaseError(err, 'recording team invitation'));
+    throw logAndFormatFirestoreError(
+      err,
+      OperationType.CREATE,
+      `teamInvitations/${invitationRef.id}`,
+      'creating team invitation'
+    );
   }
 }
 
 export async function updateWorkspaceTeamMember(
   uid: string,
   memberId: string,
-  input: { name: string; email: string; role: InviteableTeamRole; status: 'pending' | 'revoked' }
+  input: {
+    name: string;
+    email: string;
+    role: InviteableTeamRole;
+    status: 'pending' | 'revoked';
+    invitationId?: string;
+  }
 ): Promise<void> {
   try {
-    await updateDoc(doc(db, 'users', uid, 'teamMembers', memberId), {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid, 'teamMembers', memberId), {
       name: input.name.trim(),
       email: input.email.trim().toLowerCase(),
       role: input.role,
       status: input.status,
       updatedAt: serverTimestamp(),
     });
+
+    if (input.invitationId && input.status === 'revoked') {
+      const invRef = doc(db, 'teamInvitations', input.invitationId);
+      const invSnap = await getDoc(invRef);
+      if (invSnap.exists() && invSnap.data()?.ownerUid === uid) {
+        batch.update(invRef, {
+          status: 'revoked',
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    await batch.commit();
   } catch (err) {
-    throw new Error(formatWorkspaceFirebaseError(err, 'updating team member'));
+    throw logAndFormatFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `users/${uid}/teamMembers/${memberId}`,
+      'updating team member'
+    );
   }
 }
 
-export async function removeWorkspaceTeamMember(uid: string, memberId: string): Promise<void> {
+export async function revokeWorkspaceInvitation(params: {
+  ownerUid: string;
+  memberId: string;
+  invitationId?: string;
+}): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'users', uid, 'teamMembers', memberId));
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', params.ownerUid, 'teamMembers', params.memberId), {
+      status: 'revoked',
+      updatedAt: serverTimestamp(),
+    });
+    if (params.invitationId) {
+      const invRef = doc(db, 'teamInvitations', params.invitationId);
+      const invSnap = await getDoc(invRef);
+      if (invSnap.exists() && invSnap.data()?.ownerUid === params.ownerUid) {
+        batch.update(invRef, {
+          status: 'revoked',
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
   } catch (err) {
-    throw new Error(formatWorkspaceFirebaseError(err, 'removing team member'));
+    throw logAndFormatFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `users/${params.ownerUid}/teamMembers/${params.memberId}`,
+      'revoking team invitation'
+    );
+  }
+}
+
+export async function removeWorkspaceTeamMember(
+  uid: string,
+  member: Pick<WorkspaceTeamMember, 'id' | 'invitationId'> | string
+): Promise<void> {
+  const memberId = typeof member === 'string' ? member : member.id;
+  const invitationId = typeof member === 'string' ? undefined : member.invitationId;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', uid, 'teamMembers', memberId));
+    if (invitationId) {
+      const invRef = doc(db, 'teamInvitations', invitationId);
+      const invSnap = await getDoc(invRef);
+      if (invSnap.exists() && invSnap.data()?.ownerUid === uid) {
+        batch.delete(invRef);
+      }
+    }
+    await batch.commit();
+  } catch (err) {
+    throw logAndFormatFirestoreError(
+      err,
+      OperationType.DELETE,
+      `users/${uid}/teamMembers/${memberId}`,
+      'removing team member'
+    );
+  }
+}
+
+export async function acceptTeamInvitation(params: {
+  invitationId: string;
+  tokenInput?: string;
+  currentUid: string;
+  currentEmail: string;
+}): Promise<{ invitation: TeamInvitation; syncedServerMember: boolean }> {
+  const cleanId = params.invitationId.trim();
+  if (!cleanId) {
+    throw new Error('Invitation ID is required.');
+  }
+
+  const invRef = doc(db, 'teamInvitations', cleanId);
+  let snap;
+  try {
+    snap = await getDoc(invRef);
+  } catch (err) {
+    throw logAndFormatFirestoreError(
+      err,
+      OperationType.GET,
+      `teamInvitations/${cleanId}`,
+      'reading team invitation'
+    );
+  }
+
+  if (!snap.exists()) {
+    throw new Error(
+      'Invitation not found or not authorized for your signed-in account.'
+    );
+  }
+
+  const invitation = mapTeamInvitationDoc(snap.id, snap.data());
+  const check = canAcceptTeamInvitation({
+    invitation,
+    authenticatedEmail: params.currentEmail,
+    tokenInput: params.tokenInput,
+  });
+  if (!check.ok) {
+    throw new Error(check.error);
+  }
+
+  // Try optional trusted Admin SDK endpoint first so owner's teamMembers doc can also transition to active
+  const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+  if (idToken) {
+    try {
+      const res = await fetch(resolveApiUrl('/api/workspace/invitations/accept'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          invitationId: cleanId,
+          token: params.tokenInput ?? invitation.token,
+        }),
+      });
+      if (res.ok) {
+        return {
+          invitation: { ...invitation, status: 'accepted', acceptedByUid: params.currentUid },
+          syncedServerMember: true,
+        };
+      }
+      if (res.status >= 400 && res.status < 500) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Invitation acceptance rejected.');
+      }
+    } catch (apiErr) {
+      if (apiErr instanceof Error && /rejected|expired|revoked|match|belongs/i.test(apiErr.message)) {
+        throw apiErr;
+      }
+      // 503 IAM_OR_ADC_UNAVAILABLE or static mode -> proceed with rules-verified Firestore write
+    }
+  }
+
+  try {
+    await updateDoc(invRef, {
+      status: 'accepted',
+      acceptedByUid: params.currentUid,
+      acceptedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      invitation: { ...invitation, status: 'accepted', acceptedByUid: params.currentUid },
+      syncedServerMember: false,
+    };
+  } catch (err) {
+    throw logAndFormatFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `teamInvitations/${cleanId}`,
+      'accepting team invitation'
+    );
+  }
+}
+
+export async function rejectTeamInvitation(params: {
+  invitationId: string;
+  currentEmail: string;
+}): Promise<void> {
+  const cleanId = params.invitationId.trim();
+  const invRef = doc(db, 'teamInvitations', cleanId);
+  try {
+    const snap = await getDoc(invRef);
+    if (!snap.exists()) {
+      throw new Error('Invitation not found or not authorized for your account.');
+    }
+    const invitation = mapTeamInvitationDoc(snap.id, snap.data());
+    if (invitation.inviteeEmail.toLowerCase() !== params.currentEmail.trim().toLowerCase()) {
+      throw new Error('You may only decline invitations addressed to your signed-in email.');
+    }
+    if (invitation.status !== 'pending') {
+      throw new Error(`Invitation is already ${invitation.status}.`);
+    }
+    await updateDoc(invRef, {
+      status: 'rejected',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    throw logAndFormatFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `teamInvitations/${cleanId}`,
+      'declining team invitation'
+    );
   }
 }

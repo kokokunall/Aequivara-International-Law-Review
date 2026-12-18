@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   apiRequest,
@@ -9,6 +9,13 @@ import {
 } from '../lib/api';
 import { BRAND } from '../lib/constants';
 import { auth } from '../lib/firebase';
+import {
+  mapPublishedManuscriptToPaperSummary,
+  subscribePublishedManuscripts,
+  testFirestoreConnection,
+} from '../lib/editorialService';
+import type { FirestoreManuscript } from '../lib/editorialTypes';
+import { mergePublishedPapers } from '../lib/editorialUtils';
 import { buildFirebaseUserProfile } from '../lib/firebaseAuthErrors';
 
 function getMountBase(): string {
@@ -94,7 +101,7 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
   settings: {
     editorialEmail: BRAND.defaultEditorialEmail,
     founderBio:
-      "Kunal Koko is an Indian author, writer, and legal researcher, and the Founder & Publisher of JurisNova Law Review (JNLR), published under Koko Legal Publications. He is the author of It's Okk Koko – An Incomplete Tale, a literary work exploring emotions, relationships, and the complexities of incomplete stories. His debut book has achieved over 3,000 sales, reflecting its growing readership.\n\nAlongside his literary work, Kunal has authored 10 published articles in respected journals and legal publications, contributing to discussions on law, research, and contemporary issues. With a strong interest in legal scholarship, independent publishing, and meaningful writing, he aims to create opportunities for emerging researchers and promote intellectual expression through academic platforms.",
+      "Kunal Koko is an Indian author, writer, and legal researcher, and the Founder & Publisher of Aequivara International Law Review (AILR), published under Koko Legal Publications. He is the author of It's Okk Koko – An Incomplete Tale, a literary work exploring emotions, relationships, and the complexities of incomplete stories. His debut book has achieved over 3,000 sales, reflecting its growing readership.\n\nAlongside his literary work, Kunal has authored 10 published articles in respected journals and legal publications, contributing to discussions on law, research, and contemporary issues. With a strong interest in legal scholarship, independent publishing, and meaningful writing, he aims to create opportunities for emerging researchers and promote intellectual expression through academic platforms.",
     founderWebsite: '',
     founderLinkedin: '',
     founderOrcid: '',
@@ -103,9 +110,9 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
     callForPapersActive: true,
     callForPapersDeadline: 'Rolling Submissions — Inaugural Volume 1, Issue 1',
     callForPapersSummary:
-      'JurisNova Law Review invites original, unpublished research papers, case commentaries, legislative analyses, and legal articles from scholars, practitioners, and students of law across all fifteen core domains of legal research.',
+      'Aequivara International Law Review invites original, unpublished research papers, case commentaries, legislative analyses, and legal articles from scholars, practitioners, and students of law across all fifteen core domains of legal research.',
     paymentInstructions:
-      'Website publication on JurisNova Law Review is 100% FREE (₹0). For optional External Platform Visibility Assistance (₹399 per every 7 academic platforms), scan the official UPI QR Code, pay directly to UPI ID kunalgameing20050830@oksbi, or transfer via Bank IMPS/NEFT and submit your UTR payment reference.',
+      'Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional External Platform Visibility Assistance (₹399 per every 7 academic platforms), scan the official UPI QR Code, pay directly to UPI ID kunalgameing20050830@oksbi, or transfer via Bank IMPS/NEFT and submit your UTR payment reference.',
   },
   issues: [
     {
@@ -115,9 +122,9 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
       title: 'Inaugural Issue — Foundations of Contemporary Legal Scholarship',
       season_year: '2026 · Volume I',
       publication_date: '2026-01-15',
-      cover_subtitle: 'Independent Academic Legal Research & Jurisprudence',
+      cover_subtitle: 'Independent International Academic Legal Research & Jurisprudence',
       editorial_note:
-        'Volume 1, Issue 1 marks the official launch of JurisNova Law Review (JNLR), published by Koko Legal Publications. Submissions are open for double-blind peer review.',
+        'Volume 1, Issue 1 marks the official launch of Aequivara International Law Review (AILR), published by Koko Legal Publications. Submissions are open for double-blind peer review.',
       is_current: 1,
       status: 'published',
       paper_count: 1,
@@ -126,22 +133,22 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
   publishedPapers: [
     {
       id: 1,
-      tracking_id: 'JNLR-2026-0001',
-      slug: 'founding-editorial-note-jurisnova-law-review',
+      tracking_id: 'AILR-2026-0001',
+      slug: 'founding-editorial-note-aequivara-international-law-review',
       author_name: BRAND.founder,
       author_affiliation: 'Founder & Publisher, Koko Legal Publications',
       author_bio:
-        "Kunal Koko is an Indian author, writer, and legal researcher, and the Founder & Publisher of JurisNova Law Review (JNLR), published under Koko Legal Publications. He is the author of It's Okk Koko – An Incomplete Tale, a literary work exploring emotions, relationships, and the complexities of incomplete stories. His debut book has achieved over 3,000 sales, reflecting its growing readership.",
+        "Kunal Koko is an Indian author, writer, and legal researcher, and the Founder & Publisher of Aequivara International Law Review (AILR), published under Koko Legal Publications. He is the author of It's Okk Koko – An Incomplete Tale, a literary work exploring emotions, relationships, and the complexities of incomplete stories. His debut book has achieved over 3,000 sales, reflecting its growing readership.",
       co_authors: [],
       content_type: 'legal_article',
       category: 'Jurisprudence',
-      title: 'Founding Editorial Note: Advancing Law, Shaping Tomorrow at JurisNova Law Review',
+      title: 'Founding Editorial Note: Advancing Justice Through Knowledge at Aequivara International Law Review',
       abstract:
-        'This inaugural editorial note introduces the institutional mission, editorial independence, double-blind peer-review commitment, and scholarly scope of JurisNova Law Review (JNLR), published by Koko Legal Publications.',
+        'This inaugural editorial note introduces the institutional mission, editorial independence, double-blind peer-review commitment, and scholarly scope of Aequivara International Law Review (AILR), inspired by the Latin ideal of equality, fairness, and justice, published by Koko Legal Publications.',
       keywords:
-        'JurisNova Law Review, Legal Scholarship, Jurisprudence, Editorial Independence, Open Legal Discourse',
+        'Aequivara International Law Review, AILR, Legal Scholarship, Jurisprudence, Editorial Independence, Open Legal Discourse',
       body_text:
-        'JurisNova Law Review (JNLR) is established by Koko Legal Publications as an independent academic legal research journal dedicated to advancing thoughtful legal scholarship and critical jurisprudential inquiry.\n\nI. Institutional Purpose\n\nLegal systems evolve through sustained dialogue between constitutional principles, statutory interpretation, judicial reasoning, and contemporary societal change. JurisNova Law Review seeks to provide a transparent, rigorous, and internationally presentable forum where scholars, legal practitioners, researchers, and law students may engage with pressing questions of law across domestic, comparative, and international domains.\n\nII. Commitment to Editorial Integrity\n\nEvery scholarly submission to JurisNova Law Review undergoes structured editorial screening and double-blind peer review prior to final publication approval. Editorial decisions rest exclusively on originality, analytical depth, methodological clarity, and scholarly merit.\n\nIII. Invitation to the Legal Community\n\nWith Volume 1, Issue 1, JurisNova Law Review formally opens its pages to original research papers, legal articles, legislative commentaries, and analytical legal blogs across fifteen foundational and emerging areas of law.',
+        'Aequivara International Law Review (AILR) is established by Koko Legal Publications as an independent international academic legal research journal dedicated to advancing justice through knowledge and critical jurisprudential inquiry. Its name draws from the Latin concept of equality, fairness, and justice.\n\nI. Institutional Purpose\n\nLegal systems evolve through sustained dialogue between constitutional principles, statutory interpretation, judicial reasoning, and contemporary societal change. Aequivara International Law Review seeks to provide a transparent, rigorous, and internationally presentable forum where scholars, legal practitioners, researchers, and law students may engage with pressing questions of law across domestic, comparative, and international domains.\n\nII. Commitment to Editorial Integrity\n\nEvery scholarly submission to Aequivara International Law Review undergoes structured editorial screening and double-blind peer review prior to final publication approval. Editorial decisions rest exclusively on originality, analytical depth, methodological clarity, and scholarly merit.\n\nIII. Invitation to the Legal Community\n\nWith Volume 1, Issue 1, Aequivara International Law Review formally opens its pages to original research papers, legal articles, legislative commentaries, and analytical legal blogs across fifteen foundational and emerging areas of law.',
       file_id: null,
       file_name: '',
       publication_tier: 'free_website',
@@ -161,7 +168,7 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
     {
       id: 1,
       title: 'Call for Papers — Volume 1, Issue 1 (Inaugural Issue)',
-      body: 'JurisNova Law Review (JNLR) invites original manuscripts across Constitutional Law, Corporate Law, International Law, Cyber Law, Jurisprudence, and all 15 legal research categories. Website publication is free.',
+      body: 'Aequivara International Law Review (AILR) invites original manuscripts across Constitutional Law, Corporate Law, International Law, Cyber Law, Jurisprudence, and all 15 legal research categories. Website publication is free.',
       created_at: '2026-01-15T00:00:00.000Z',
     },
   ],
@@ -195,6 +202,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [bootstrap, setBootstrap] = useState<PublicBootstrapData | null>(
     staticMode ? STATIC_FALLBACK_BOOTSTRAP : null
   );
+  const [publishedFirestoreManuscripts, setPublishedFirestoreManuscripts] = useState<
+    FirestoreManuscript[]
+  >([]);
   const [loadingBootstrap, setLoadingBootstrap] = useState<boolean>(!staticMode);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -261,7 +271,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refreshBootstrap();
+    void testFirestoreConnection();
+    const unsubPublished = subscribePublishedManuscripts(
+      (items) => {
+        setPublishedFirestoreManuscripts(items);
+      },
+      () => {
+        // Logged structurally in editorialService; fallback/bootstrap content remains rendered
+      }
+    );
+    return () => unsubPublished();
   }, [refreshBootstrap]);
+
+  const mergedBootstrap = useMemo<PublicBootstrapData | null>(() => {
+    if (!bootstrap) return null;
+    if (publishedFirestoreManuscripts.length === 0) return bootstrap;
+
+    const currentIssue =
+      bootstrap.issues.find((i) => i.is_current === 1) || bootstrap.issues[0] || null;
+    const mappedFirestorePapers = publishedFirestoreManuscripts.map((ms, idx) =>
+      mapPublishedManuscriptToPaperSummary(ms, currentIssue, -(idx + 1))
+    );
+
+    return {
+      ...bootstrap,
+      publishedPapers: mergePublishedPapers(bootstrap.publishedPapers, mappedFirestorePapers),
+    };
+  }, [bootstrap, publishedFirestoreManuscripts]);
 
   useEffect(() => {
     let mounted = true;
@@ -350,7 +386,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         search,
         navigate,
         resolveHref,
-        bootstrap,
+        bootstrap: mergedBootstrap,
         loadingBootstrap,
         refreshBootstrap,
         user,

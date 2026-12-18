@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildAuditLogRecord,
+  buildNotificationRecord,
   DESIGNATED_FOUNDER_EMAIL,
+  isAuthorizedEditorClaims,
   isFounderIdentity,
   parseAllowedCorsOrigins,
+  resolveEditorApplicationDecision,
+  resolveEditorRecommendation,
   resolveManuscriptDecision,
   sanitizePermissions,
   validatePublicationInput,
@@ -133,14 +137,15 @@ test('validateUserStatusUpdate and validateUserDelete protect Founder account', 
   );
 });
 
-test('resolveManuscriptDecision transitions status and triggers article sync cleanly', () => {
+test('resolveManuscriptDecision transitions pending_review and triggers article sync cleanly', () => {
   const assigned = resolveManuscriptDecision({
-    currentStatus: 'submitted',
+    currentStatus: 'pending_review',
     action: 'assign_editor',
     reviewNotes: 'Assigned to Constitutional Law desk',
   });
   assert.equal(assigned.nextStatus, 'under_review');
   assert.equal(assigned.shouldPublishArticle, false);
+  assert.equal(assigned.setsDecisionTimestamp, false);
 
   const pub = resolveManuscriptDecision({
     currentStatus: 'accepted',
@@ -149,6 +154,7 @@ test('resolveManuscriptDecision transitions status and triggers article sync cle
   });
   assert.equal(pub.nextStatus, 'published');
   assert.equal(pub.shouldPublishArticle, true);
+  assert.equal(pub.setsDecisionTimestamp, true);
 
   const unpub = resolveManuscriptDecision({
     currentStatus: 'published',
@@ -156,6 +162,94 @@ test('resolveManuscriptDecision transitions status and triggers article sync cle
   });
   assert.equal(unpub.nextStatus, 'accepted');
   assert.equal(unpub.shouldUnpublishArticle, true);
+});
+
+test('resolveEditorApplicationDecision enforces editorial role boundaries and preserves audit state', () => {
+  const blockedFounderEscalation = resolveEditorApplicationDecision({
+    applicantEmail: 'scholar@law.edu',
+    currentStatus: 'pending',
+    action: 'accept',
+    assignedRole: 'founder',
+  });
+  assert.equal(blockedFounderEscalation.ok, false);
+
+  const validAccept = resolveEditorApplicationDecision({
+    applicantEmail: 'scholar@law.edu',
+    currentStatus: 'pending',
+    action: 'accept',
+    assignedRole: 'editor',
+    assignedPermissions: ['research_paper_editor', 'bogus_perm'],
+    applicantNote: 'Welcome to the Constitutional Law section.',
+    internalComment: 'Strong peer-review record.',
+  });
+  assert.equal(validAccept.ok, true);
+  if (validAccept.ok) {
+    assert.equal(validAccept.nextStatus, 'accepted');
+    assert.equal(validAccept.grantEditorRole, 'editor');
+    assert.deepEqual(validAccept.permissions, ['research_paper_editor']);
+    assert.equal(validAccept.setsDecisionTimestamp, true);
+  }
+
+  const reject = resolveEditorApplicationDecision({
+    applicantEmail: 'scholar@law.edu',
+    currentStatus: 'pending',
+    action: 'reject',
+    applicantNote: 'Thank you for applying; current board seats are full.',
+  });
+  assert.equal(reject.ok, true);
+  if (reject.ok) {
+    assert.equal(reject.nextStatus, 'rejected');
+    assert.equal(reject.grantEditorRole, null);
+    assert.equal(reject.notifyApplicant, true);
+  }
+
+  const infoReqEmpty = resolveEditorApplicationDecision({
+    applicantEmail: 'scholar@law.edu',
+    currentStatus: 'pending',
+    action: 'request_info',
+    applicantNote: '',
+  });
+  assert.equal(infoReqEmpty.ok, false);
+});
+
+test('resolveEditorRecommendation isolates editor permissions to assigned manuscripts', () => {
+  assert.equal(
+    isAuthorizedEditorClaims({ uid: 'ed1', role: 'editor', email_verified: true }),
+    true
+  );
+  assert.equal(
+    isAuthorizedEditorClaims({ uid: 'auth1', role: 'author', email_verified: true }),
+    false
+  );
+
+  const unassigned = resolveEditorRecommendation({
+    assignedEditorUid: 'ed2',
+    actorUid: 'ed1',
+    currentStatus: 'under_review',
+    recommendation: 'editor_recommended',
+  });
+  assert.equal(unassigned.ok, false);
+
+  const cannotPublish = resolveEditorRecommendation({
+    assignedEditorUid: 'ed1',
+    actorUid: 'ed1',
+    currentStatus: 'under_review',
+    recommendation: 'published',
+  });
+  assert.equal(cannotPublish.ok, false);
+
+  const forwarded = resolveEditorRecommendation({
+    assignedEditorUid: 'ed1',
+    actorUid: 'ed1',
+    currentStatus: 'under_review',
+    recommendation: 'editor_recommended',
+    internalNote: 'Verified footnotes and citations.',
+  });
+  assert.equal(forwarded.ok, true);
+  if (forwarded.ok) {
+    assert.equal(forwarded.nextStatus, 'editor_recommended');
+    assert.equal(forwarded.notifyAuthor, false);
+  }
 });
 
 test('validateTeamMemberInput and validatePublicationInput enforce boundaries', () => {
@@ -199,7 +293,7 @@ test('validateTeamMemberInput and validatePublicationInput enforce boundaries', 
   );
 });
 
-test('sanitizePermissions, buildAuditLogRecord, and parseAllowedCorsOrigins work cleanly', () => {
+test('sanitizePermissions, buildAuditLogRecord, buildNotificationRecord, and parseAllowedCorsOrigins work cleanly', () => {
   assert.deepEqual(
     sanitizePermissions(['reviewer', 'reviewer', 'super_admin']),
     ['reviewer']
@@ -217,8 +311,18 @@ test('sanitizePermissions, buildAuditLogRecord, and parseAllowedCorsOrigins work
   assert.equal(log.action, 'manuscript_published');
   assert.ok(Date.parse(log.timestamp) > 0);
 
+  const notif = buildNotificationRecord({
+    recipientUid: 'author-1',
+    title: 'Manuscript Decision',
+    message: 'Your manuscript is now under review.',
+    type: 'manuscript_decision',
+    relatedRecordId: 'AILR-MS-2026-1001',
+  });
+  assert.equal(notif.read, false);
+  assert.equal(notif.recipientUid, 'author-1');
+
   assert.deepEqual(
-    parseAllowedCorsOrigins('https://jurisnova.vercel.app/, http://localhost:3000, invalid-origin'),
-    ['https://jurisnova.vercel.app', 'http://localhost:3000']
+    parseAllowedCorsOrigins('https://aequivara.vercel.app/, http://localhost:3000, invalid-origin'),
+    ['https://aequivara.vercel.app', 'http://localhost:3000']
   );
 });

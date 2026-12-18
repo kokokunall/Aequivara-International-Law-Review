@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildWorkspaceStoragePath,
+  canAcceptTeamInvitation,
   computeWorkspaceStats,
   countWordsAndChars,
   filterAndSortFiles,
   filterNotes,
   formatFileSize,
+  generateInvitationToken,
   isDuplicateFolderName,
+  isInvitationExpired,
   MAX_WORKSPACE_FILE_SIZE_BYTES,
   validateTeamMemberInput,
   validateUploadFile,
@@ -73,7 +77,7 @@ test('validateTeamMemberInput blocks self-invite, duplicate emails, and Owner/Ad
     {
       id: 'm1',
       name: 'Existing Editor',
-      email: 'editor@jurisnova.org',
+      email: 'editor@aequivara.org',
       role: 'Editor',
       status: 'pending',
       invitedAt: null,
@@ -103,7 +107,7 @@ test('validateTeamMemberInput blocks self-invite, duplicate emails, and Owner/Ad
   assert.equal(adminEscalation.ok, false);
 
   const duplicate = validateTeamMemberInput(
-    { name: 'Dup', email: 'EDITOR@jurisnova.org', role: 'Viewer' },
+    { name: 'Dup', email: 'EDITOR@aequivara.org', role: 'Viewer' },
     'author@example.com',
     existing
   );
@@ -196,4 +200,73 @@ test('filterAndSortFiles, filterNotes, and computeWorkspaceStats derive exact to
   assert.equal(stats.pinnedNotes, 1);
   assert.equal(stats.pendingInvitations, 1);
   assert.equal(stats.fileCountByFolder['f1'], 1);
+});
+
+test('buildWorkspaceStoragePath produces users/{uid}/files/{fileId}/{originalFileName}', () => {
+  const path = buildWorkspaceStoragePath('uid_123', 'file_abc', 'Constitutional Draft (v2).pdf');
+  assert.equal(path, 'users/uid_123/files/file_abc/Constitutional_Draft__v2_.pdf');
+  assert.match(path, /^users\/uid_123\/files\/file_abc\/[^/]+$/);
+});
+
+test('teamInvitations helpers validate tokens, expiration, email ownership, and revocation', () => {
+  const token = generateInvitationToken();
+  assert.ok(token.startsWith('JN-INV-'));
+  assert.ok(token.length >= 20);
+
+  const now = new Date('2026-06-01T12:00:00Z');
+  const future = new Date('2026-06-08T12:00:00Z');
+  const past = new Date('2026-05-01T12:00:00Z');
+
+  assert.equal(isInvitationExpired(future, now), false);
+  assert.equal(isInvitationExpired(past, now), true);
+
+  assert.equal(
+    canAcceptTeamInvitation({
+      invitation: { status: 'pending', inviteeEmail: 'peer@law.edu', token, expiresAt: future },
+      authenticatedEmail: 'PEER@law.edu',
+      tokenInput: token,
+      now,
+    }).ok,
+    true
+  );
+
+  assert.equal(
+    canAcceptTeamInvitation({
+      invitation: { status: 'pending', inviteeEmail: 'peer@law.edu', token, expiresAt: future },
+      authenticatedEmail: 'intruder@law.edu',
+      tokenInput: token,
+      now,
+    }).ok,
+    false
+  );
+
+  assert.equal(
+    canAcceptTeamInvitation({
+      invitation: { status: 'pending', inviteeEmail: 'peer@law.edu', token, expiresAt: future },
+      authenticatedEmail: 'peer@law.edu',
+      tokenInput: 'WRONG-TOKEN',
+      now,
+    }).ok,
+    false
+  );
+
+  assert.equal(
+    canAcceptTeamInvitation({
+      invitation: { status: 'pending', inviteeEmail: 'peer@law.edu', token, expiresAt: past },
+      authenticatedEmail: 'peer@law.edu',
+      tokenInput: token,
+      now,
+    }).ok,
+    false
+  );
+
+  assert.equal(
+    canAcceptTeamInvitation({
+      invitation: { status: 'revoked', inviteeEmail: 'peer@law.edu', token, expiresAt: future },
+      authenticatedEmail: 'peer@law.edu',
+      tokenInput: token,
+      now,
+    }).ok,
+    false
+  );
 });

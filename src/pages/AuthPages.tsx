@@ -10,7 +10,7 @@ import { auth } from '../lib/firebase';
 import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseAuthErrors';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
-import { JurisNovaMonogram } from '../components/BrandMark';
+import { AequivaraMonogram } from '../components/BrandMark';
 
 export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'register' }) {
   const { search, navigate, user, authReady, setSession, showNotice, bootstrap } = useApp();
@@ -98,10 +98,10 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
       <div className="bg-white border border-[#E5DFD3] p-8 sm:p-10 space-y-6">
         <div className="text-center space-y-3 border-b border-[#E5DFD3] pb-6">
           <div className="flex justify-center">
-            <JurisNovaMonogram size={48} variant="navy" />
+            <AequivaraMonogram size={48} variant="navy" />
           </div>
           <h1 className="font-serif text-3xl font-semibold text-[#0B192C]">
-            {mode === 'register' ? 'Author Registration' : 'Sign In to JurisNova'}
+            {mode === 'register' ? 'Author Registration' : 'Sign In to Aequivara'}
           </h1>
           <p className="text-xs text-[#5B6676]">
             {mode === 'register'
@@ -323,7 +323,7 @@ export function FounderActivationPage() {
       <div className="bg-white border border-[#C8A45D] p-8 sm:p-10 space-y-6">
         <div className="text-center space-y-2 border-b border-[#E5DFD3] pb-5">
           <div className="flex justify-center">
-            <JurisNovaMonogram size={48} variant="navy" />
+            <AequivaraMonogram size={48} variant="navy" />
           </div>
           <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#9C7932]">
             One-Time Secure Setup
@@ -442,7 +442,7 @@ export function EditorActivationPage() {
       <div className="bg-white border border-[#E5DFD3] p-8 sm:p-10 space-y-6">
         <div className="text-center space-y-2 border-b border-[#E5DFD3] pb-5">
           <div className="flex justify-center">
-            <JurisNovaMonogram size={44} variant="navy" />
+            <AequivaraMonogram size={44} variant="navy" />
           </div>
           <h1 className="font-serif text-3xl font-semibold text-[#0B192C]">
             Activate Editorial Account

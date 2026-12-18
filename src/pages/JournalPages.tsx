@@ -7,14 +7,24 @@ import {
   type ContentType,
 } from '../lib/constants';
 import { apiRequest, type PaperSummary } from '../lib/api';
+import {
+  allocateManuscriptId,
+  fetchPublishedManuscriptBySlugOrId,
+  mapPublishedManuscriptToPaperSummary,
+  submitAuthorManuscript,
+  uploadManuscriptDocumentFile,
+} from '../lib/editorialService';
+import { validateManuscriptDocumentFile } from '../lib/editorialUtils';
+import { auth } from '../lib/firebase';
 import { applySeoMetadata } from '../lib/seo';
 import { generateAcademicCitations } from '../lib/workflow';
 import { useApp } from '../context/AppContext';
 import {
   JournalCover,
-  JurisNovaMonogram,
+  AequivaraMonogram,
   PublicationCertificateModal,
 } from '../components/BrandMark';
+import { FormattedManuscriptRenderer } from '../components/editorial/FormattedManuscriptRenderer';
 
 export function CurrentIssuePage() {
   const { bootstrap, navigate } = useApp();
@@ -23,7 +33,7 @@ export function CurrentIssuePage() {
   const issuePapers = useMemo(
     () =>
       (bootstrap?.publishedPapers || []).filter(
-        (p) => !currentIssue || p.issue_id === currentIssue.id
+        (p) => !currentIssue || p.issue_id === currentIssue.id || p.issue_id === null
       ),
     [bootstrap, currentIssue]
   );
@@ -273,33 +283,89 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
       showNotice('error', 'Please enter a headline and summary for your Daily Legal News / Blog.');
       return;
     }
+    if (blogFile) {
+      const check = validateManuscriptDocumentFile(blogFile);
+      if (!check.ok) {
+        showNotice('error', check.error);
+        return;
+      }
+    }
     setBlogSaving(true);
     try {
-      const fd = new FormData();
-      fd.append('title', blogTitle);
-      fd.append('category', blogCategory);
-      fd.append('abstract', blogSummary);
-      fd.append('bodyText', blogBody);
-      fd.append('authorBio', blogAuthorBio);
-      fd.append('newsDate', blogNewsDate);
-      if (blogFile) fd.append('manuscript', blogFile);
-
-      if (user.role === 'founder') {
-        const res = await apiRequest<{ message: string }>('/api/founder/daily-blog', {
-          method: 'POST',
-          formData: fd,
+      const firebaseUid = user.firebaseUid || auth.currentUser?.uid || null;
+      if (user.role !== 'founder' && firebaseUid) {
+        let preallocatedId: string | undefined;
+        let docFields: {
+          documentPath?: string;
+          documentName?: string;
+          documentMimeType?: string;
+          documentDownloadURL?: string;
+        } = {};
+        if (blogFile) {
+          preallocatedId = allocateManuscriptId();
+          const uploaded = await uploadManuscriptDocumentFile({
+            uid: firebaseUid,
+            manuscriptId: preallocatedId,
+            file: blogFile,
+          });
+          docFields = {
+            documentPath: uploaded.storagePath,
+            documentName: uploaded.fileName,
+            documentMimeType: uploaded.mimeType,
+            documentDownloadURL: uploaded.downloadURL,
+          };
+        }
+        const res = await submitAuthorManuscript({
+          preallocatedId,
+          authorUid: firebaseUid,
+          authorName: user.fullName || user.email.split('@')[0] || 'Author',
+          authorEmail: user.email,
+          authorBio: blogAuthorBio,
+          title: blogTitle,
+          abstract: blogSummary,
+          keywords: `${blogCategory}, Daily Legal News`,
+          category: blogCategory,
+          contentType: 'legal_blog',
+          coAuthors: '',
+          institution: user.affiliation || 'Independent Legal Contributor',
+          publicationTier: 'free_website',
+          isDailyNews: true,
+          newsDate: blogNewsDate,
+          manuscriptContent: blogBody.trim().length >= 100 ? blogBody : `${blogSummary}\n\n${blogBody}`.trim(),
+          declarationAccepted: true,
+          ...docFields,
         });
-        showNotice('success', res.message);
-        await refreshBootstrap();
+        showNotice(
+          'success',
+          `Daily Legal News / Blog saved in Firestore (${res.manuscriptId}) — Status: Pending Review.`
+        );
       } else {
-        fd.append('contentType', 'legal_blog');
-        fd.append('isDailyNews', 'true');
-        fd.append('publicationTier', 'free_website');
-        const res = await apiRequest<{ message: string }>('/api/author/submissions', {
-          method: 'POST',
-          formData: fd,
-        });
-        showNotice('success', `${res.message} Forwarded to Founder for daily publication approval.`);
+        const fd = new FormData();
+        fd.append('title', blogTitle);
+        fd.append('category', blogCategory);
+        fd.append('abstract', blogSummary);
+        fd.append('bodyText', blogBody);
+        fd.append('authorBio', blogAuthorBio);
+        fd.append('newsDate', blogNewsDate);
+        if (blogFile) fd.append('manuscript', blogFile);
+
+        if (user.role === 'founder') {
+          const res = await apiRequest<{ message: string }>('/api/founder/daily-blog', {
+            method: 'POST',
+            formData: fd,
+          });
+          showNotice('success', res.message);
+          await refreshBootstrap();
+        } else {
+          fd.append('contentType', 'legal_blog');
+          fd.append('isDailyNews', 'true');
+          fd.append('publicationTier', 'free_website');
+          const res = await apiRequest<{ message: string }>('/api/author/submissions', {
+            method: 'POST',
+            formData: fd,
+          });
+          showNotice('success', `${res.message} Forwarded to Founder for daily publication approval.`);
+        }
       }
       setBlogTitle('');
       setBlogSummary('');
@@ -728,34 +794,76 @@ export function PaperDetailPage({ slug }: { slug: string }) {
       });
     };
 
+    const localMatch = bootstrap?.publishedPapers.find(
+      (p) => p.slug === slug || p.tracking_id === slug
+    );
+
     if (bootstrap?.isStaticFallback) {
-      const localMatch = bootstrap.publishedPapers.find((p) => p.slug === slug);
       if (localMatch) {
         applyPaper(localMatch);
-      } else {
-        setError('Published paper not found.');
+        setLoading(false);
+        return;
       }
+      fetchPublishedManuscriptBySlugOrId(slug)
+        .then((ms) => {
+          if (!active) return;
+          if (ms) {
+            const currentIssue =
+              bootstrap.issues.find((i) => i.is_current === 1) || bootstrap.issues[0] || null;
+            applyPaper(mapPublishedManuscriptToPaperSummary(ms, currentIssue));
+          } else {
+            setError('Published paper not found.');
+          }
+        })
+        .catch(() => {
+          if (active) setError('Published paper not found.');
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
+
+    if (localMatch && localMatch.source === 'firestore') {
+      applyPaper(localMatch);
       setLoading(false);
-      return;
+      return () => {
+        active = false;
+      };
     }
 
     apiRequest<{ paper: PaperSummary }>(`/api/public/papers/${encodeURIComponent(slug)}`)
       .then((res) => {
         if (!active) return;
         applyPaper(res.paper);
+        setLoading(false);
       })
-      .catch((err) => {
+      .catch(async (err) => {
         if (!active) return;
-        // Static GitHub Pages fallback
-        const localMatch = bootstrap?.publishedPapers.find((p) => p.slug === slug);
         if (localMatch) {
           applyPaper(localMatch);
-        } else {
-          setError(err.message || 'Published paper not found.');
+          setLoading(false);
+          return;
         }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        try {
+          const ms = await fetchPublishedManuscriptBySlugOrId(slug);
+          if (!active) return;
+          if (ms) {
+            const currentIssue =
+              bootstrap?.issues.find((i) => i.is_current === 1) || bootstrap?.issues[0] || null;
+            applyPaper(mapPublishedManuscriptToPaperSummary(ms, currentIssue));
+          } else {
+            setError(err instanceof Error ? err.message : 'Published paper not found.');
+          }
+        } catch {
+          if (active) {
+            setError(err instanceof Error ? err.message : 'Published paper not found.');
+          }
+        } finally {
+          if (active) setLoading(false);
+        }
       });
     return () => {
       active = false;
@@ -818,7 +926,7 @@ export function PaperDetailPage({ slug }: { slug: string }) {
       <div className="bg-white border border-[#E5DFD3] p-8 sm:p-12">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b-2 border-[#0B192C]">
           <div className="flex items-center gap-3">
-            <JurisNovaMonogram size={40} variant="navy" />
+            <AequivaraMonogram size={40} variant="navy" />
             <div>
               <div className="font-serif text-lg font-semibold text-[#0B192C]">
                 {BRAND.fullName} ({BRAND.abbreviation})
@@ -880,16 +988,12 @@ export function PaperDetailPage({ slug }: { slug: string }) {
             </div>
 
             {paper.body_text ? (
-              <div className="space-y-5 text-base text-[#1F2937] leading-[1.85] max-w-prose">
-                {paper.body_text.split(/\n\n+/).map((para, idx) => (
-                  <p key={idx}>{para}</p>
-                ))}
-              </div>
+              <FormattedManuscriptRenderer content={paper.body_text} />
             ) : (
               <div className="p-6 bg-[#FAF8F3] border border-[#E5DFD3] text-sm text-[#333D4B] space-y-3">
                 <p>
                   The complete manuscript for this published contribution is available as a
-                  professionally formatted JurisNova Law Review PDF and original uploaded document
+                  professionally formatted Aequivara International Law Review PDF and original uploaded document
                   in the download panel.
                 </p>
               </div>
@@ -943,12 +1047,12 @@ export function PaperDetailPage({ slug }: { slug: string }) {
                 Journal PDF &amp; Downloads
               </h3>
               <p className="text-xs text-[#5B6676] leading-relaxed">
-                Download the professionally formatted JurisNova Law Review publication PDF (with
+                Download the professionally formatted Aequivara International Law Review publication PDF (with
                 academic cover masthead, citation block, and running headers), or download the
                 exact file uploaded by the publisher.
               </p>
 
-              {!bootstrap?.isStaticFallback && (
+              {!bootstrap?.isStaticFallback && paper.source !== 'firestore' && (
                 <a
                   href={formattedPdfHref}
                   download
@@ -959,7 +1063,26 @@ export function PaperDetailPage({ slug }: { slug: string }) {
                 </a>
               )}
 
-              {rawUploadedPdfHref && !bootstrap?.isStaticFallback && (() => {
+              {paper.document_download_url && (() => {
+                const ext = (paper.file_name || '').split('.').pop()?.toUpperCase() || '';
+                const docLabel = ext
+                  ? `Download Manuscript (${ext})`
+                  : 'Download Manuscript Document';
+                return (
+                  <a
+                    href={paper.document_download_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    download={paper.file_name || undefined}
+                    className="w-full py-2.5 px-4 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] hover:bg-[#D5B574] flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <FileText size={14} />
+                    <span>{docLabel}</span>
+                  </a>
+                );
+              })()}
+
+              {rawUploadedPdfHref && !bootstrap?.isStaticFallback && paper.source !== 'firestore' && (() => {
                 const ext = (paper.file_name || '').split('.').pop()?.toUpperCase() || '';
                 const downloadLabel =
                   !ext || ext === 'PDF'

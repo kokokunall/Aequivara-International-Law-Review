@@ -1,7 +1,28 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    match /users/{uid}/files/{fileName} {
+    function isFounderToken() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.founder == true
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'kunal2005singhh@gmail.com';
+    }
+
+    function isAssignedManuscriptEditor(manuscriptId) {
+      return request.auth != null
+        && request.auth.token.role in ['editor', 'managing_editor', 'reviewer']
+        && firestore.exists(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/manuscripts/$(manuscriptId))
+        && firestore.get(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/manuscripts/$(manuscriptId)).data.assignedEditorUid == request.auth.uid;
+    }
+
+    function isPublishedManuscript(manuscriptId) {
+      return firestore.exists(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/manuscripts/$(manuscriptId))
+        && firestore.get(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/manuscripts/$(manuscriptId)).data.status == 'published';
+    }
+
+    // User Workspace Files (Structured path users/{uid}/files/{fileId}/{fileName})
+    match /users/{uid}/files/{fileId}/{fileName} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null
         && request.auth.uid == uid
@@ -12,6 +33,81 @@ service firebase.storage {
           '^(application/pdf|image/(png|jpeg|webp|gif)|text/(plain|markdown|csv)|application/(msword|vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document))$'
         );
       allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Legacy Workspace Files Path (Read & Delete compatibility for existing uploads)
+    match /users/{uid}/files/{fileName} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Submitted Manuscripts (PDF / DOC / DOCX up to 15 MB)
+    match /manuscripts/{authorUid}/{manuscriptId}/{fileName} {
+      allow read: if isPublishedManuscript(manuscriptId)
+        || (request.auth != null
+          && (request.auth.uid == authorUid
+            || isFounderToken()
+            || isAssignedManuscriptEditor(manuscriptId)));
+      allow create, update: if request.auth != null
+        && request.auth.uid == authorUid
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType.matches(
+          '^(application/pdf|application/msword|application/vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document)$'
+        );
+      allow delete: if isFounderToken();
+    }
+
+    // Editorial Board Applicant CVs (PDF / DOC / DOCX up to 10 MB, permanently retained)
+    match /editorApplications/{applicantUid}/{applicationId}/{fileName} {
+      allow read: if request.auth != null
+        && (request.auth.uid == applicantUid || isFounderToken());
+      allow create, update: if request.auth != null
+        && request.auth.uid == applicantUid
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches(
+          '^(application/pdf|application/msword|application/vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document)$'
+        );
+      allow delete: if false;
+    }
+
+    function isPublishedBlog(blogId) {
+      return firestore.exists(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/blogs/$(blogId))
+        && firestore.get(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/blogs/$(blogId)).data.status == 'published';
+    }
+
+    function isPublishedLegalNews(newsId) {
+      return firestore.exists(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/legalNews/$(newsId))
+        && firestore.get(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/legalNews/$(newsId)).data.status == 'published';
+    }
+
+    // Daily Blog Featured Images (JPEG / PNG / WEBP up to 5 MB)
+    match /blogs/{authorUid}/{blogId}/{fileName} {
+      allow read: if isPublishedBlog(blogId)
+        || (request.auth != null && (request.auth.uid == authorUid || isFounderToken()));
+      allow create, update: if request.auth != null
+        && request.auth.uid == authorUid
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('^image/(jpeg|png|webp)$');
+      allow delete: if request.auth != null && (request.auth.uid == authorUid || isFounderToken());
+    }
+
+    // Legal News Featured Images (JPEG / PNG / WEBP up to 5 MB)
+    match /legalNews/{authorUid}/{newsId}/{fileName} {
+      allow read: if isPublishedLegalNews(newsId)
+        || (request.auth != null && (request.auth.uid == authorUid || isFounderToken()));
+      allow create, update: if request.auth != null
+        && request.auth.uid == authorUid
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('^image/(jpeg|png|webp)$');
+      allow delete: if request.auth != null && (request.auth.uid == authorUid || isFounderToken());
     }
 
     match /{allPaths=**} {

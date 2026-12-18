@@ -2,22 +2,25 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Clock, FileText, Menu, Search, X } from 'lucide-react';
 import { BRAND, LEGAL_CATEGORIES } from '../lib/constants';
 import { useApp } from '../context/AppContext';
-import { JurisNovaMonogram } from './BrandMark';
+import { AequivaraMonogram } from './BrandMark';
 
 const SITE_PAGES_INDEX = [
-  { label: 'Home — JurisNova Law Review', to: '/', keywords: 'home main journal jnlr' },
+  { label: 'Home — Aequivara International Law Review', to: '/', keywords: 'home main journal aequivara ailr' },
   { label: 'Submit Your Research Manuscript', to: '/submit', keywords: 'submit upload paper blog free paid' },
+  { label: 'Research & Manuscripts', to: '/research', keywords: 'research manuscripts papers peer reviewed' },
+  { label: 'Daily Blogs', to: '/blogs', keywords: 'daily blogs commentary essays' },
+  { label: 'Legal News Portal', to: '/news', keywords: 'legal news supreme court updates headlines' },
   { label: 'Current Issue (Volume 1, Issue 1)', to: '/current-issue', keywords: 'current issue volume latest' },
   { label: 'Research Archive & Papers', to: '/archive', keywords: 'archive research papers download pdf' },
-  { label: 'Daily Legal News & Legal Blogs', to: '/articles', keywords: 'daily news legal blogs articles commentary' },
   { label: 'Research Visibility Assistance (21 Platforms)', to: '/visibility-assistance', keywords: 'visibility 399 7 platforms google scholar academia zenodo' },
   { label: 'Internships (Coming Soon)', to: '/internships', keywords: 'internship law students coming soon fellowship' },
   { label: 'Author Guidelines & Writing Format', to: '/author-guidelines', keywords: 'guidelines format how to write blog research paper citation' },
   { label: 'Publication Charges (Free Website / Paid Platforms)', to: '/publication-charges', keywords: 'fees charges free paid payment' },
   { label: 'Editorial Board', to: '/editorial-board', keywords: 'editorial board editors reviewers' },
   { label: 'Apply for Editorial Position', to: '/apply-editor', keywords: 'apply editor join board' },
+  { label: 'Founder Console', to: '/founder-console', keywords: 'founder console admin dashboard portal' },
   { label: 'Founder & Publisher — Kunal Koko', to: '/founder', keywords: 'founder publisher kunal koko legal publications' },
-  { label: 'About JurisNova Law Review', to: '/about', keywords: 'about mission identity' },
+  { label: 'About Aequivara International Law Review', to: '/about', keywords: 'about mission identity aequivara' },
   { label: 'Aims & Scope (15 Legal Categories)', to: '/aims-and-scope', keywords: 'aims scope categories constitutional corporate' },
   { label: 'Peer Review Policy', to: '/peer-review-policy', keywords: 'double blind peer review policy' },
   { label: 'Publication Ethics & Malpractice', to: '/publication-ethics', keywords: 'ethics cope misconduct' },
@@ -100,11 +103,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
       : 'Author Portal';
 
   const navItems = [
+    { label: 'Research', to: '/research' },
+    { label: 'Daily Blogs', to: '/blogs' },
+    { label: 'Legal News', to: '/news' },
     { label: 'Current Issue', to: '/current-issue' },
-    { label: 'Archive', to: '/archive' },
-    { label: 'Daily Blogs', to: '/articles' },
     { label: 'Visibility', to: '/visibility-assistance' },
-    { label: 'Internships', to: '/internships' },
   ];
 
   const handleLink = (e: React.MouseEvent, to: string) => {
@@ -144,7 +147,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   if (loadingBootstrap && !bootstrap) {
     return (
       <div className="min-h-screen bg-[#0B192C] text-[#FAF8F3] flex flex-col items-center justify-center p-6">
-        <JurisNovaMonogram size={60} variant="navy" />
+        <AequivaraMonogram size={60} variant="navy" />
         <p className="font-serif text-2xl tracking-wide mt-5">{BRAND.fullName}</p>
         <p className="text-xs tracking-[0.22em] text-[#C8A45D] uppercase mt-2">
           {BRAND.tagline}
@@ -159,16 +162,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <div className="no-print bg-[#06101D] text-[#CBD5E1] border-b border-[#C8A45D]/20 text-[11px]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0 truncate">
-            <Clock size={12} className="text-[#C8A45D] shrink-0" />
-            <span className="font-mono tabular-nums text-[#E8D9B5] whitespace-nowrap">
+            <span className="sm:hidden font-serif tracking-[0.12em] text-[#E8D9B5] font-medium whitespace-nowrap">
+              {BRAND.shortName} · {BRAND.abbreviation}
+            </span>
+            <Clock size={12} className="hidden sm:inline text-[#C8A45D] shrink-0" />
+            <span className="hidden sm:inline font-mono tabular-nums text-[#E8D9B5] whitespace-nowrap">
               {liveDateTime}
             </span>
-            <span className="hidden sm:inline text-white/25">|</span>
-            <span className="hidden sm:inline truncate text-[#94A3B8]">
+            <span className="hidden md:inline text-white/25">|</span>
+            <span className="hidden md:inline truncate text-[#94A3B8]">
               {BRAND.fullName} · {BRAND.publisher}
             </span>
           </div>
-          <div className="flex items-center gap-4 shrink-0">
+          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
             <a
               href={resolveHref('/author-guidelines')}
               onClick={(e) => handleLink(e, '/author-guidelines')}
@@ -182,6 +188,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
               className="hidden md:inline text-[#CBD5E1] hover:text-[#E8D9B5] editorial-transition whitespace-nowrap"
             >
               Editorial Board
+            </a>
+            <a
+              href={resolveHref('/founder-console')}
+              onClick={(e) => handleLink(e, '/founder-console')}
+              className="text-[#E8D9B5] hover:text-[#FAF8F3] editorial-transition whitespace-nowrap font-medium"
+            >
+              Founder Console
             </a>
             <a
               href={`mailto:${editorialEmail}`}
@@ -210,10 +223,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
             href={resolveHref('/')}
             onClick={(e) => handleLink(e, '/')}
             className="flex items-center gap-3 whitespace-nowrap shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C8A45D]"
-            aria-label="JurisNova Law Review Home"
+            aria-label="Aequivara International Law Review Home"
           >
-            <JurisNovaMonogram size={36} variant="navy" />
-            <span className="font-serif text-xl sm:text-2xl font-semibold tracking-[0.08em] text-[#FAF8F3]">
+            <AequivaraMonogram size={36} variant="navy" />
+            <span className="font-serif text-xl sm:text-2xl font-semibold tracking-[0.09em] text-[#FAF8F3]">
               {BRAND.shortName}
             </span>
           </a>
@@ -247,7 +260,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              aria-label="Search JurisNova Law Review"
+              aria-label="Search Aequivara International Law Review"
               title="Search papers, legal blogs, categories & pages (Ctrl+K)"
               className="inline-flex items-center justify-center w-10 h-10 border border-[#C8A45D]/40 text-[#E8D9B5] hover:bg-white/10 hover:text-[#FAF8F3] editorial-transition cursor-pointer"
             >
@@ -290,8 +303,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
             {[
               ...navItems,
               { label: 'Editorial Board', to: '/editorial-board' },
-              { label: 'About JurisNova', to: '/about' },
+              { label: 'About Aequivara', to: '/about' },
               { label: 'Author Guidelines', to: '/author-guidelines' },
+              { label: 'Founder Console', to: '/founder-console' },
             ].map((item) => (
               <a
                 key={item.to}
@@ -501,9 +515,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 pb-12 border-b border-white/10">
             <div className="lg:col-span-2 space-y-4">
               <div className="flex items-center gap-3.5">
-                <JurisNovaMonogram size={48} variant="navy" />
+                <AequivaraMonogram size={48} variant="navy" />
                 <div>
-                  <div className="font-serif text-xl font-semibold tracking-wide text-[#FAF8F3]">
+                  <div className="font-serif text-lg sm:text-xl font-semibold tracking-wide text-[#FAF8F3]">
                     {BRAND.fullName.toUpperCase()} ({BRAND.abbreviation})
                   </div>
                   <div className="text-xs italic font-serif text-[#E8D9B5]">
@@ -543,12 +557,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <ul className="space-y-2.5 text-sm">
                 {[
                   ['Home', '/'],
-                  ['About JurisNova', '/about'],
+                  ['About Aequivara', '/about'],
                   ['Aims & Scope', '/aims-and-scope'],
+                  ['Research & Manuscripts', '/research'],
+                  ['Daily Blogs', '/blogs'],
+                  ['Legal News', '/news'],
                   ['Current Issue', '/current-issue'],
                   ['Previous Issues', '/previous-issues'],
                   ['Research Archive', '/archive'],
-                  ['Daily Legal News & Blogs', '/articles'],
                   ['Founder & Publisher', '/founder'],
                 ].map(([label, to]) => (
                   <li key={to}>
@@ -605,6 +621,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   ['Retraction Policy', '/retraction-policy'],
                   ['Privacy Policy', '/privacy-policy'],
                   ['Terms & Conditions', '/terms'],
+                  ['Founder Console', '/founder-console'],
                   ['Contact Us', '/contact'],
                 ].map(([label, to]) => (
                   <li key={to}>
@@ -626,15 +643,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
               © {new Date().getFullYear()} {BRAND.fullName} ({BRAND.abbreviation}) · {BRAND.publisher}. All rights reserved.
             </p>
             <div className="flex items-center gap-5">
-              {isVerifiedFounder && (
-                <a
-                  href={resolveHref('/founder-console')}
-                  onClick={(e) => handleLink(e, '/founder-console')}
-                  className="text-[#C8A45D] hover:text-[#E8D9B5] editorial-transition"
-                >
-                  Founder Console
-                </a>
-              )}
+              <a
+                href={resolveHref('/founder-console')}
+                onClick={(e) => handleLink(e, '/founder-console')}
+                className="text-[#C8A45D] hover:text-[#E8D9B5] editorial-transition font-medium"
+              >
+                Founder Console
+              </a>
               {user && (
                 <button
                   type="button"

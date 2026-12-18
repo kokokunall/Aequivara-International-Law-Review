@@ -1,14 +1,14 @@
 export const BRAND = {
-  shortName: 'JURISNOVA',
-  fullName: 'JurisNova Law Review',
-  abbreviation: 'JNLR',
+  shortName: 'AEQUIVARA',
+  fullName: 'Aequivara International Law Review',
+  abbreviation: 'AILR',
   publisher: 'Koko Legal Publications',
   founder: 'Kunal Koko',
   founderTitle: 'Founder & Publisher',
   category: 'Independent Academic Legal Research Journal',
-  tagline: 'Advancing Law. Shaping Tomorrow.',
+  tagline: 'Advancing Justice Through Knowledge.',
   heroSupport:
-    'An independent academic platform dedicated to promoting legal research, critical thinking and scholarly contributions from the legal community.',
+    'Inspired by the Latin ideal of equality, fairness, and justice, an independent international academic journal promoting rigorous legal scholarship, critical inquiry, and open legal discourse.',
   issn: 'To be assigned.',
   defaultEditorialEmail: 'Kunal2005singhh@gmail.com',
   visibilityFeeInr: 399,
@@ -112,6 +112,7 @@ export const CONTENT_TYPE_LABELS: Record<ContentType, string> = {
 
 export type SubmissionStatus =
   | 'draft'
+  | 'pending_review'
   | 'submitted'
   | 'initial_screening'
   | 'under_review'
@@ -123,7 +124,8 @@ export type SubmissionStatus =
 
 export const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
   draft: 'Draft',
-  submitted: 'Submitted',
+  pending_review: 'Pending Review',
+  submitted: 'Pending Review',
   initial_screening: 'Initial Screening',
   under_review: 'Under Review',
   revision_required: 'Revision Required',

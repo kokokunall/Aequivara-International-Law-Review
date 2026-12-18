@@ -1,11 +1,21 @@
 import type { EditorialPermission } from '../../lib/constants';
 import { ApiError } from '../../lib/api';
+import type {
+  ConfidentialInternalNote,
+  CvExperienceEntry,
+  CvPublicationEntry,
+  CvQualificationEntry,
+  EditorApplicationStatus,
+  ReviewHistoryRecord,
+} from '../../lib/editorialTypes';
 
 export type FounderTab =
   | 'overview'
   | 'users'
   | 'manuscripts'
+  | 'editor_applications'
   | 'publications'
+  | 'blogs_news'
   | 'team'
   | 'files'
   | 'notes'
@@ -20,6 +30,8 @@ export interface PlatformStats {
   totalPublishedArticles: number;
   totalPendingSubmissions: number;
   totalTeamMembers: number;
+  totalEditorApplications?: number;
+  pendingEditorApplications?: number;
   totalFiles: number;
   totalNotes: number;
 }
@@ -85,30 +97,98 @@ export interface ManuscriptHistoryItem {
 
 export interface ManuscriptRecord {
   id: string;
+  manuscriptId?: string;
   trackingId: string;
   title: string;
   authorUid: string;
   authorName: string;
   authorEmail: string;
+  institution?: string;
+  keywords?: string;
+  coAuthors?: string;
   category: string;
   contentType: 'research_paper' | 'legal_article' | 'legal_blog';
   abstract: string;
+  manuscriptContent?: string;
+  wordCount?: number;
+  characterCount?: number;
   bodyText: string;
+  documentPath?: string;
+  documentName?: string;
+  documentMimeType?: string;
+  documentDownloadURL?: string;
+  declarationAccepted?: boolean;
+  declarationOfOriginality?: boolean;
   status:
     | 'draft'
+    | 'pending_review'
     | 'submitted'
     | 'under_review'
     | 'revision_required'
+    | 'editor_recommended'
     | 'accepted'
     | 'rejected'
     | 'published';
   assignedEditorUid: string;
   assignedEditorName: string;
+  authorFeedback?: string;
+  editorRecommendation?: string;
   reviewNotes: string;
   history: ManuscriptHistoryItem[];
+  submittedAt?: string;
   createdAt: string;
   updatedAt: string;
+  decisionAt?: string | null;
 }
+
+export interface ActiveEditorOption {
+  id: string;
+  uid: string;
+  name: string;
+  email: string;
+  designation: string;
+  specialization: string;
+  role: string;
+  status: string;
+  joinedAt: string;
+}
+
+export interface EditorApplicationRecord {
+  id: string;
+  applicationId: string;
+  applicantUid: string;
+  applicantName: string;
+  email: string;
+  phone?: string;
+  location?: string;
+  qualification: string;
+  qualifications?: CvQualificationEntry[];
+  designation: string;
+  institution: string;
+  specialization: string;
+  researchInterests: string;
+  experience: CvExperienceEntry[] | string;
+  publishedPapers?: number;
+  publications: CvPublicationEntry[] | string;
+  achievements?: string;
+  orcid: string;
+  linkedin: string;
+  biography?: string;
+  cvPath?: string;
+  cvFileName?: string;
+  cvDownloadURL?: string;
+  motivation: string;
+  status: EditorApplicationStatus;
+  applicantNote?: string;
+  additionalInfoResponse?: string;
+  assignedRole?: 'editor' | 'managing_editor' | 'reviewer' | '';
+  assignedPermissions?: EditorialPermission[];
+  submittedAt: string;
+  updatedAt: string;
+  decisionAt?: string | null;
+}
+
+export type { ConfidentialInternalNote, ReviewHistoryRecord };
 
 export interface PublicationRecord {
   id: string;

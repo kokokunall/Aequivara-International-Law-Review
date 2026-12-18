@@ -88,10 +88,35 @@
         "email": { "type": "string" },
         "role": { "type": "string", "enum": ["Owner", "Admin", "Editor", "Viewer"] },
         "status": { "type": "string", "enum": ["pending", "active", "revoked"] },
+        "invitationId": { "type": "string" },
+        "acceptedByUid": { "type": ["string", "null"] },
         "invitedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "email", "role", "status", "invitedAt", "updatedAt"]
+    },
+    "TeamInvitation": {
+      "title": "TeamInvitation",
+      "description": "Platform-level workspace collaborator invitation with security token, 7-day expiry, and invitee verification.",
+      "type": "object",
+      "properties": {
+        "invitationId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "memberId": { "type": "string" },
+        "inviteeName": { "type": "string" },
+        "inviteeEmail": { "type": "string" },
+        "role": { "type": "string", "enum": ["Editor", "Viewer"] },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "revoked"] },
+        "token": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "acceptedByUid": { "type": ["string", "null"] },
+        "acceptedAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invitationId", "ownerUid", "ownerName", "ownerEmail", "memberId", "inviteeName", "inviteeEmail", "role", "status", "token", "expiresAt", "createdAt", "updatedAt"]
     },
     "AdminIdentity": {
       "title": "AdminIdentity",
@@ -124,29 +149,117 @@
     },
     "Manuscript": {
       "title": "Manuscript",
-      "description": "Editorial workflow manuscript record with reviewer assignments and status history.",
+      "description": "Editorial manuscript record stored in Firestore with uploaded PDF/DOC/DOCX document references in Firebase Storage and/or built-in rich manuscriptContent, word/character metrics, declarations, reviewer assignments, and decision timestamps.",
       "type": "object",
       "properties": {
+        "manuscriptId": { "type": "string" },
         "trackingId": { "type": "string" },
-        "title": { "type": "string" },
+        "slug": { "type": "string" },
         "authorUid": { "type": "string" },
         "authorName": { "type": "string" },
         "authorEmail": { "type": "string" },
+        "authorBio": { "type": "string" },
+        "title": { "type": "string" },
+        "abstract": { "type": "string" },
+        "keywords": { "type": "string" },
         "category": { "type": "string" },
         "contentType": { "type": "string", "enum": ["research_paper", "legal_article", "legal_blog"] },
-        "abstract": { "type": "string" },
-        "bodyText": { "type": "string" },
+        "coAuthors": { "type": "string" },
+        "institution": { "type": "string" },
+        "publicationTier": { "type": "string", "enum": ["free_website", "paid_visibility"] },
+        "isDailyNews": { "type": "boolean" },
+        "newsDate": { "type": "string" },
+        "manuscriptContent": { "type": "string" },
+        "wordCount": { "type": "integer" },
+        "characterCount": { "type": "integer" },
+        "declarationAccepted": { "type": "boolean" },
+        "declarationOfOriginality": { "type": "boolean" },
+        "documentPath": { "type": "string" },
+        "documentName": { "type": "string" },
+        "documentMimeType": { "type": "string" },
+        "documentDownloadURL": { "type": "string" },
         "status": {
           "type": "string",
-          "enum": ["draft", "submitted", "under_review", "revision_required", "accepted", "rejected", "published"]
+          "enum": ["draft", "pending_review", "submitted", "under_review", "revision_required", "editor_recommended", "accepted", "rejected", "published"]
         },
         "assignedEditorUid": { "type": "string" },
         "assignedEditorName": { "type": "string" },
-        "reviewNotes": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "authorFeedback": { "type": "string" },
+        "submittedAt": { "type": ["string", "null"], "format": "date-time" },
+        "publishedAt": { "type": ["string", "null"], "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "decisionAt": { "type": ["string", "null"], "format": "date-time" }
       },
-      "required": ["title", "authorName", "authorEmail", "status", "createdAt", "updatedAt"]
+      "required": ["manuscriptId", "authorUid", "authorName", "authorEmail", "title", "declarationAccepted", "status", "updatedAt"]
+    },
+    "EditorApplication": {
+      "title": "EditorApplication",
+      "description": "Editorial board membership application supporting uploaded PDF/DOC/DOCX CV files in Firebase Storage and optional structured academic CV fields stored in Firestore with Founder review decision history.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string" },
+        "applicantUid": { "type": "string" },
+        "applicantName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "location": { "type": "string" },
+        "qualification": { "type": "string" },
+        "qualifications": { "type": "array", "items": { "type": "object" } },
+        "designation": { "type": "string" },
+        "institution": { "type": "string" },
+        "specialization": { "type": "string" },
+        "researchInterests": { "type": "string" },
+        "experience": { "type": ["array", "string"] },
+        "publishedPapers": { "type": "integer" },
+        "publications": { "type": ["array", "string"] },
+        "achievements": { "type": "string" },
+        "orcid": { "type": "string" },
+        "linkedin": { "type": "string" },
+        "biography": { "type": "string" },
+        "cvPath": { "type": "string" },
+        "cvFileName": { "type": "string" },
+        "cvDownloadURL": { "type": "string" },
+        "motivation": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "pending", "additional_info_required", "accepted", "rejected"] },
+        "applicantNote": { "type": "string" },
+        "additionalInfoResponse": { "type": "string" },
+        "submittedAt": { "type": ["string", "null"], "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "decisionAt": { "type": ["string", "null"], "format": "date-time" }
+      },
+      "required": ["applicationId", "applicantUid", "applicantName", "email", "designation", "institution", "specialization", "status", "updatedAt"]
+    },
+    "EditorProfile": {
+      "title": "EditorProfile",
+      "description": "Verified Editorial Board member profile synchronized by Founder approval.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "designation": { "type": "string" },
+        "specialization": { "type": "string" },
+        "role": { "type": "string", "enum": ["editor", "managing_editor", "reviewer"] },
+        "permissions": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "designation", "specialization", "status", "joinedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app editorial status notification scoped to recipientUid.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["manuscript_decision", "editor_application_decision", "editorial_assignment", "system"] },
+        "relatedRecordId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "title", "message", "type", "read", "createdAt"]
     },
     "PublishedArticle": {
       "title": "PublishedArticle",
@@ -212,6 +325,67 @@
         "metadata": { "type": "object" }
       },
       "required": ["actorUid", "action", "targetRecord", "timestamp"]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Independent daily legal blog post with featured image, subtitle, reading time, tags, and draft/published lifecycle.",
+      "type": "object",
+      "properties": {
+        "blogId": { "type": "string" },
+        "slug": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorEmail": { "type": "string" },
+        "authorProfile": { "type": "string" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "category": { "type": "string" },
+        "intro": { "type": "string" },
+        "content": { "type": "string" },
+        "tags": { "type": "array" },
+        "featuredImageUrl": { "type": "string" },
+        "featuredImagePath": { "type": "string" },
+        "featuredImageName": { "type": "string" },
+        "featuredImageMimeType": { "type": "string" },
+        "readingTimeMinutes": { "type": "number" },
+        "wordCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blogId", "slug", "authorUid", "authorName", "title", "category", "status", "createdAt", "updatedAt"]
+    },
+    "LegalNewsItem": {
+      "title": "LegalNewsItem",
+      "description": "Independent daily legal news article with headline, summary, verified external source links, reporter details, and draft/published lifecycle.",
+      "type": "object",
+      "properties": {
+        "newsId": { "type": "string" },
+        "slug": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorEmail": { "type": "string" },
+        "reporterDesignation": { "type": "string" },
+        "headline": { "type": "string" },
+        "summary": { "type": "string" },
+        "category": { "type": "string" },
+        "content": { "type": "string" },
+        "sourceName": { "type": "string" },
+        "sourceLinks": { "type": "array" },
+        "originalPublicationDate": { "type": "string" },
+        "tags": { "type": "array" },
+        "featuredImageUrl": { "type": "string" },
+        "featuredImagePath": { "type": "string" },
+        "featuredImageName": { "type": "string" },
+        "featuredImageMimeType": { "type": "string" },
+        "wordCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["newsId", "slug", "authorUid", "authorName", "headline", "category", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -235,6 +409,10 @@
       "schema": { "$ref": "#/entities/TeamMember" },
       "description": "Collaborator invitation records scoped to the owner's workspace."
     },
+    "/teamInvitations/{invitationId}": {
+      "schema": { "$ref": "#/entities/TeamInvitation" },
+      "description": "Securely scoped collaborator invitations readable/updatable only by the owner, matching authenticated invitee email, or Founder."
+    },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminIdentity" },
       "description": "Server-provisioned Founder identity registry (client writes forbidden)."
@@ -247,6 +425,10 @@
       "schema": { "$ref": "#/entities/Manuscript" },
       "description": "Submitted manuscripts under editorial and Founder review."
     },
+    "/editorApplications/{applicationId}": {
+      "schema": { "$ref": "#/entities/EditorApplication" },
+      "description": "Editorial Board applications managed and decided exclusively by the Founder."
+    },
     "/articles/{articleId}": {
       "schema": { "$ref": "#/entities/PublishedArticle" },
       "description": "Published legal articles, research papers, and blogs."
@@ -256,8 +438,12 @@
       "description": "Journal editorial board roster and invitations managed by Founder."
     },
     "/editors/{editorId}": {
-      "schema": { "$ref": "#/entities/EditorialTeamMember" },
+      "schema": { "$ref": "#/entities/EditorProfile" },
       "description": "Active editorial board directory."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped in-app editorial decision and assignment notifications."
     },
     "/platformSettings/{settingId}": {
       "schema": { "$ref": "#/entities/PlatformSettings" },
@@ -266,6 +452,14 @@
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable administrative audit trail (Admin SDK writes only)."
+    },
+    "/blogs/{blogId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "Independent Daily Legal Blogs authored by contributors with draft/published status."
+    },
+    "/legalNews/{newsId}": {
+      "schema": { "$ref": "#/entities/LegalNewsItem" },
+      "description": "Independent Daily Legal News stories with source references and reporter metadata."
     }
   }
 }

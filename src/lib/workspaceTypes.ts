@@ -1,10 +1,15 @@
 export type WorkspaceSection =
   | 'overview'
+  | 'publish'
   | 'files'
   | 'notes'
   | 'team'
   | 'submissions'
   | 'new'
+  | 'blogs'
+  | 'new_blog'
+  | 'news'
+  | 'new_news'
   | 'notifications'
   | 'settings';
 
@@ -12,6 +17,7 @@ export type WorkspacePlan = 'free' | 'standard' | 'pro';
 export type TeamRole = 'Owner' | 'Admin' | 'Editor' | 'Viewer';
 export type InviteableTeamRole = 'Editor' | 'Viewer';
 export type TeamMemberStatus = 'pending' | 'active' | 'revoked';
+export type TeamInvitationStatus = 'pending' | 'accepted' | 'rejected' | 'revoked';
 
 export interface WorkspaceUserProfile {
   uid: string;
@@ -66,7 +72,28 @@ export interface WorkspaceTeamMember {
   email: string;
   role: TeamRole;
   status: TeamMemberStatus;
+  invitationId?: string;
+  acceptedByUid?: string | null;
   invitedAt: Date | null;
+  updatedAt: Date | null;
+}
+
+export interface TeamInvitation {
+  id: string;
+  invitationId: string;
+  ownerUid: string;
+  ownerName: string;
+  ownerEmail: string;
+  memberId: string;
+  inviteeName: string;
+  inviteeEmail: string;
+  role: InviteableTeamRole;
+  status: TeamInvitationStatus;
+  token: string;
+  expiresAt: Date | null;
+  acceptedByUid?: string | null;
+  acceptedAt?: Date | null;
+  createdAt: Date | null;
   updatedAt: Date | null;
 }
 

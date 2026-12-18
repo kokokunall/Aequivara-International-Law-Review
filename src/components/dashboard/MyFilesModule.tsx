@@ -94,6 +94,7 @@ export function MyFilesModule({
 
   // Folder Delete Confirm Modal
   const [deletingFolder, setDeletingFolder] = useState<WorkspaceFolder | null>(null);
+  const [deleteFolderMode, setDeleteFolderMode] = useState<'unfile' | 'delete_all'>('unfile');
   const [deleteFolderBusy, setDeleteFolderBusy] = useState(false);
   const [deleteFolderError, setDeleteFolderError] = useState('');
 
@@ -241,16 +242,34 @@ export function MyFilesModule({
     }
   };
 
+  const deletingFolderCounts = useMemo(() => {
+    if (!deletingFolder) return { files: [] as WorkspaceFile[], notes: [] as WorkspaceNote[] };
+    return {
+      files: files.filter((f) => f.folderId === deletingFolder.id),
+      notes: notes.filter((n) => n.folderId === deletingFolder.id),
+    };
+  }, [deletingFolder, files, notes]);
+
   const handleDeleteFolderConfirm = async () => {
     if (!deletingFolder || deleteFolderBusy) return;
     setDeleteFolderBusy(true);
     setDeleteFolderError('');
     try {
-      const filesInside = files.filter((f) => f.folderId === deletingFolder.id);
-      const notesInside = notes.filter((n) => n.folderId === deletingFolder.id);
-      await deleteWorkspaceFolder(uid, deletingFolder.id, filesInside, notesInside);
+      await deleteWorkspaceFolder(
+        uid,
+        deletingFolder.id,
+        deletingFolderCounts.files,
+        deletingFolderCounts.notes,
+        deleteFolderMode
+      );
       if (selectedFolder === deletingFolder.id) setSelectedFolder('all');
-      onToast('success', `Deleted folder "${deletingFolder.name}".`);
+      onToast(
+        'success',
+        deleteFolderMode === 'delete_all' &&
+          (deletingFolderCounts.files.length > 0 || deletingFolderCounts.notes.length > 0)
+          ? `Permanently deleted folder "${deletingFolder.name}" and its contents.`
+          : `Deleted folder "${deletingFolder.name}".`
+      );
       setDeletingFolder(null);
     } catch (err) {
       setDeleteFolderError(err instanceof Error ? err.message : 'Unable to delete folder.');
@@ -539,6 +558,7 @@ export function MyFilesModule({
                         type="button"
                         onClick={() => {
                           setDeleteFolderError('');
+                          setDeleteFolderMode('unfile');
                           setDeletingFolder(folder);
                         }}
                         aria-label={`Delete folder ${folder.name}`}
@@ -1103,21 +1123,129 @@ export function MyFilesModule({
         )}
       </DashboardModal>
 
-      {/* DELETE FOLDER CONFIRM MODAL */}
-      <ConfirmModal
+      {/* DELETE FOLDER CONFIRM MODAL (Checks files & notes inside to prevent accidental loss) */}
+      <DashboardModal
         open={deletingFolder !== null}
         title="Delete Folder"
-        description={
-          deletingFolder
-            ? `Delete folder "${deletingFolder.name}"? Any files or notes assigned to this folder will remain safely intact and move to Unfiled.`
-            : ''
-        }
-        confirmLabel="Delete Folder"
+        subtitle={deletingFolder?.name}
+        onClose={() => setDeletingFolder(null)}
         busy={deleteFolderBusy}
-        error={deleteFolderError}
-        onConfirm={handleDeleteFolderConfirm}
-        onCancel={() => setDeletingFolder(null)}
-      />
+        maxWidthClass="max-w-lg"
+      >
+        {deletingFolder && (
+          <div className="space-y-4">
+            {deleteFolderError && (
+              <div className="p-3 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
+                {deleteFolderError}
+              </div>
+            )}
+
+            {deletingFolderCounts.files.length > 0 || deletingFolderCounts.notes.length > 0 ? (
+              <>
+                <div className="p-3.5 bg-[#FFFBEB] border border-[#F59E0B] text-xs text-[#92400E] leading-relaxed">
+                  <strong>Folder is not empty:</strong> &ldquo;{deletingFolder.name}&rdquo; currently
+                  contains{' '}
+                  <strong>
+                    {deletingFolderCounts.files.length}{' '}
+                    {deletingFolderCounts.files.length === 1 ? 'file' : 'files'}
+                  </strong>{' '}
+                  and{' '}
+                  <strong>
+                    {deletingFolderCounts.notes.length}{' '}
+                    {deletingFolderCounts.notes.length === 1 ? 'note' : 'notes'}
+                  </strong>
+                  . Choose how to handle these items before deleting the folder:
+                </div>
+
+                <div className="space-y-2.5 text-xs">
+                  <label
+                    className={`flex items-start gap-3 p-3.5 border cursor-pointer ${
+                      deleteFolderMode === 'unfile'
+                        ? 'border-[#0B192C] bg-[#FAF8F3]'
+                        : 'border-[#E5DFD3] bg-white'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="delete-folder-mode"
+                      checked={deleteFolderMode === 'unfile'}
+                      onChange={() => setDeleteFolderMode('unfile')}
+                      className="mt-0.5 accent-[#0B192C]"
+                    />
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-[#0B192C]">
+                        Move contents to Unfiled &amp; delete folder (Recommended)
+                      </div>
+                      <div className="text-[#5B6676]">
+                        Keeps all uploaded files in Firebase Storage and all notes intact under Unfiled.
+                      </div>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`flex items-start gap-3 p-3.5 border cursor-pointer ${
+                      deleteFolderMode === 'delete_all'
+                        ? 'border-[#991B1B] bg-[#FEF2F2]'
+                        : 'border-[#E5DFD3] bg-white'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="delete-folder-mode"
+                      checked={deleteFolderMode === 'delete_all'}
+                      onChange={() => setDeleteFolderMode('delete_all')}
+                      className="mt-0.5 accent-[#991B1B]"
+                    />
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-[#991B1B]">
+                        Permanently delete folder AND all {deletingFolderCounts.files.length} files &amp;{' '}
+                        {deletingFolderCounts.notes.length} notes inside
+                      </div>
+                      <div className="text-[#7F1D1D]">
+                        Removes associated Firestore records and Firebase Storage binaries permanently.
+                      </div>
+                    </div>
+                  </label>
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-[#333D4B] leading-relaxed">
+                Folder &ldquo;{deletingFolder.name}&rdquo; is empty (0 files, 0 notes). Delete this
+                folder from Firestore?
+              </p>
+            )}
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={deleteFolderBusy}
+                onClick={() => setDeletingFolder(null)}
+                className="px-4 py-2 text-xs border border-[#D8D0C1] text-[#333D4B] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteFolderBusy}
+                onClick={() => void handleDeleteFolderConfirm()}
+                className={`px-5 py-2 text-xs font-semibold cursor-pointer disabled:opacity-60 ${
+                  deleteFolderMode === 'delete_all' &&
+                  (deletingFolderCounts.files.length > 0 || deletingFolderCounts.notes.length > 0)
+                    ? 'bg-[#991B1B] text-white hover:bg-[#7F1D1D]'
+                    : 'bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845]'
+                }`}
+              >
+                {deleteFolderBusy
+                  ? 'Deleting...'
+                  : deleteFolderMode === 'delete_all' &&
+                      (deletingFolderCounts.files.length > 0 || deletingFolderCounts.notes.length > 0)
+                    ? 'Delete Folder & Contents'
+                    : 'Delete Folder'}
+              </button>
+            </div>
+          </div>
+        )}
+      </DashboardModal>
 
       {/* DELETE FILE CONFIRM MODAL */}
       <ConfirmModal

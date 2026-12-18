@@ -8,15 +8,23 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Newspaper,
   NotebookPen,
   Shield,
   ShieldCheck,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
 import { BRAND } from '../lib/constants';
 import { apiRequest } from '../lib/api';
 import { auth } from '../lib/firebase';
+import {
+  fetchFounderEditorApplicationsViaFirestore,
+  fetchFounderManuscriptsViaFirestore,
+  fetchFounderTeamMembersViaFirestore,
+  fetchFounderUsersFallbackViaFirestore,
+} from '../lib/editorialService';
 import { applySeoMetadata } from '../lib/seo';
 import {
   ensureWorkspaceUserProfile,
@@ -38,7 +46,9 @@ import { FounderAccessGate } from '../components/founder/FounderAccessGate';
 import { FounderOverviewPanel } from '../components/founder/FounderOverviewPanel';
 import { FounderUsersPanel } from '../components/founder/FounderUsersPanel';
 import { FounderManuscriptsPanel } from '../components/founder/FounderManuscriptsPanel';
+import { FounderEditorApplicationsPanel } from '../components/founder/FounderEditorApplicationsPanel';
 import { FounderPublicationsPanel } from '../components/founder/FounderPublicationsPanel';
+import { FounderPublishingPanel } from '../components/founder/FounderPublishingPanel';
 import { FounderTeamPanel } from '../components/founder/FounderTeamPanel';
 import { FounderWebsiteSettingsPanel } from '../components/founder/FounderWebsiteSettingsPanel';
 import { FounderActivityLogsPanel } from '../components/founder/FounderActivityLogsPanel';
@@ -104,12 +114,54 @@ export function FounderDashboard() {
       setOverviewIamError(false);
     } catch (err) {
       const formatted = formatFounderApiError(err);
+      if (formatted.isIamUnavailable && isVerifiedFounder) {
+        try {
+          const [msList, appList, teamList, userList] = await Promise.all([
+            fetchFounderManuscriptsViaFirestore().catch(() => []),
+            fetchFounderEditorApplicationsViaFirestore().catch(() => []),
+            fetchFounderTeamMembersViaFirestore().catch(() => []),
+            fetchFounderUsersFallbackViaFirestore().catch(() => []),
+          ]);
+          const publishedCount = msList.filter((m) => m.status === 'published').length;
+          const pendingSubmissionsCount = msList.filter((m) =>
+            [
+              'pending_review',
+              'submitted',
+              'under_review',
+              'revision_required',
+              'editor_recommended',
+              'accepted',
+            ].includes(m.status)
+          ).length;
+          const pendingAppsCount = appList.filter(
+            (a) => a.status === 'pending' || a.status === 'additional_info_required'
+          ).length;
+          const authorsCount = userList.filter((u) => u.role === 'author').length;
+          setStats({
+            totalUsers: userList.length,
+            totalAuthors: authorsCount,
+            totalManuscripts: msList.length,
+            totalPublishedArticles: publishedCount,
+            totalPendingSubmissions: pendingSubmissionsCount,
+            totalTeamMembers: teamList.length,
+            totalEditorApplications: appList.length,
+            pendingEditorApplications: pendingAppsCount,
+            totalFiles: wsFiles.length,
+            totalNotes: wsNotes.length,
+          });
+          setOverviewError('');
+          setOverviewIamError(false);
+          return;
+        } catch {
+          // Fall through to IAM banner if Firestore fallback fails
+        }
+      }
       setOverviewError(formatted.message);
       setOverviewIamError(formatted.isIamUnavailable);
     } finally {
       setOverviewLoading(false);
     }
-  }, [isVerifiedFounder]);
+  }, [isVerifiedFounder, wsFiles.length, wsNotes.length]);
 
   useEffect(() => {
     if (isVerifiedFounder) {
@@ -242,10 +294,21 @@ export function FounderDashboard() {
           count: stats?.totalManuscripts,
         },
         {
+          id: 'editor_applications',
+          label: 'Editor Applications',
+          icon: <UserCheck size={15} />,
+          count: stats?.pendingEditorApplications,
+        },
+        {
           id: 'publications',
           label: 'Publications',
           icon: <BookOpen size={15} />,
           count: stats?.totalPublishedArticles,
+        },
+        {
+          id: 'blogs_news',
+          label: 'Blogs & News',
+          icon: <Newspaper size={15} />,
         },
         {
           id: 'team',
@@ -441,9 +504,25 @@ export function FounderDashboard() {
 
           {tab === 'users' && <FounderUsersPanel onToast={showNotice} />}
 
-          {tab === 'manuscripts' && <FounderManuscriptsPanel onToast={showNotice} />}
+          {tab === 'manuscripts' && (
+            <FounderManuscriptsPanel
+              onToast={showNotice}
+              onUpdated={() => void loadOverview()}
+            />
+          )}
+
+          {tab === 'editor_applications' && (
+            <FounderEditorApplicationsPanel
+              onToast={showNotice}
+              onUpdated={() => void loadOverview()}
+            />
+          )}
 
           {tab === 'publications' && <FounderPublicationsPanel onToast={showNotice} />}
+
+          {tab === 'blogs_news' && (
+            <FounderPublishingPanel onNavigate={navigate} onToast={showNotice} />
+          )}
 
           {tab === 'team' && <FounderTeamPanel onToast={showNotice} />}
 

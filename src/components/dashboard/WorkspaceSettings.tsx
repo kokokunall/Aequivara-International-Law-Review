@@ -153,7 +153,7 @@ export function WorkspaceSettings({
         <ProfileSettingsPanel
           heading="Author / Publisher Biography & Profile Photograph"
           description="Your saved author biography pre-fills your manuscript submissions and appears in the “About the Author” box on your published articles."
-          publicVisibilityNote="Whenever your submitted research paper, legal article, or blog is published on JurisNova Law Review, your Author Bio and photograph are displayed alongside your work."
+          publicVisibilityNote="Whenever your submitted research paper, legal article, or blog is published on Aequivara International Law Review, your Author Bio and photograph are displayed alongside your work."
         />
       ) : (
         <section className="bg-white border border-[#E5DFD3] p-6 text-xs text-[#5B6676]">

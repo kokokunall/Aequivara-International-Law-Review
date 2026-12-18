@@ -9,7 +9,7 @@ const UPI_QR_SRC = resolveAssetUrl(BRAND.upiQrImage);
 export function PaymentCheckoutPanel({
   platformCount = 7,
   paymentInstructions,
-  paymentNote = 'JNLR External Visibility Assistance',
+  paymentNote = 'AILR External Visibility Assistance',
   compact = false,
 }: {
   platformCount?: number;
@@ -123,7 +123,7 @@ export function PaymentCheckoutPanel({
               For direct Bank Account / IFSC details for NEFT/RTGS, email{' '}
               <a
                 href={`mailto:${BRAND.defaultEditorialEmail}?subject=${encodeURIComponent(
-                  'Bank Transfer Details Request — JurisNova Law Review'
+                  'Bank Transfer Details Request — Aequivara International Law Review'
                 )}`}
                 className="underline text-[#0B192C] font-medium"
               >

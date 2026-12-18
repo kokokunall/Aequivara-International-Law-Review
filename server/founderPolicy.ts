@@ -31,9 +31,11 @@ export type GovernanceTeamRole = (typeof TEAM_ROLES)[number];
 
 export const MANUSCRIPT_STATUSES = [
   'draft',
+  'pending_review',
   'submitted',
   'under_review',
   'revision_required',
+  'editor_recommended',
   'accepted',
   'rejected',
   'published',
@@ -48,7 +50,27 @@ export type ManuscriptAction =
   | 'accept'
   | 'reject'
   | 'publish'
-  | 'unpublish';
+  | 'unpublish'
+  | 'add_note';
+
+export const EDITOR_APPLICATION_STATUSES = [
+  'pending',
+  'additional_info_required',
+  'accepted',
+  'rejected',
+] as const;
+
+export type GovernanceEditorApplicationStatus = (typeof EDITOR_APPLICATION_STATUSES)[number];
+
+export type EditorApplicationAction = 'accept' | 'reject' | 'request_info' | 'comment';
+
+export const ASSIGNABLE_EDITOR_ROLES = ['editor', 'managing_editor', 'reviewer'] as const;
+export type AssignableEditorRole = (typeof ASSIGNABLE_EDITOR_ROLES)[number];
+
+export type EditorManuscriptRecommendationAction =
+  | 'under_review'
+  | 'revision_required'
+  | 'editor_recommended';
 
 export interface DecodedTokenClaimsLike {
   uid?: string;
@@ -68,6 +90,13 @@ export function isFounderIdentity(claims: DecodedTokenClaimsLike | null | undefi
   if (!isDesignatedFounderEmail(claims.email)) return false;
   if (claims.email_verified !== true) return false;
   return claims.founder === true;
+}
+
+export function isAuthorizedEditorClaims(claims: DecodedTokenClaimsLike | null | undefined): boolean {
+  if (!claims) return false;
+  if (isFounderIdentity(claims)) return true;
+  const role = String(claims.role || '').trim();
+  return (ASSIGNABLE_EDITOR_ROLES as readonly string[]).includes(role);
 }
 
 export function sanitizePermissions(perms: unknown): EditorialPermission[] {
@@ -151,15 +180,20 @@ export function resolveManuscriptDecision(input: {
   nextStatus: GovernanceManuscriptStatus;
   shouldPublishArticle: boolean;
   shouldUnpublishArticle: boolean;
+  setsDecisionTimestamp: boolean;
   historySummary: string;
 } {
   const noteSuffix = input.reviewNotes?.trim() ? ` — ${input.reviewNotes.trim().slice(0, 240)}` : '';
   switch (input.action) {
     case 'assign_editor':
       return {
-        nextStatus: input.currentStatus === 'submitted' ? 'under_review' : input.currentStatus,
+        nextStatus:
+          input.currentStatus === 'submitted' || input.currentStatus === 'pending_review'
+            ? 'under_review'
+            : input.currentStatus,
         shouldPublishArticle: false,
         shouldUnpublishArticle: false,
+        setsDecisionTimestamp: false,
         historySummary: `Editor assigned${noteSuffix}`,
       };
     case 'review':
@@ -167,13 +201,15 @@ export function resolveManuscriptDecision(input: {
         nextStatus: 'under_review',
         shouldPublishArticle: false,
         shouldUnpublishArticle: false,
-        historySummary: `Moved to editorial review${noteSuffix}`,
+        setsDecisionTimestamp: false,
+        historySummary: `Marked Under Review${noteSuffix}`,
       };
     case 'request_revision':
       return {
         nextStatus: 'revision_required',
         shouldPublishArticle: false,
         shouldUnpublishArticle: false,
+        setsDecisionTimestamp: true,
         historySummary: `Revisions requested${noteSuffix}`,
       };
     case 'accept':
@@ -181,6 +217,7 @@ export function resolveManuscriptDecision(input: {
         nextStatus: 'accepted',
         shouldPublishArticle: false,
         shouldUnpublishArticle: false,
+        setsDecisionTimestamp: true,
         historySummary: `Manuscript accepted${noteSuffix}`,
       };
     case 'reject':
@@ -188,6 +225,7 @@ export function resolveManuscriptDecision(input: {
         nextStatus: 'rejected',
         shouldPublishArticle: false,
         shouldUnpublishArticle: true,
+        setsDecisionTimestamp: true,
         historySummary: `Manuscript rejected${noteSuffix}`,
       };
     case 'publish':
@@ -195,6 +233,7 @@ export function resolveManuscriptDecision(input: {
         nextStatus: 'published',
         shouldPublishArticle: true,
         shouldUnpublishArticle: false,
+        setsDecisionTimestamp: true,
         historySummary: `Approved and published${noteSuffix}`,
       };
     case 'unpublish':
@@ -202,9 +241,232 @@ export function resolveManuscriptDecision(input: {
         nextStatus: 'accepted',
         shouldPublishArticle: false,
         shouldUnpublishArticle: true,
+        setsDecisionTimestamp: true,
         historySummary: `Unpublished from public catalogue${noteSuffix}`,
       };
+    case 'add_note':
+      return {
+        nextStatus: input.currentStatus,
+        shouldPublishArticle: false,
+        shouldUnpublishArticle: false,
+        setsDecisionTimestamp: false,
+        historySummary: 'Confidential internal editorial note recorded.',
+      };
   }
+}
+
+export function resolveEditorApplicationDecision(input: {
+  applicantEmail: string;
+  currentStatus: GovernanceEditorApplicationStatus;
+  action: unknown;
+  assignedRole?: unknown;
+  assignedPermissions?: unknown;
+  applicantNote?: unknown;
+  internalComment?: unknown;
+}):
+  | {
+      ok: true;
+      nextStatus: GovernanceEditorApplicationStatus;
+      grantEditorRole: AssignableEditorRole | null;
+      permissions: EditorialPermission[];
+      applicantNote: string;
+      internalComment: string;
+      setsDecisionTimestamp: boolean;
+      notifyApplicant: boolean;
+      historySummary: string;
+    }
+  | { ok: false; error: string } {
+  const actionStr = String(input.action || '').trim() as EditorApplicationAction;
+  if (!['accept', 'reject', 'request_info', 'comment'].includes(actionStr)) {
+    return {
+      ok: false,
+      error: 'Invalid editorial application action. Allowed: accept, reject, request_info, comment.',
+    };
+  }
+
+  if (isDesignatedFounderEmail(input.applicantEmail)) {
+    return {
+      ok: false,
+      error: 'The designated Founder account cannot be processed as a subordinate editorial applicant.',
+    };
+  }
+
+  const applicantNote = String(input.applicantNote || '').trim().slice(0, 2000);
+  const internalComment = String(input.internalComment || '').trim().slice(0, 3000);
+
+  if (actionStr === 'accept') {
+    const rawRole = String(input.assignedRole || 'editor').trim();
+    if (rawRole.toLowerCase() === 'founder' || rawRole.toLowerCase() === 'owner') {
+      return {
+        ok: false,
+        error: 'Founder privileges cannot be granted through editorial board onboarding.',
+      };
+    }
+    if (!(ASSIGNABLE_EDITOR_ROLES as readonly string[]).includes(rawRole)) {
+      return {
+        ok: false,
+        error: `Assigned editorial role must be one of: ${ASSIGNABLE_EDITOR_ROLES.join(', ')}.`,
+      };
+    }
+    const permissions = sanitizePermissions(input.assignedPermissions);
+    const effectivePermissions: EditorialPermission[] =
+      permissions.length > 0 ? permissions : ['research_paper_editor', 'reviewer'];
+    return {
+      ok: true,
+      nextStatus: 'accepted',
+      grantEditorRole: rawRole as AssignableEditorRole,
+      permissions: effectivePermissions,
+      applicantNote,
+      internalComment,
+      setsDecisionTimestamp: true,
+      notifyApplicant: true,
+      historySummary: `Application accepted as ${rawRole.replace('_', ' ')}`,
+    };
+  }
+
+  if (actionStr === 'reject') {
+    return {
+      ok: true,
+      nextStatus: 'rejected',
+      grantEditorRole: null,
+      permissions: [],
+      applicantNote,
+      internalComment,
+      setsDecisionTimestamp: true,
+      notifyApplicant: true,
+      historySummary: 'Application marked Not Selected (record retained in archive)',
+    };
+  }
+
+  if (actionStr === 'request_info') {
+    if (!applicantNote) {
+      return {
+        ok: false,
+        error: 'Please enter the specific clarification or information requested from the applicant.',
+      };
+    }
+    return {
+      ok: true,
+      nextStatus: 'additional_info_required',
+      grantEditorRole: null,
+      permissions: [],
+      applicantNote,
+      internalComment,
+      setsDecisionTimestamp: false,
+      notifyApplicant: true,
+      historySummary: 'Requested additional information from applicant',
+    };
+  }
+
+  if (!internalComment) {
+    return { ok: false, error: 'Internal comment text cannot be empty.' };
+  }
+  return {
+    ok: true,
+    nextStatus: input.currentStatus,
+    grantEditorRole: null,
+    permissions: [],
+    applicantNote: '',
+    internalComment,
+    setsDecisionTimestamp: false,
+    notifyApplicant: false,
+    historySummary: 'Confidential Founder review comment logged',
+  };
+}
+
+export function resolveEditorRecommendation(input: {
+  assignedEditorUid: string;
+  actorUid: string;
+  currentStatus: GovernanceManuscriptStatus;
+  recommendation: unknown;
+  authorFeedback?: unknown;
+  internalNote?: unknown;
+}):
+  | {
+      ok: true;
+      nextStatus: EditorManuscriptRecommendationAction;
+      authorFeedback: string;
+      internalNote: string;
+      notifyAuthor: boolean;
+      historySummary: string;
+    }
+  | { ok: false; error: string } {
+  if (!input.assignedEditorUid || input.assignedEditorUid !== input.actorUid) {
+    return {
+      ok: false,
+      error: 'Editors may review only manuscripts explicitly assigned to their account.',
+    };
+  }
+  if (input.currentStatus === 'published' || input.currentStatus === 'rejected') {
+    return {
+      ok: false,
+      error: 'Finalized manuscripts cannot be altered by an assigned editor.',
+    };
+  }
+
+  const rec = String(input.recommendation || '').trim() as EditorManuscriptRecommendationAction;
+  if (!['under_review', 'revision_required', 'editor_recommended'].includes(rec)) {
+    return {
+      ok: false,
+      error:
+        'Editors can mark Under Review, Request Revision, or Forward to Founder. Final publication decisions belong exclusively to the Founder.',
+    };
+  }
+
+  const authorFeedback = String(input.authorFeedback || '').trim().slice(0, 2000);
+  const internalNote = String(input.internalNote || '').trim().slice(0, 3000);
+
+  if (rec === 'revision_required' && !authorFeedback) {
+    return {
+      ok: false,
+      error: 'Author-visible revision guidance is required when requesting revisions.',
+    };
+  }
+
+  const historySummary =
+    rec === 'editor_recommended'
+      ? 'Assigned editor forwarded manuscript recommendation to Founder'
+      : rec === 'revision_required'
+        ? 'Assigned editor requested manuscript revision'
+        : 'Assigned editor marked manuscript Under Review';
+
+  return {
+    ok: true,
+    nextStatus: rec,
+    authorFeedback,
+    internalNote,
+    notifyAuthor: rec === 'revision_required',
+    historySummary,
+  };
+}
+
+export function buildNotificationRecord(input: {
+  recipientUid: string;
+  title: string;
+  message: string;
+  type: 'manuscript_decision' | 'editor_application_decision' | 'editorial_assignment' | 'system';
+  relatedRecordId: string;
+}): {
+  recipientUid: string;
+  title: string;
+  message: string;
+  type: 'manuscript_decision' | 'editor_application_decision' | 'editorial_assignment' | 'system';
+  relatedRecordId: string;
+  read: false;
+  createdAt: string;
+} {
+  if (!input.recipientUid.trim()) {
+    throw new Error('Notification requires recipientUid.');
+  }
+  return {
+    recipientUid: input.recipientUid.trim().slice(0, 128),
+    title: input.title.trim().slice(0, 180),
+    message: input.message.trim().slice(0, 1000),
+    type: input.type,
+    relatedRecordId: input.relatedRecordId.trim().slice(0, 128),
+    read: false,
+    createdAt: new Date().toISOString(),
+  };
 }
 
 export function validateTeamMemberInput(input: {
