@@ -292,7 +292,7 @@ export function EditorDashboard() {
                 className="w-full h-full object-cover"
               />
             ) : (
-              <AequivaraMonogram size={28} variant="navy" />
+              <AequivaraMonogram size={40} variant="navy" />
             )}
           </div>
           <div>

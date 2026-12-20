@@ -199,7 +199,7 @@ export function EditorialBoardPage() {
               className="w-full h-full object-cover"
             />
           ) : (
-            <AequivaraMonogram size={44} variant="navy" />
+            <AequivaraMonogram size={72} variant="navy" />
           )}
         </div>
         <div className="space-y-2.5">
@@ -335,7 +335,7 @@ export function FounderProfilePage() {
               />
             ) : (
               <div className="p-6 text-center space-y-4">
-                <AequivaraMonogram size={68} variant="navy" />
+                <AequivaraMonogram size={116} variant="navy" />
                 <div className="text-xs font-mono tracking-[0.2em] uppercase text-[#E8D9B5]">
                   {BRAND.founder}
                 </div>
@@ -440,15 +440,6 @@ export function FounderProfilePage() {
                   <ExternalLink size={14} />
                 </a>
               )}
-            </div>
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => navigate('/founder-console')}
-                className="px-4 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] editorial-transition cursor-pointer"
-              >
-                Open Private Founder Console
-              </button>
             </div>
           </div>
         </div>

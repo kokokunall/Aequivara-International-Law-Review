@@ -1,115 +1,48 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, Printer, X } from 'lucide-react';
 import { BRAND } from '../lib/constants';
 import type { JournalIssue, PaperSummary } from '../lib/api';
 import { downloadCertificatePdf, formatCertificateDate } from '../lib/certificatePdf';
 
+const LOGO_BASE = (() => {
+  const base = import.meta.env.BASE_URL || './';
+  return base.endsWith('/') ? base : `${base}/`;
+})();
+
 /**
- * Bespoke Aequivara International Law Review (AILR) Crest & Monogram.
- * Combines an architectural octagonal heritage seal, balanced Scales of Justice
- * (honoring the Latin root of equality and fairness), and an authoritative serif "A"
- * rendered in brushed gold and ivory.
+ * Official Aequivara International Law Review (AILR) circular emblem logo.
+ * Rendered from the transparent-edge cutout PNG with balanced shadow framing
+ * so the brushed gold rim stays crisp on dark navy, ivory, and white surfaces.
  */
 export function AequivaraMonogram({
   size = 40,
   variant = 'navy',
+  className = '',
 }: {
   size?: number;
   variant?: 'navy' | 'gold' | 'light';
+  className?: string;
 }) {
-  const uid = useId().replace(/:/g, '');
-  const outerFill =
-    variant === 'navy' ? '#07111F' : variant === 'gold' ? '#B89242' : '#FAF8F3';
-  const innerFill =
-    variant === 'navy' ? '#0B192C' : variant === 'gold' ? '#C8A45D' : '#FFFFFF';
-  const strokeMain = variant === 'light' ? '#0B192C' : '#FAF8F3';
-  const goldLight = variant === 'gold' ? '#0B192C' : '#F5E7C6';
-  const goldMid = variant === 'gold' ? '#0B192C' : '#C8A45D';
-  const goldDeep = variant === 'gold' ? '#07111F' : '#9C7932';
+  const src = `${LOGO_BASE}${size > 96 ? 'aequivara-logo.png' : 'aequivara-logo-256.png'}`;
+  const shadowClass =
+    variant === 'light'
+      ? 'drop-shadow-[0_2px_6px_rgba(11,25,44,0.22)]'
+      : variant === 'gold'
+        ? 'drop-shadow-[0_2px_8px_rgba(0,0,0,0.4)] ring-1 ring-[#0B192C]/25'
+        : 'drop-shadow-[0_2px_8px_rgba(0,0,0,0.38)]';
 
   return (
-    <svg
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
       width={size}
       height={size}
-      viewBox="0 0 64 64"
-      fill="none"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <defs>
-        <linearGradient id={`ailr-gold-${uid}`} x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor={goldLight} />
-          <stop offset="50%" stopColor={goldMid} />
-          <stop offset="100%" stopColor={goldDeep} />
-        </linearGradient>
-      </defs>
-
-      {/* Outer seal backdrop */}
-      <rect width="64" height="64" rx="8" fill={outerFill} />
-
-      {/* Architectural chamfered octagonal crest frame */}
-      <path
-        d="M11 6.5H53L57.5 11V53L53 57.5H11L6.5 53V11L11 6.5Z"
-        fill={innerFill}
-        stroke={`url(#ailr-gold-${uid})`}
-        strokeWidth="1.5"
-      />
-      <path
-        d="M14 10H50L54 14V50L50 54H14L10 50V14L14 10Z"
-        stroke={goldMid}
-        strokeOpacity="0.42"
-        strokeWidth="0.85"
-      />
-
-      {/* Classical balanced Scales of Justice crowning the crest */}
-      <line
-        x1="32"
-        y1="11.5"
-        x2="32"
-        y2="20.5"
-        stroke={`url(#ailr-gold-${uid})`}
-        strokeWidth="1.25"
-        strokeLinecap="round"
-      />
-      <circle cx="32" cy="11.5" r="1.55" fill={goldLight} />
-      <path
-        d="M18.2 16.4C23.2 15.2 27.6 16 32 16C36.4 16 40.8 15.2 45.8 16.4"
-        stroke={`url(#ailr-gold-${uid})`}
-        strokeWidth="1.25"
-        strokeLinecap="round"
-      />
-      <path d="M18.2 16.4L15.8 21.8H20.6L18.2 16.4Z" stroke={goldMid} strokeWidth="0.85" />
-      <path d="M45.8 16.4L43.4 21.8H48.2L45.8 16.4Z" stroke={goldMid} strokeWidth="0.85" />
-      <path d="M15 21.9C16 23.8 20.4 23.8 21.4 21.9" stroke={`url(#ailr-gold-${uid})`} strokeWidth="1.15" />
-      <path d="M42.6 21.9C43.6 23.8 48 23.8 49 21.9" stroke={`url(#ailr-gold-${uid})`} strokeWidth="1.15" />
-
-      {/* Architectural Serif Monogram: A (Equality, Equilibrium & Justice) */}
-      <path
-        d="M20.5 45L31.4 22.8H32.6L43.5 45"
-        stroke={strokeMain}
-        strokeWidth="2.65"
-        strokeLinejoin="miter"
-        strokeLinecap="square"
-      />
-      {/* Balanced gold crossbar representing equal scales */}
-      <line
-        x1="25"
-        y1="37.4"
-        x2="39"
-        y2="37.4"
-        stroke={`url(#ailr-gold-${uid})`}
-        strokeWidth="1.8"
-        strokeLinecap="square"
-      />
-      {/* Classical serif footers */}
-      <line x1="17.2" y1="45" x2="24" y2="45" stroke={goldLight} strokeWidth="1.25" strokeLinecap="square" />
-      <line x1="40" y1="45" x2="46.8" y2="45" stroke={goldLight} strokeWidth="1.25" strokeLinecap="square" />
-      <circle cx="32" cy="31.5" r="1.25" fill={goldLight} />
-
-      {/* Architectural Pedestal Rule */}
-      <line x1="15.5" y1="49.2" x2="48.5" y2="49.2" stroke={`url(#ailr-gold-${uid})`} strokeWidth="1.1" />
-      <line x1="23" y1="51.6" x2="41" y2="51.6" stroke={goldMid} strokeOpacity="0.65" strokeWidth="0.8" />
-    </svg>
+      draggable={false}
+      decoding="async"
+      className={`rounded-full object-contain shrink-0 select-none ${shadowClass} ${className}`}
+      style={{ width: size, height: size }}
+    />
   );
 }
 
@@ -153,7 +86,7 @@ export function JournalCover({
       </div>
 
       <div className="relative z-10 pl-3 my-6 space-y-4">
-        <AequivaraMonogram size={compact ? 46 : 58} variant="navy" />
+        <AequivaraMonogram size={compact ? 60 : 80} variant="navy" />
         <div>
           <p className="text-[11px] tracking-[0.24em] text-[#C8A45D] uppercase font-sans">
             {BRAND.publisher}
@@ -308,7 +241,7 @@ export function PublicationCertificateModal({
 
               {/* Crest & Journal Masthead */}
               <div className="flex flex-col items-center space-y-2.5">
-                <AequivaraMonogram size={60} variant="navy" />
+                <AequivaraMonogram size={88} variant="light" />
                 <div>
                   <p className="text-[10px] sm:text-[11px] tracking-[0.26em] text-[#9C7932] uppercase font-sans font-semibold">
                     {BRAND.publisher}

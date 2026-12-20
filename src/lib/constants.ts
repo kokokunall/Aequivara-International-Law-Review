@@ -16,6 +16,8 @@ export const BRAND = {
   upiId: 'kunalgameing20050830@oksbi',
   upiPayeeName: 'Kunal Koko',
   upiQrImage: '/assets/aistudio/WhatsApp_Image_2026-12-14_at_00.08.43_a56f5925.jpeg',
+  linkedinUrl: 'https://www.linkedin.com/company/aequivara-international-law-review',
+  instagramUrl: 'https://www.instagram.com/aequivara.lawreview',
 } as const;
 
 export type PublicationTier = 'free_website' | 'paid_visibility';

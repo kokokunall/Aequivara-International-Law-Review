@@ -106,7 +106,7 @@ export function ProfileSettingsPanel({
               />
             ) : (
               <div className="p-5 text-center space-y-3">
-                <AequivaraMonogram size={52} variant="navy" />
+                <AequivaraMonogram size={88} variant="navy" className="mx-auto" />
                 <div className="text-[11px] font-mono uppercase tracking-widest text-[#E8D9B5]">
                   {user.fullName}
                 </div>

@@ -18,7 +18,6 @@ const SITE_PAGES_INDEX = [
   { label: 'Publication Charges (Free Website / Paid Platforms)', to: '/publication-charges', keywords: 'fees charges free paid payment' },
   { label: 'Editorial Board', to: '/editorial-board', keywords: 'editorial board editors reviewers' },
   { label: 'Apply for Editorial Position', to: '/apply-editor', keywords: 'apply editor join board' },
-  { label: 'Founder Console', to: '/founder-console', keywords: 'founder console admin dashboard portal' },
   { label: 'Founder & Publisher — Kunal Koko', to: '/founder', keywords: 'founder publisher kunal koko legal publications' },
   { label: 'About Aequivara International Law Review', to: '/about', keywords: 'about mission identity aequivara' },
   { label: 'Aims & Scope (15 Legal Categories)', to: '/aims-and-scope', keywords: 'aims scope categories constitutional corporate' },
@@ -147,7 +146,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   if (loadingBootstrap && !bootstrap) {
     return (
       <div className="min-h-screen bg-[#0B192C] text-[#FAF8F3] flex flex-col items-center justify-center p-6">
-        <AequivaraMonogram size={60} variant="navy" />
+        <AequivaraMonogram size={88} variant="navy" />
         <p className="font-serif text-2xl tracking-wide mt-5">{BRAND.fullName}</p>
         <p className="text-xs tracking-[0.22em] text-[#C8A45D] uppercase mt-2">
           {BRAND.tagline}
@@ -190,13 +189,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
               Editorial Board
             </a>
             <a
-              href={resolveHref('/founder-console')}
-              onClick={(e) => handleLink(e, '/founder-console')}
-              className="text-[#E8D9B5] hover:text-[#FAF8F3] editorial-transition whitespace-nowrap font-medium"
-            >
-              Founder Console
-            </a>
-            <a
               href={`mailto:${editorialEmail}`}
               className="hidden lg:inline text-[#94A3B8] hover:text-[#FAF8F3] editorial-transition whitespace-nowrap"
             >
@@ -225,7 +217,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             className="flex items-center gap-3 whitespace-nowrap shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C8A45D]"
             aria-label="Aequivara International Law Review Home"
           >
-            <AequivaraMonogram size={36} variant="navy" />
+            <AequivaraMonogram size={44} variant="navy" />
             <span className="font-serif text-xl sm:text-2xl font-semibold tracking-[0.09em] text-[#FAF8F3]">
               {BRAND.shortName}
             </span>
@@ -305,7 +297,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
               { label: 'Editorial Board', to: '/editorial-board' },
               { label: 'About Aequivara', to: '/about' },
               { label: 'Author Guidelines', to: '/author-guidelines' },
-              { label: 'Founder Console', to: '/founder-console' },
             ].map((item) => (
               <a
                 key={item.to}
@@ -515,7 +506,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 pb-12 border-b border-white/10">
             <div className="lg:col-span-2 space-y-4">
               <div className="flex items-center gap-3.5">
-                <AequivaraMonogram size={48} variant="navy" />
+                <AequivaraMonogram size={68} variant="navy" />
                 <div>
                   <div className="font-serif text-lg sm:text-xl font-semibold tracking-wide text-[#FAF8F3]">
                     {BRAND.fullName.toUpperCase()} ({BRAND.abbreviation})
@@ -621,7 +612,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   ['Retraction Policy', '/retraction-policy'],
                   ['Privacy Policy', '/privacy-policy'],
                   ['Terms & Conditions', '/terms'],
-                  ['Founder Console', '/founder-console'],
                   ['Contact Us', '/contact'],
                 ].map(([label, to]) => (
                   <li key={to}>
@@ -642,19 +632,56 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <p>
               © {new Date().getFullYear()} {BRAND.fullName} ({BRAND.abbreviation}) · {BRAND.publisher}. All rights reserved.
             </p>
-            <div className="flex items-center gap-5">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
               <a
-                href={resolveHref('/founder-console')}
-                onClick={(e) => handleLink(e, '/founder-console')}
-                className="text-[#C8A45D] hover:text-[#E8D9B5] editorial-transition font-medium"
+                href={BRAND.linkedinUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Aequivara International Law Review on LinkedIn"
+                className="inline-flex items-center gap-2 px-3 py-1.5 border border-[#C8A45D]/40 bg-[#0B192C]/80 text-[#E8D9B5] hover:text-[#FAF8F3] hover:border-[#C8A45D] editorial-transition font-medium"
               >
-                Founder Console
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                  className="shrink-0"
+                >
+                  <path d="M19 3A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3H19ZM8.34 17V10.67H6.22V17H8.34ZM7.28 9.79C8.02 9.79 8.48 9.3 8.48 8.69C8.47 8.07 8.02 7.59 7.29 7.59C6.57 7.59 6.09 8.07 6.09 8.69C6.09 9.3 6.55 9.79 7.27 9.79H7.28ZM17.91 17V13.38C17.91 11.44 16.87 10.54 15.49 10.54C14.37 10.54 13.87 11.16 13.59 11.59V10.67H11.47C11.5 11.27 11.47 17 11.47 17H13.59V13.46C13.59 13.27 13.6 13.08 13.66 12.95C13.81 12.57 14.16 12.18 14.74 12.18C15.5 12.18 15.8 12.76 15.8 13.6V17H17.91Z" />
+                </svg>
+                <span>LinkedIn</span>
+              </a>
+              <a
+                href={BRAND.instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Aequivara International Law Review on Instagram"
+                className="inline-flex items-center gap-2 px-3 py-1.5 border border-[#C8A45D]/40 bg-[#0B192C]/80 text-[#E8D9B5] hover:text-[#FAF8F3] hover:border-[#C8A45D] editorial-transition font-medium"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="shrink-0"
+                >
+                  <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                  <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                </svg>
+                <span>Instagram</span>
               </a>
               {user && (
                 <button
                   type="button"
                   onClick={logout}
-                  className="hover:text-[#E8D9B5] underline cursor-pointer"
+                  className="hover:text-[#E8D9B5] underline cursor-pointer ml-1"
                 >
                   Sign Out ({user.email})
                 </button>

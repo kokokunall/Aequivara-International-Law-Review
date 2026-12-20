@@ -699,7 +699,7 @@ export function HomePage() {
                   />
                 ) : (
                   <div className="text-center p-2 space-y-2">
-                    <AequivaraMonogram size={48} variant="navy" />
+                    <AequivaraMonogram size={68} variant="navy" className="mx-auto" />
                     <span className="block font-mono text-[10px] tracking-widest text-[#E8D9B5] uppercase">
                       Founder
                     </span>

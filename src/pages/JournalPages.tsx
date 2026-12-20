@@ -877,7 +877,7 @@ export function PaperDetailPage({ slug }: { slug: string }) {
       <div className="bg-white border border-[#E5DFD3] p-8 sm:p-12">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b-2 border-[#0B192C]">
           <div className="flex items-center gap-3">
-            <AequivaraMonogram size={40} variant="navy" />
+            <AequivaraMonogram size={56} variant="light" />
             <div>
               <div className="font-serif text-lg font-semibold text-[#0B192C]">
                 {BRAND.fullName} ({BRAND.abbreviation})

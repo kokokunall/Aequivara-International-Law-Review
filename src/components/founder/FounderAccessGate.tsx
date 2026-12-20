@@ -52,7 +52,7 @@ export function FounderAccessGate({
   if (!authReady) {
     return (
       <div className="max-w-lg mx-auto px-4 py-20 text-center space-y-3">
-        <AequivaraMonogram size={44} variant="navy" />
+        <AequivaraMonogram size={68} variant="light" className="mx-auto" />
         <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#5B6676]">
           Verifying Firebase Authentication &amp; Claims...
         </p>
@@ -299,7 +299,7 @@ export function FounderAccessGate({
       <div className="bg-white border border-[#C8A45D] p-8 sm:p-10 space-y-6">
         <div className="text-center space-y-2.5 border-b border-[#E5DFD3] pb-5">
           <div className="flex justify-center">
-            <AequivaraMonogram size={48} variant="navy" />
+            <AequivaraMonogram size={76} variant="light" />
           </div>
           <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#9C7932]">
             Restricted Administrative Portal
