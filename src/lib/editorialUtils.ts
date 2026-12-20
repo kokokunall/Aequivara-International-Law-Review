@@ -1,4 +1,5 @@
 import { LEGAL_CATEGORIES } from './constants';
+import { extractManuscriptPlainText } from './manuscriptHtml';
 import type {
   CvExperienceEntry,
   CvPublicationEntry,
@@ -198,19 +199,9 @@ export function countManuscriptMetrics(content: string): {
   characterCount: number;
   readingMinutes: number;
 } {
-  const normalized = content.replace(/\r\n/g, '\n');
-  const stripped = normalized
-    .replace(/^#{1,3}\s+/gm, '')
-    .replace(/^>\s+/gm, '')
-    .replace(/^[-*]\s+/gm, '')
-    .replace(/^\d+\.\s+/gm, '')
-    .replace(/\*\*(.*?)\*\*/g, '$1')
-    .replace(/__(.*?)__/g, '$1')
-    .replace(/\*(.*?)\*/g, '$1')
-    .trim();
-
-  const words = stripped ? stripped.split(/\s+/).filter(Boolean).length : 0;
-  const characterCount = normalized.trim().length;
+  const plain = extractManuscriptPlainText(content);
+  const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
+  const characterCount = plain.length;
   const readingMinutes = words === 0 ? 0 : Math.max(1, Math.ceil(words / 220));
   return {
     wordCount: words,
