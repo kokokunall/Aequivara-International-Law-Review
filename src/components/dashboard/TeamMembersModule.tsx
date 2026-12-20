@@ -8,7 +8,6 @@ import {
   MailCheck,
   Pencil,
   Search,
-  ShieldCheck,
   Trash2,
   UserPlus,
   X,
@@ -229,7 +228,7 @@ export function TeamMembersModule({
       });
       onToast(
         'success',
-        `Invitation recorded in Firestore (${created.invitationId}) for ${validated.name}.`
+        `Invitation recorded (${created.invitationId}) for ${validated.name}.`
       );
       setInviteOpen(false);
       setInviteName('');
@@ -254,7 +253,7 @@ export function TeamMembersModule({
       });
       onToast(
         'success',
-        `Accepted invitation from ${inv.ownerName} (${inv.role}) in Firestore.`
+        `Accepted invitation from ${inv.ownerName} (${inv.role}).`
       );
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Unable to accept invitation.');
@@ -373,7 +372,7 @@ export function TeamMembersModule({
     setRemoveError('');
     try {
       await removeWorkspaceTeamMember(uid, removingMember);
-      onToast('success', `Removed ${removingMember.name} and linked invitation from Firestore.`);
+      onToast('success', `Removed ${removingMember.name} and linked invitation.`);
       setRemovingMember(null);
     } catch (err) {
       setRemoveError(err instanceof Error ? err.message : 'Unable to remove member.');
@@ -392,7 +391,7 @@ export function TeamMembersModule({
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#9C7932]">
-                Invitation Saved in Firestore (`teamInvitations`)
+                Invitation Saved
               </div>
               <h3 className="font-serif text-lg font-semibold text-[#0B192C] mt-0.5">
                 Share Credentials with {createdInvitationDetails.inviteeEmail}
@@ -597,33 +596,11 @@ export function TeamMembersModule({
         </section>
       )}
 
-      {/* Honest Security & Invitation Architecture Notice */}
-      <div className="bg-[#FAF8F3] border border-[#E5DFD3] p-4 flex items-start gap-3 text-xs text-[#333D4B]">
-        <ShieldCheck size={16} className="text-[#0B192C] shrink-0 mt-0.5" />
-        <div className="space-y-1 leading-relaxed">
-          <p className="font-semibold text-[#0B192C]">
-            Firestore-Verified Invitation &amp; Tenant Isolation Model
-          </p>
-          <p>
-            Every invitation writes a scoped collaborator record to{' '}
-            <code className="font-mono">users/{'{uid}'}/teamMembers</code> and a token-protected,
-            7-day expiring invitation record to{' '}
-            <code className="font-mono">teamInvitations/{'{invitationId}'}</code>. Only the
-            authenticated invitee matching the invited email address may accept or decline.{' '}
-            {capabilities.smtpConfigured
-              ? 'Email delivery is enabled via server SMTP.'
-              : 'No automated email is sent unless server SMTP is configured; copy the Invitation ID and Security Token or ask collaborators to sign in with the invited email.'}{' '}
-            Private <code className="font-mono">files</code> and <code className="font-mono">notes</code>{' '}
-            remain strictly isolated to your authenticated UID unless explicitly shared.
-          </p>
-        </div>
-      </div>
-
       {/* Workspace Owner Card */}
       <div className="bg-white border border-[#E5DFD3] p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#9C7932]">
-            Workspace Owner (Verified by Firebase Auth UID)
+            Workspace Owner
           </div>
           <div className="font-serif text-xl font-semibold text-[#0B192C]">{ownerName}</div>
           <div className="text-xs font-mono text-[#5B6676]">{ownerEmail}</div>
@@ -836,9 +813,8 @@ export function TeamMembersModule({
           <div className="p-3 bg-[#FAF8F3] border border-[#E5DFD3] flex items-start gap-2.5 text-[11px] text-[#333D4B]">
             <Info size={14} className="text-[#9C7932] shrink-0 mt-0.5" />
             <span>
-              Creates a <strong>pending</strong> invitation in Firestore (`teamInvitations`) with a
-              7-day expiry and verification token. No automated email is sent unless server SMTP is
-              configured.
+              Creates a <strong>pending</strong> invitation with a 7-day expiry and verification
+              token. No automated email is sent unless server SMTP is configured.
             </span>
           </div>
 
@@ -895,9 +871,6 @@ export function TeamMembersModule({
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-[#5B6676] mt-1">
-              Owner and Admin roles are protected by Firestore Security Rules and cannot be granted client-side.
-            </p>
           </div>
 
           <div className="flex justify-end gap-3 pt-2">
@@ -930,9 +903,7 @@ export function TeamMembersModule({
       >
         <form onSubmit={handleAcceptByTokenSubmit} className="space-y-4">
           <div className="p-3 bg-[#FAF8F3] border border-[#E5DFD3] text-[11px] text-[#333D4B] leading-relaxed">
-            Enter the Invitation ID and Security Token shared by the workspace owner. Firestore
-            Security Rules verify that your signed-in email matches the invitation recipient and that
-            the invitation has not expired or been revoked.
+            Enter the Invitation ID and Security Token shared by the workspace owner.
           </div>
 
           {acceptError && (
@@ -1094,7 +1065,7 @@ export function TeamMembersModule({
         title="Remove Collaborator"
         description={
           removingMember
-            ? `Remove ${removingMember.name} (${removingMember.email}) and revoke/delete the linked teamInvitations record from Firestore?`
+            ? `Remove ${removingMember.name} (${removingMember.email})?`
             : ''
         }
         confirmLabel="Remove Member"

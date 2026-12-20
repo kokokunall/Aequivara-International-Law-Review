@@ -158,7 +158,7 @@ export function ApplyEditorPage() {
   const handleSaveDraft = async () => {
     setError('');
     if (!firebaseUid) {
-      setError('Please sign in or create an account above to save your CV draft in Cloud Firestore.');
+      setError('Please sign in or create an account above to save your CV draft.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -176,7 +176,7 @@ export function ApplyEditorPage() {
       });
       setEditingDraftId(res.applicationId);
       setPreallocatedAppId(null);
-      showNotice('success', `Application draft saved in Firestore (${res.applicationId}).`);
+      showNotice('success', `Application draft saved (${res.applicationId}).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save draft.');
     } finally {
@@ -418,7 +418,7 @@ export function ApplyEditorPage() {
                   </h3>
                   <p className="text-xs text-[#333D4B] mt-1 leading-relaxed">
                     You may prepare and preview your structured CV below at any time. Sign in or
-                    create an account to save drafts to Cloud Firestore, submit your application,
+                    create an account to save drafts, submit your application,
                     and track live Founder review updates.
                   </p>
                 </div>
@@ -510,15 +510,15 @@ export function ApplyEditorPage() {
               <div className="flex items-center gap-2 text-[#065F46]">
                 <CheckCircle2 size={20} />
                 <span className="text-xs font-mono uppercase tracking-wider font-semibold">
-                  Structured Application Saved in Cloud Firestore
+                  Structured Application Submitted
                 </span>
               </div>
               <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
                 Application Submitted — <span className="font-mono">{submittedAppId}</span>
               </h3>
               <p className="text-sm text-[#333D4B] leading-relaxed">
-                Your complete profile and structured Curriculum Vitae have been saved in Cloud
-                Firestore under Application ID{' '}
+                Your complete profile and structured Curriculum Vitae have been saved under
+                Application ID{' '}
                 <strong className="font-mono">{submittedAppId}</strong>. Founder &amp; Publisher{' '}
                 {BRAND.founder} reviews every editorial board application directly. Live status
                 updates and any information requests will appear in your portal on the right.

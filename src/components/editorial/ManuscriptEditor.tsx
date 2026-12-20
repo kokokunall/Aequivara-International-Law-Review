@@ -302,8 +302,7 @@ export function ManuscriptEditor({
         {/* Editorial Status Footer Bar */}
         <div className="px-4 py-2 bg-[#FAF8F3] border-t border-[#E5DFD3] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5B6676]">
           <span>
-            Saved directly to Cloud Firestore · Use blank lines between paragraphs for journal
-            typesetting.
+            Use blank lines between paragraphs for journal typesetting.
           </span>
           <span className="font-mono tabular-nums">
             {metrics.wordCount} Words · {metrics.characterCount} Characters

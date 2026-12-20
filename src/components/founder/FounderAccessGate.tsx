@@ -212,8 +212,8 @@ export function FounderAccessGate({
                 Recommended Production Step (Dedicated GCP / Cloud Run ADC)
               </div>
               <p className="leading-relaxed">
-                Run the idempotent Admin SDK provisioning script with Application Default Credentials
-                against project <code className="font-mono">jurisnova-law-review</code>, then click{' '}
+                Run the idempotent Admin SDK provisioning script with Application Default
+                Credentials, then click{' '}
                 <strong>Refresh ID Token Claims</strong>:
               </p>
               <pre className="p-2.5 bg-[#0B192C] text-[#E8D9B5] font-mono text-[11px] overflow-x-auto">

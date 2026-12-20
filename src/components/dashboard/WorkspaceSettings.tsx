@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Database, Save, ShieldCheck } from 'lucide-react';
-import { FIREBASE_PROJECT_ID, FIREBASE_STORAGE_BUCKET } from '../../lib/firebase';
+import { CheckCircle2, Database, Save } from 'lucide-react';
 import { updateWorkspaceDisplayName } from '../../lib/workspaceService';
 import type { WorkspaceUserProfile } from '../../lib/workspaceTypes';
 import { formatWorkspaceDate, isPlaceholderAuthorName } from '../../lib/workspaceUtils';
@@ -48,7 +47,7 @@ export function WorkspaceSettings({
       await updateWorkspaceDisplayName(uid, cleanName, profile?.email || email);
       onProfileNameSaved?.(cleanName);
       setSavedFlag(true);
-      onToast('success', 'Your author full name has been saved to Firestore.');
+      onToast('success', 'Your author full name has been saved.');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Unable to save author profile.');
     } finally {
@@ -65,15 +64,11 @@ export function WorkspaceSettings({
           <div className="border-b border-[#E5DFD3] pb-4 space-y-1">
             <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.16em] text-[#9C7932]">
               <Database size={14} />
-              <span>Firebase Workspace Account · users/{uid.slice(0, 8)}…</span>
+              <span>Workspace Account</span>
             </div>
             <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
               Account &amp; Workspace Preferences
             </h2>
-            <p className="text-xs text-[#5B6676]">
-              Scoped strictly to your authenticated Firebase UID inside project{' '}
-              <span className="font-mono">{FIREBASE_PROJECT_ID}</span>.
-            </p>
           </div>
 
           <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 gap-5 items-end">
@@ -138,21 +133,11 @@ export function WorkspaceSettings({
               {savedFlag && (
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E4D3B]">
                   <CheckCircle2 size={14} />
-                  <span>Synced to Cloud Firestore</span>
+                  <span>Saved</span>
                 </span>
               )}
             </div>
           </form>
-
-          <div className="pt-4 border-t border-[#E5DFD3] flex items-start gap-2.5 text-xs text-[#5B6676]">
-            <ShieldCheck size={15} className="text-[#9C7932] shrink-0 mt-0.5" />
-            <span>
-              Storage Bucket configured: <span className="font-mono text-[#0B192C]">{FIREBASE_STORAGE_BUCKET}</span>.
-              Deploy <span className="font-mono text-[#0B192C]">firestore.rules</span> and{' '}
-              <span className="font-mono text-[#0B192C]">storage.rules</span> in Firebase Console to enforce
-              owner-scoped reads and uploads in production.
-            </span>
-          </div>
         </section>
       )}
 

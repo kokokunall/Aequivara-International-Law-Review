@@ -303,7 +303,7 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
         });
         showNotice(
           'success',
-          `Daily Legal News / Blog saved in Firestore (${res.manuscriptId}) — Status: Pending Review.`
+          `Daily Legal News / Blog saved (${res.manuscriptId}) — Status: Pending Review.`
         );
       } else {
         const fd = new FormData();

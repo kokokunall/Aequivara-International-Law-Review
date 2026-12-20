@@ -825,7 +825,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     if (!firebaseUid || !user) {
       setShowInlineAuthCard(true);
       setFormError(
-        'Please sign in or create an account above to save manuscript drafts or submit directly to Cloud Firestore.'
+        'Please sign in or create an account above to save manuscript drafts or submit.'
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -869,7 +869,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         setDraftLastSavedLabel(
           new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
         );
-        showNotice('success', `Manuscript draft saved in Firestore (${draftRes.manuscriptId}).`);
+        showNotice('success', `Manuscript draft saved (${draftRes.manuscriptId}).`);
       } catch (err) {
         setDraftAutoSaveState('error');
         setFormError(err instanceof Error ? err.message : 'Unable to save manuscript draft.');
@@ -1078,7 +1078,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         {guestSuccess && (
           <div className="bg-white border-2 border-[#0B192C] p-6 sm:p-8 space-y-4">
             <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-              Manuscript Recorded in Cloud Firestore · Status: Pending Review
+              Manuscript Submitted · Status: Pending Review
             </p>
             <h2 className="font-serif text-3xl font-semibold text-[#0B192C]">
               Manuscript ID: <span className="font-mono">{guestSuccess.trackingId}</span>
@@ -1088,7 +1088,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               {typeof guestSuccess.wordCount === 'number'
                 ? ` (${guestSuccess.wordCount.toLocaleString()} words)`
                 : ''}{' '}
-              has been saved directly in Cloud Firestore under{' '}
+              has been saved under{' '}
               <strong>{guestSuccess.authorEmail}</strong>
               {guestSuccess.submittedAt ? ` on ${guestSuccess.submittedAt}` : ''}. Track live review
               status, preview formatted text, and inspect editorial decisions in My Manuscripts.
@@ -1121,7 +1121,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             <div className="border-b border-[#E5DFD3] pb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-                  Author Authentication Required for Firestore Submission &amp; Auto-Save
+                  Author Authentication Required
                 </p>
                 <h2 className="font-serif text-2xl font-semibold text-[#0B192C] mt-0.5">
                   Sign Up or Sign In with Email &amp; Password
@@ -1224,8 +1224,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 Submit Legal Scholarship to {BRAND.fullName}
               </h2>
               <p className="text-xs text-[#5B6676] mt-1">
-                Compose and format your complete manuscript directly in the built-in editor —
-                stored securely in Cloud Firestore. Website publication is <strong>Free (₹0)</strong>.
+                Compose and format your complete manuscript directly in the built-in editor.
+                Website publication is <strong>Free (₹0)</strong>.
               </p>
             </div>
             {editingDraftId && (
@@ -1278,7 +1278,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 </div>
                 <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
                   100% Free publication on {BRAND.fullName} website. Sign in or register above to
-                  save drafts and submit directly to Cloud Firestore.
+                  save drafts and submit.
                 </p>
               </label>
 
@@ -1316,7 +1316,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               <div className="p-4 bg-[#FAF8F3] border border-[#E5DFD3] text-xs text-[#333D4B] leading-relaxed">
                 <strong className="text-[#0B192C]">Direct Online Writing Editor (No File Upload Needed):</strong>{' '}
                 Type or paste your complete manuscript directly in the formatted editor below — all
-                text and metadata save straight to Cloud Firestore without requiring any PDF, DOC,
+                text and metadata save directly without requiring any PDF, DOC,
                 or DOCX upload. Your manuscript enters double-blind peer review first at zero cost;
                 payment details (₹399 per 7 platforms via UPI QR, UPI App, or Bank Transfer) appear
                 at the final step in your Author Dashboard after submission.
@@ -1654,8 +1654,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           </h1>
           <p className="text-sm text-[#333D4B] mt-2 max-w-3xl">
             Draft, format, and preview your complete manuscript directly in the editor below. Sign
-            in or create a free author account above to save drafts and submit directly to Cloud
-            Firestore for editorial review.
+            in or create a free author account above to save drafts and submit for editorial
+            review.
           </p>
         </div>
         {renderSubmissionForm()}

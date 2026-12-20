@@ -889,7 +889,6 @@ export function MyFilesModule({
       <DashboardModal
         open={uploadModalOpen}
         title="Upload File to Workspace"
-        subtitle="Firebase Storage & Firestore"
         onClose={() => setUploadModalOpen(false)}
         busy={uploadBusy}
       >
@@ -1201,9 +1200,6 @@ export function MyFilesModule({
                         Permanently delete folder AND all {deletingFolderCounts.files.length} files &amp;{' '}
                         {deletingFolderCounts.notes.length} notes inside
                       </div>
-                      <div className="text-[#7F1D1D]">
-                        Removes associated Firestore records and Firebase Storage binaries permanently.
-                      </div>
                     </div>
                   </label>
                 </div>
@@ -1211,7 +1207,7 @@ export function MyFilesModule({
             ) : (
               <p className="text-sm text-[#333D4B] leading-relaxed">
                 Folder &ldquo;{deletingFolder.name}&rdquo; is empty (0 files, 0 notes). Delete this
-                folder from Firestore?
+                folder?
               </p>
             )}
 

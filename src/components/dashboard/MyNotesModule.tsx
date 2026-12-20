@@ -476,7 +476,7 @@ export function MyNotesModule({
                 </h3>
                 <p className="text-xs text-[#5B6676]">
                   {notes.length === 0
-                    ? 'Capture legal research outlines, statutory comparisons, and case annotations synced automatically to Firestore.'
+                    ? 'Capture legal research outlines, statutory comparisons, and case annotations.'
                     : 'Try clearing your search or color filter.'}
                 </p>
                 {notes.length === 0 && (
@@ -644,7 +644,7 @@ export function MyNotesModule({
                     {saveStatus === 'saving' && (
                       <span className="inline-flex items-center gap-1.5 text-[#0B192C] font-medium">
                         <Loader2 size={13} className="animate-spin" />
-                        <span>Saving to Firestore...</span>
+                        <span>Saving...</span>
                       </span>
                     )}
                     {saveStatus === 'dirty' && (
@@ -905,7 +905,7 @@ export function MyNotesModule({
       <ConfirmModal
         open={pendingSwitchNote !== null}
         title="Unsaved Changes Could Not Be Saved"
-        description="Your current note changes could not be saved to Firestore. Discard those unsaved edits and switch notes anyway?"
+        description="Your current note changes could not be saved. Discard those unsaved edits and switch notes anyway?"
         confirmLabel="Discard & Switch"
         cancelLabel="Stay Here"
         tone="danger"
