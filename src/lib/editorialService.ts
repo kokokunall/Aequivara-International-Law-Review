@@ -19,6 +19,10 @@ import {
 import { getBlob, getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
 import type { JournalIssue, PaperSummary } from './api';
 import {
+  computeManuscriptPdfHash,
+  generateManuscriptPdfBytes,
+} from './academicPdf';
+import {
   type ContentType,
   type EditorialPermission,
   type PublicationTier,
@@ -153,6 +157,23 @@ function mapManuscriptDoc(id: string, data: DocumentData): FirestoreManuscript {
     authorFeedback: typeof data.authorFeedback === 'string' ? data.authorFeedback : '',
     editorRecommendation:
       typeof data.editorRecommendation === 'string' ? data.editorRecommendation : '',
+    generatedPdfUrl:
+      typeof data.generatedPdfUrl === 'string' ? data.generatedPdfUrl : '',
+    generatedPdfHash:
+      typeof data.generatedPdfHash === 'string' ? data.generatedPdfHash : '',
+    generatedPdfStatus:
+      data.generatedPdfStatus === 'ready' ||
+      data.generatedPdfStatus === 'error' ||
+      data.generatedPdfStatus === 'pending'
+        ? data.generatedPdfStatus
+        : '',
+    generatedPdfPageCount:
+      typeof data.generatedPdfPageCount === 'number' && Number.isFinite(data.generatedPdfPageCount)
+        ? data.generatedPdfPageCount
+        : undefined,
+    generatedPdfError:
+      typeof data.generatedPdfError === 'string' ? data.generatedPdfError : '',
+    generatedPdfUpdatedAt: data.generatedPdfUpdatedAt ? toIso(data.generatedPdfUpdatedAt) : null,
     submittedAt: toIso(data.submittedAt || data.createdAt),
     publishedAt: data.publishedAt ? toIso(data.publishedAt) : null,
     updatedAt: toIso(data.updatedAt),
@@ -812,6 +833,11 @@ export function mapPublishedManuscriptToPaperSummary(
     file_id: null,
     file_name: ms.documentName || '',
     document_download_url: ms.documentDownloadURL || '',
+    generated_pdf_url: ms.generatedPdfUrl || '',
+    generated_pdf_hash: ms.generatedPdfHash || '',
+    generated_pdf_status: ms.generatedPdfStatus || '',
+    generated_pdf_page_count: ms.generatedPdfPageCount,
+    generated_pdf_error: ms.generatedPdfError || '',
     source: 'firestore',
     publication_tier: ms.publicationTier || 'free_website',
     payment_status: 'not_applicable',
@@ -954,11 +980,100 @@ export async function updateFounderManuscriptViaFirestore(params: {
     if (['accept', 'reject', 'publish', 'request_revision'].includes(params.action)) {
       patch.decisionAt = serverTimestamp();
     }
+    let generatedPdfMeta: {
+      generatedPdfUrl: string;
+      generatedPdfHash: string;
+      generatedPdfStatus: 'ready' | 'error' | 'pending';
+      generatedPdfPageCount: number;
+      generatedPdfError: string;
+    } | null = null;
+
     if (params.action === 'publish') {
-      patch.publishedAt = serverTimestamp();
-      patch.slug = String(
+      const resolvedSlug = String(
         prevData.slug || buildManuscriptSlug(params.title, params.manuscriptId)
       );
+      patch.publishedAt = serverTimestamp();
+      patch.slug = resolvedSlug;
+
+      const writtenContent = String(prevData.manuscriptContent || prevData.bodyText || '').trim();
+      if (writtenContent) {
+        const coAuthors =
+          typeof prevData.coAuthors === 'string' && prevData.coAuthors.trim()
+            ? prevData.coAuthors.split(',').map((c) => c.trim()).filter(Boolean)
+            : [];
+        const ct: ContentType =
+          prevData.contentType === 'legal_article' || prevData.contentType === 'legal_blog'
+            ? prevData.contentType
+            : 'research_paper';
+        const pdfInput = {
+          manuscriptId: params.manuscriptId,
+          trackingId: String(prevData.trackingId || params.manuscriptId),
+          slug: resolvedSlug,
+          title: String(prevData.title || params.title || 'Published Manuscript'),
+          authorName: String(prevData.authorName || 'Author'),
+          authorAffiliation: String(prevData.institution || ''),
+          authorBio: String(prevData.authorBio || ''),
+          coAuthors,
+          contentType: ct,
+          category: String(prevData.category || 'Constitutional Law'),
+          abstract: String(prevData.abstract || ''),
+          keywords: String(prevData.keywords || ''),
+          manuscriptContent: writtenContent,
+          publishedAt: new Date().toISOString(),
+          publicationTier:
+            prevData.publicationTier === 'paid_visibility' ? 'paid_visibility' : 'free_website',
+        };
+        try {
+          // Verify client-side PDF generation succeeds immediately before marking ready
+          const localGenerated = await generateManuscriptPdfBytes(pdfInput);
+          const expectedHash = computeManuscriptPdfHash(pdfInput);
+          let persistedUrl = '';
+          let persistedPageCount = localGenerated.pageCount;
+
+          const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => null) : null;
+          if (idToken) {
+            const resp = await fetch(
+              `/api/founder/manuscripts/${encodeURIComponent(params.manuscriptId)}/generated-pdf`,
+              {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                },
+                body: JSON.stringify(pdfInput),
+              }
+            ).catch(() => null);
+            if (resp && resp.ok) {
+              const data = (await resp.json()) as { pdfUrl?: string; pageCount?: number };
+              if (data.pdfUrl) persistedUrl = data.pdfUrl;
+              if (typeof data.pageCount === 'number') persistedPageCount = data.pageCount;
+            }
+          }
+
+          generatedPdfMeta = {
+            generatedPdfUrl: persistedUrl,
+            generatedPdfHash: expectedHash,
+            generatedPdfStatus: 'ready',
+            generatedPdfPageCount: persistedPageCount,
+            generatedPdfError: '',
+          };
+        } catch (pdfErr) {
+          generatedPdfMeta = {
+            generatedPdfUrl: '',
+            generatedPdfHash: '',
+            generatedPdfStatus: 'error',
+            generatedPdfPageCount: 0,
+            generatedPdfError:
+              pdfErr instanceof Error
+                ? pdfErr.message.slice(0, 400)
+                : 'Automatic PDF generation failed.',
+          };
+        }
+        Object.assign(patch, {
+          ...generatedPdfMeta,
+          generatedPdfUpdatedAt: serverTimestamp(),
+        });
+      }
     }
 
     await updateDoc(msRef, patch);
@@ -990,6 +1105,12 @@ export async function updateFounderManuscriptViaFirestore(params: {
           documentName: String(prevData.documentName || ''),
           documentMimeType: String(prevData.documentMimeType || ''),
           documentDownloadURL: String(prevData.documentDownloadURL || ''),
+          ...(generatedPdfMeta
+            ? {
+                ...generatedPdfMeta,
+                generatedPdfUpdatedAt: serverTimestamp(),
+              }
+            : {}),
           featured: Boolean(prevData.publicationTier === 'paid_visibility'),
           status: 'published',
           publishedAt: serverTimestamp(),

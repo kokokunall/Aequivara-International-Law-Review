@@ -29,8 +29,9 @@ import {
   type GovernanceManuscriptStatus,
   type ManuscriptAction,
 } from './founderPolicy';
-import { BRAND } from '../src/lib/constants';
-import { setSetting } from './db';
+import { BRAND, type ContentType } from '../src/lib/constants';
+import { getSetting, setSetting } from './db';
+import { generateAndPersistManuscriptPdf } from './pdf';
 
 export interface FounderAuthRequest extends Request {
   founderAuth?: {
@@ -958,16 +959,81 @@ export function createFounderRouter(): express.Router {
         updatePayload.decisionAt = FieldValue.serverTimestamp();
         updatePayload.decidedByUid = req.founderAuth!.uid;
       }
+      let generatedPdfMeta: {
+        generatedPdfUrl: string;
+        generatedPdfHash: string;
+        generatedPdfStatus: 'ready' | 'error';
+        generatedPdfPageCount: number;
+        generatedPdfError: string;
+      } | null = null;
+
       if (actionRaw === 'publish') {
         const slugBase = String(msData.title || 'manuscript')
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-+|-+$/g, '')
           .slice(0, 72);
-        updatePayload.publishedAt = FieldValue.serverTimestamp();
-        updatePayload.slug = String(
+        const resolvedSlug = String(
           msData.slug || `${slugBase || 'manuscript'}-${id.toLowerCase().slice(-8)}`
         );
+        updatePayload.publishedAt = FieldValue.serverTimestamp();
+        updatePayload.slug = resolvedSlug;
+
+        const writtenContent = String(msData.manuscriptContent || msData.bodyText || '').trim();
+        if (writtenContent) {
+          try {
+            const coAuthors =
+              typeof msData.coAuthors === 'string' && msData.coAuthors.trim()
+                ? msData.coAuthors.split(',').map((c) => c.trim()).filter(Boolean)
+                : [];
+            const ct =
+              msData.contentType === 'legal_article' || msData.contentType === 'legal_blog'
+                ? (msData.contentType as ContentType)
+                : ('research_paper' as ContentType);
+            const pdfResult = await generateAndPersistManuscriptPdf({
+              manuscriptId: id,
+              trackingId: String(msData.trackingId || msData.manuscriptId || id),
+              slug: resolvedSlug,
+              title: String(msData.title || 'Untitled Manuscript'),
+              authorName: String(msData.authorName || 'Author'),
+              authorAffiliation: String(msData.institution || ''),
+              authorBio: String(msData.authorBio || ''),
+              coAuthors,
+              contentType: ct,
+              category: String(msData.category || 'Constitutional Law'),
+              abstract: String(msData.abstract || ''),
+              keywords: String(msData.keywords || ''),
+              manuscriptContent: writtenContent,
+              publishedAt: new Date().toISOString(),
+              publicationTier:
+                msData.publicationTier === 'paid_visibility' ? 'paid_visibility' : 'free_website',
+              editorialEmail: getSetting('editorial_email', BRAND.defaultEditorialEmail),
+              baseUrl: process.env.APP_URL || `${req.protocol}://${req.get('host')}`,
+            });
+            generatedPdfMeta = {
+              generatedPdfUrl: pdfResult.pdfUrl,
+              generatedPdfHash: pdfResult.contentHash,
+              generatedPdfStatus: 'ready',
+              generatedPdfPageCount: pdfResult.pageCount,
+              generatedPdfError: '',
+            };
+          } catch (pdfErr) {
+            generatedPdfMeta = {
+              generatedPdfUrl: '',
+              generatedPdfHash: '',
+              generatedPdfStatus: 'error',
+              generatedPdfPageCount: 0,
+              generatedPdfError:
+                pdfErr instanceof Error
+                  ? pdfErr.message.slice(0, 400)
+                  : 'Automatic PDF generation failed.',
+            };
+          }
+          Object.assign(updatePayload, {
+            ...generatedPdfMeta,
+            generatedPdfUpdatedAt: FieldValue.serverTimestamp(),
+          });
+        }
       }
 
       await msRef.update(updatePayload);
@@ -1072,6 +1138,12 @@ export function createFounderRouter(): express.Router {
             documentMimeType: String(msData.documentMimeType || ''),
             documentDownloadURL: String(msData.documentDownloadURL || ''),
             wordCount: Number(msData.wordCount || 0),
+            ...(generatedPdfMeta
+              ? {
+                  ...generatedPdfMeta,
+                  generatedPdfUpdatedAt: FieldValue.serverTimestamp(),
+                }
+              : {}),
             featured: Boolean(req.body?.featured),
             status: 'published',
             publishedAt: FieldValue.serverTimestamp(),
@@ -1079,10 +1151,21 @@ export function createFounderRouter(): express.Router {
           });
         } else {
           await existingArt.docs[0].ref.update({
+            title: String(msData.title || ''),
+            abstract: String(msData.abstract || ''),
+            keywords: String(msData.keywords || ''),
+            manuscriptContent: String(msData.manuscriptContent || msData.bodyText || ''),
+            bodyText: String(msData.manuscriptContent || msData.bodyText || ''),
             documentPath: String(msData.documentPath || ''),
             documentName: String(msData.documentName || ''),
             documentMimeType: String(msData.documentMimeType || ''),
             documentDownloadURL: String(msData.documentDownloadURL || ''),
+            ...(generatedPdfMeta
+              ? {
+                  ...generatedPdfMeta,
+                  generatedPdfUpdatedAt: FieldValue.serverTimestamp(),
+                }
+              : {}),
             status: 'published',
             publishedAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(),

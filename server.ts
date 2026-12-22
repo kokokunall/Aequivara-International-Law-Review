@@ -57,7 +57,11 @@ import {
   notifyFounderActivity,
   sendJournalEmail,
 } from './server/email';
-import { buildFormattedJournalPdf } from './server/pdf';
+import {
+  buildFormattedJournalPdf,
+  generateAndPersistManuscriptPdf,
+  getGeneratedManuscriptPdf,
+} from './server/pdf';
 import {
   adminAuth,
   adminDb,
@@ -67,7 +71,7 @@ import {
   isIamOrCredentialError,
   Timestamp,
 } from './server/firebaseAdmin';
-import { parseAllowedCorsOrigins } from './server/founderPolicy';
+import { isDesignatedFounderEmail, parseAllowedCorsOrigins } from './server/founderPolicy';
 import { createEditorialRouter } from './server/editorialRoutes';
 import { createFounderRouter } from './server/founderRoutes';
 
@@ -569,8 +573,13 @@ app.get('/api/public/papers/:slug/formatted-pdf', async (req, res) => {
     });
 
     const safeFileName = `AILR-${row.tracking_id}-${row.slug.slice(0, 60)}.pdf`.replace(/[^a-zA-Z0-9._-]/g, '-');
+    const inlineMode = req.query.inline === '1' || req.query.inline === 'true';
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Disposition',
+      `${inlineMode ? 'inline' : 'attachment'}; filename="${safeFileName}"`
+    );
     res.send(Buffer.from(pdfBytes));
   } catch (err) {
     res.status(500).json({
@@ -581,6 +590,109 @@ app.get('/api/public/papers/:slug/formatted-pdf', async (req, res) => {
 
 app.get('/api/public/papers/:slug/pdf', (req, res) => {
   res.redirect(302, `/api/public/papers/${encodeURIComponent(req.params.slug)}/formatted-pdf`);
+});
+
+// Stream automatically generated academic A4 PDF for published Free & Paid written manuscripts
+app.get('/api/public/manuscripts/:id/pdf', (req, res) => {
+  const idOrSlug = String(req.params.id || '').trim();
+  if (!idOrSlug || idOrSlug.length > 160) {
+    res.status(400).json({ error: 'Invalid manuscript identifier.' });
+    return;
+  }
+  const found = getGeneratedManuscriptPdf(idOrSlug);
+  if (!found) {
+    res.status(404).json({ error: 'Generated manuscript PDF is not yet stored on server.' });
+    return;
+  }
+  const forceDownload = req.query.download === '1' || req.query.download === 'true';
+  const safeName = (found.record.original_name || 'AILR-manuscript.pdf').replace(/[^a-zA-Z0-9._-]/g, '-');
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-AILR-PDF-Hash', found.record.content_hash);
+  res.setHeader('Cache-Control', 'public, max-age=60');
+  res.setHeader(
+    'Content-Disposition',
+    `${forceDownload ? 'attachment' : 'inline'}; filename="${safeName}"`
+  );
+  res.sendFile(found.resolvedPath);
+});
+
+// Founder-authenticated authoritative PDF generation & persistence (works without Admin SDK IAM)
+app.post('/api/founder/manuscripts/:id/generated-pdf', async (req, res) => {
+  const token = extractBearerToken(req);
+  if (!token) {
+    res.status(401).json({ error: 'Authentication required to generate manuscript PDF.' });
+    return;
+  }
+  let decodedEmail = '';
+  try {
+    const decoded = await adminAuth.verifyIdToken(token);
+    decodedEmail = String(decoded.email || '').trim().toLowerCase();
+    const isFounder =
+      Boolean(decoded.email_verified) &&
+      (isDesignatedFounderEmail(decodedEmail) || Boolean(decoded.founder));
+    if (!isFounder) {
+      res.status(403).json({ error: 'Only the verified Founder may persist published manuscript PDFs.' });
+      return;
+    }
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired authentication token.' });
+    return;
+  }
+
+  const manuscriptId = String(req.params.id || '').trim();
+  if (!/^[a-zA-Z0-9_-]{3,128}$/.test(manuscriptId)) {
+    res.status(400).json({ error: 'Invalid manuscript ID.' });
+    return;
+  }
+
+  const body = req.body ?? {};
+  const title = String(body.title || '').trim().slice(0, 300);
+  const authorName = String(body.authorName || '').trim().slice(0, 120);
+  const manuscriptContent = String(body.manuscriptContent || '').trim().slice(0, 180000);
+  if (!title || !authorName || !manuscriptContent) {
+    res.status(400).json({ error: 'Manuscript title, author name, and content are required.' });
+    return;
+  }
+
+  const coAuthors = Array.isArray(body.coAuthors)
+    ? body.coAuthors.map((c: unknown) => String(c || '').trim()).filter(Boolean).slice(0, 20)
+    : typeof body.coAuthors === 'string'
+      ? body.coAuthors.split(',').map((c: string) => c.trim()).filter(Boolean).slice(0, 20)
+      : [];
+
+  const rawType = String(body.contentType || 'research_paper');
+  const contentType: ContentType =
+    rawType === 'legal_article' || rawType === 'legal_blog' ? rawType : 'research_paper';
+
+  try {
+    const baseUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+    const result = await generateAndPersistManuscriptPdf({
+      manuscriptId,
+      trackingId: String(body.trackingId || manuscriptId).trim().slice(0, 128),
+      slug: String(body.slug || manuscriptId).trim().slice(0, 160),
+      title,
+      authorName,
+      authorAffiliation: String(body.authorAffiliation || '').trim().slice(0, 240),
+      authorBio: String(body.authorBio || '').trim().slice(0, 2000),
+      coAuthors,
+      contentType,
+      category: String(body.category || 'Constitutional Law').trim().slice(0, 120),
+      abstract: String(body.abstract || '').trim().slice(0, 6000),
+      keywords: String(body.keywords || '').trim().slice(0, 600),
+      manuscriptContent,
+      publishedAt: typeof body.publishedAt === 'string' ? body.publishedAt : new Date().toISOString(),
+      publicationTier:
+        body.publicationTier === 'paid_visibility' ? 'paid_visibility' : 'free_website',
+      editorialEmail: getSetting('editorial_email', BRAND.defaultEditorialEmail),
+      baseUrl,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Unable to generate and store manuscript PDF.',
+    });
+  }
 });
 
 // Internships (Coming Soon) Notify-Me Signup
@@ -775,6 +887,8 @@ app.post(
       platforms,
       consentConfirmed,
       paymentReference,
+      manuscriptContent,
+      manuscriptId,
       websiteTrap,
     } = req.body ?? {};
 
@@ -807,6 +921,10 @@ app.post(
     }
 
     const cleanEmail = String(email).trim().toLowerCase();
+    const cleanManuscriptContent =
+      typeof manuscriptContent === 'string' ? manuscriptContent.trim().slice(0, 180000) : '';
+    const cleanManuscriptId =
+      typeof manuscriptId === 'string' ? manuscriptId.trim().slice(0, 80) : '';
     const filesMap = (req.files || {}) as Record<string, Express.Multer.File[]>;
     const paperFile = filesMap.paperFile?.[0];
     const receiptFile = filesMap.paymentReceipt?.[0];
@@ -830,8 +948,8 @@ app.post(
     db.prepare(
       `INSERT INTO visibility_orders (
         reference_id, user_id, author_name, email, contact_number, paper_title,
-        abstract, file_id, file_name, platforms_json, consent_confirmed, payment_reference, payment_receipt_file_id, amount_inr
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+        abstract, file_id, file_name, manuscript_content, platforms_json, consent_confirmed, payment_reference, payment_receipt_file_id, amount_inr
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
     ).run(
       referenceId,
       req.user?.id ?? null,
@@ -842,11 +960,24 @@ app.post(
       abstract.trim().slice(0, 5000),
       fileId,
       fileName,
+      cleanManuscriptContent,
       JSON.stringify(parsedPlatforms),
       paymentReference.trim().slice(0, 120),
       receiptFileId,
       pricing.amountInr
     );
+
+    const emailLines = [
+      `Dear ${authorName.trim()},`,
+      `We have received your optional Research Visibility Assistance request (₹${pricing.amountInr} for ${pricing.platformCount} platform${pricing.platformCount === 1 ? '' : 's'} · ${pricing.batchCount} × ₹399 per 7 platforms) from ${BRAND.publisher}.`,
+      `Order Reference Number: ${referenceId}`,
+      ...(cleanManuscriptId ? [`Manuscript Tracking ID: ${cleanManuscriptId}`] : []),
+      `Research Paper Title: ${paperTitle.trim()}`,
+      `Submission Mode: ${cleanManuscriptContent && !paperFile ? 'Manuscript Written (Direct Editor)' : paperFile ? 'Uploaded Document' : 'Standard Request'}`,
+      `Selected Platforms (${pricing.platformCount}): ${parsedPlatforms.join(', ')}`,
+      `Payment Reference Provided: ${paymentReference.trim()}`,
+      'Please note: This optional administrative assistance service is separate from Aequivara International Law Review peer review and editorial decisions. All third-party platform submissions remain subject to the respective platforms’ independent policies and eligibility criteria.',
+    ];
 
     await sendJournalEmail({
       to: cleanEmail,
@@ -854,15 +985,7 @@ app.post(
       subject: `Research Visibility Assistance Order Confirmed (${referenceId}) — ${BRAND.publisher}`,
       templateKey: 'visibility_order_acknowledgement',
       heading: 'Research Visibility Assistance — Order Acknowledgement',
-      lines: [
-        `Dear ${authorName.trim()},`,
-        `We have received your optional Research Visibility Assistance request (₹${pricing.amountInr} for ${pricing.platformCount} platform${pricing.platformCount === 1 ? '' : 's'} · ${pricing.batchCount} × ₹399 per 7 platforms) from ${BRAND.publisher}.`,
-        `Order Reference Number: ${referenceId}`,
-        `Research Paper Title: ${paperTitle.trim()}`,
-        `Selected Platforms (${pricing.platformCount}): ${parsedPlatforms.join(', ')}`,
-        `Payment Reference Provided: ${paymentReference.trim()}`,
-        'Please note: This optional administrative assistance service is separate from Aequivara International Law Review peer review and editorial decisions. All third-party platform submissions remain subject to the respective platforms’ independent policies and eligibility criteria.',
-      ],
+      lines: emailLines,
       ctaLabel: 'Return to Aequivara International Law Review',
       ctaPath: '/visibility-assistance',
     });

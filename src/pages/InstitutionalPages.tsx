@@ -612,7 +612,7 @@ export function PolicyDocumentPage({
         },
         {
           heading: '2. External Academic Platform Visibility Assistance — ₹399 per Every 7 Platforms',
-          body: `While website publication is free, external academic platform preparation and repository assistance is an optional paid service provided by ${BRAND.publisher} at ₹399 per batch of 7 academic platforms (1–7 platforms: ₹399, 8–14 platforms: ₹798, 15–21 platforms: ₹1,197). Authors can pay directly via UPI QR Code, UPI App (${BRAND.upiId}), or Bank Transfer (IMPS/NEFT) and submit their UTR/payment proof for verification.`,
+          body: `While website publication is free, external academic platform preparation and repository assistance is an optional paid service provided by ${BRAND.publisher} at ₹399 per batch of 7 academic platforms (1–7 platforms: ₹399, 8–9 platforms: ₹798). Authors can pay directly via UPI QR Code, UPI App (${BRAND.upiId}), or Bank Transfer (IMPS/NEFT) and submit their UTR/payment proof for verification.`,
         },
         {
           heading: '3. Strict Editorial Independence — No Payment for Acceptance',

@@ -7,16 +7,21 @@ import {
 import {
   ACADEMIC_PLATFORMS_21,
   BRAND,
+  LEGAL_CATEGORIES,
   VISIBILITY_DISCLAIMER,
   type AcademicPlatformItem,
+  type LegalCategory,
 } from '../lib/constants';
 import { apiRequest } from '../lib/api';
+import { submitAuthorManuscript } from '../lib/editorialService';
+import { validateTextManuscriptInput } from '../lib/editorialUtils';
 import { auth } from '../lib/firebase';
 import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseAuthErrors';
 import { calculateVisibilityFee } from '../lib/workflow';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
 import { PaymentCheckoutPanel } from '../components/PaymentCheckoutPanel';
+import { ManuscriptEditor } from '../components/editorial/ManuscriptEditor';
 
 const CORE_ASSISTANCE_DETAILS = [
   {
@@ -110,6 +115,7 @@ function PlatformBrandTile({ platform }: { platform: AcademicPlatformItem }) {
 export function VisibilityPage() {
   const { user, bootstrap, setSession, showNotice } = useApp();
   const formRef = useRef<HTMLDivElement>(null);
+  const savedManuscriptIdRef = useRef<string | null>(null);
 
   const [showOrderForm, setShowOrderForm] = useState(true);
   const [checkoutStep, setCheckoutStep] = useState<1 | 2>(1);
@@ -118,6 +124,12 @@ export function VisibilityPage() {
   const [contactNumber, setContactNumber] = useState('');
   const [paperTitle, setPaperTitle] = useState('');
   const [abstract, setAbstract] = useState('');
+  const [submissionMode, setSubmissionMode] = useState<'written' | 'upload'>('written');
+  const [manuscriptContent, setManuscriptContent] = useState('');
+  const [category, setCategory] = useState<LegalCategory>(LEGAL_CATEGORIES[0]);
+  const [institution, setInstitution] = useState(user?.affiliation || '');
+  const [keywords, setKeywords] = useState('');
+  const [coAuthors, setCoAuthors] = useState('');
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(() =>
     ACADEMIC_PLATFORMS_21.slice(0, 7).map((p) => p.name)
   );
@@ -136,6 +148,7 @@ export function VisibilityPage() {
 
   const [orderResult, setOrderResult] = useState<{
     referenceId: string;
+    manuscriptId?: string;
     amountInr: number;
     platformCount: number;
     batchCount: number;
@@ -147,14 +160,15 @@ export function VisibilityPage() {
     if (user) {
       if (!authorName && user.fullName) setAuthorName(user.fullName);
       if (!email && user.email) setEmail(user.email);
+      if (!institution && user.affiliation) setInstitution(user.affiliation);
     }
-  }, [user, authorName, email]);
+  }, [user, authorName, email, institution]);
 
   useEffect(() => {
     applySeoMetadata({
-      title: 'Research Visibility Assistance — 21 Academic Platforms',
+      title: 'Research Visibility Assistance — 9 Academic Platforms',
       description:
-        'Optional assistance with scholarly profiles, academic repositories, and discovery metadata across 21 academic platforms — ₹399 for every 7 platforms.',
+        'Optional assistance with scholarly profiles, academic repositories, and discovery metadata across 9 academic platforms — ₹399 for every 7 platforms.',
       path: '/visibility-assistance',
     });
   }, []);
@@ -165,11 +179,11 @@ export function VisibilityPage() {
     );
   };
 
-  const selectBatchPreset = (count: 7 | 14 | 21) => {
+  const selectBatchPreset = (count: 7 | 9) => {
     setSelectedPlatforms(ACADEMIC_PLATFORMS_21.slice(0, count).map((p) => p.name));
   };
 
-  const openOrderForm = (presetCount?: 7 | 14 | 21) => {
+  const openOrderForm = (presetCount?: 7 | 9) => {
     if (presetCount) {
       selectBatchPreset(presetCount);
     }
@@ -180,8 +194,8 @@ export function VisibilityPage() {
     }, 60);
   };
 
-  const handleProceedToFinalStep = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleProceedToFinalStep = (e?: React.FormEvent | React.MouseEvent) => {
+    e?.preventDefault();
     setError('');
     if (selectedPlatforms.length === 0) {
       setError('Please select at least one preferred academic platform.');
@@ -191,9 +205,32 @@ export function VisibilityPage() {
       setError('Please complete all required author and manuscript details before proceeding.');
       return;
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) {
+      setError('Please enter a valid email address.');
+      return;
+    }
     if (!consentConfirmed) {
       setError('Please confirm author consent and copyright compliance to continue.');
       return;
+    }
+    if (submissionMode === 'written') {
+      const validation = validateTextManuscriptInput({
+        title: paperTitle,
+        authorName,
+        authorEmail: email,
+        abstract,
+        keywords,
+        category,
+        institution,
+        manuscriptContent,
+        declarationAccepted: consentConfirmed,
+        hasUploadedDocument: false,
+        isDraft: false,
+      });
+      if (!validation.ok) {
+        setError(validation.error);
+        return;
+      }
     }
     setCheckoutStep(2);
     setTimeout(() => {
@@ -240,6 +277,31 @@ export function VisibilityPage() {
 
     setSubmitting(true);
     try {
+      let savedManuscriptId: string | undefined = savedManuscriptIdRef.current || undefined;
+      if (submissionMode === 'written' && !savedManuscriptId) {
+        const authorUid = auth.currentUser?.uid || user.firebaseUid;
+        if (!authorUid) {
+          throw new Error('Please sign in again to save your written manuscript.');
+        }
+        const submission = await submitAuthorManuscript({
+          authorUid,
+          authorName,
+          authorEmail: email,
+          title: paperTitle,
+          abstract,
+          keywords,
+          category,
+          contentType: 'research_paper',
+          coAuthors,
+          institution,
+          publicationTier: 'paid_visibility',
+          manuscriptContent,
+          declarationAccepted: consentConfirmed,
+        });
+        savedManuscriptId = submission.manuscriptId;
+        savedManuscriptIdRef.current = savedManuscriptId;
+      }
+
       const fd = new FormData();
       fd.append('authorName', authorName);
       fd.append('email', email);
@@ -249,7 +311,13 @@ export function VisibilityPage() {
       fd.append('platforms', JSON.stringify(selectedPlatforms));
       fd.append('consentConfirmed', 'true');
       fd.append('paymentReference', paymentReference);
-      if (paperFile) {
+      if (submissionMode === 'written' && manuscriptContent.trim()) {
+        fd.append('manuscriptContent', manuscriptContent);
+      }
+      if (savedManuscriptId) {
+        fd.append('manuscriptId', savedManuscriptId);
+      }
+      if (submissionMode === 'upload' && paperFile) {
         fd.append('paperFile', paperFile);
       }
       if (receiptFile) {
@@ -263,13 +331,20 @@ export function VisibilityPage() {
         batchCount: number;
         message: string;
       }>('/api/public/visibility-orders', { method: 'POST', formData: fd });
+      savedManuscriptIdRef.current = null;
       setOrderResult({
         referenceId: res.referenceId,
+        manuscriptId: savedManuscriptId,
         amountInr: res.amountInr,
         platformCount: res.platformCount,
         batchCount: res.batchCount,
       });
-      showNotice('success', `Order received! Reference Number: ${res.referenceId}`);
+      showNotice(
+        'success',
+        savedManuscriptId
+          ? `Order & manuscript saved! Order Ref: ${res.referenceId} · Tracking ID: ${savedManuscriptId}`
+          : `Order received! Reference Number: ${res.referenceId}`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit order.');
     } finally {
@@ -295,7 +370,7 @@ export function VisibilityPage() {
             </h1>
             <p className="text-base sm:text-lg text-[#E2E8F0] max-w-3xl leading-relaxed">
               Get structured assistance with scholarly profiles, academic repositories, and
-              discovery metadata across 21 international platforms—priced transparently at{' '}
+              discovery metadata across 9 international platforms—priced transparently at{' '}
               <strong className="text-[#E8D9B5]">₹399 for every 7 platforms</strong>.
             </p>
             <div className="pt-2 flex flex-wrap items-center gap-4">
@@ -323,15 +398,14 @@ export function VisibilityPage() {
               </span>
             </div>
             <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Pay only for the platform batches you choose: 1–7 platforms = ₹399, 8–14 platforms =
-              ₹798, or all 21 platforms = ₹1,197. Publication on {BRAND.fullName} itself remains
-              100% free.
+              Pay only for the platform batches you choose: 1–7 platforms = ₹399, or all 9
+              platforms = ₹798. Publication on {BRAND.fullName} itself remains 100% free.
             </p>
           </div>
         </div>
 
-        {/* Simple 3-Tier Pricing Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6 border-t border-white/15">
+        {/* Simple Pricing Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-6 border-t border-white/15">
           {[
             {
               count: 7 as const,
@@ -341,18 +415,11 @@ export function VisibilityPage() {
               desc: 'Choose any 7 repositories or academic directories.',
             },
             {
-              count: 14 as const,
-              title: '02. Standard Bundle',
-              range: '8 to 14 Platforms',
+              count: 9 as const,
+              title: '02. Full 9-Platform Network',
+              range: '8 to 9 Platforms',
               price: '₹798',
-              desc: 'Two batches (2 × ₹399) for broader repository coverage.',
-            },
-            {
-              count: 21 as const,
-              title: '03. Full 21-Platform Network',
-              range: '15 to 21 Platforms',
-              price: '₹1,197',
-              desc: 'Three batches (3 × ₹399) covering all 21 listed platforms.',
+              desc: 'Two batches (2 × ₹399) covering all 9 listed platforms.',
             },
           ].map((tier) => (
             <button
@@ -360,8 +427,9 @@ export function VisibilityPage() {
               type="button"
               onClick={() => openOrderForm(tier.count)}
               className={`text-left p-5 border transition-colors cursor-pointer ${
-                selectedPlatforms.length <= tier.count &&
-                selectedPlatforms.length > tier.count - 7
+                (tier.count === 7
+                  ? selectedPlatforms.length <= 7
+                  : selectedPlatforms.length > 7)
                   ? 'bg-[#122642] border-[#C8A45D]'
                   : 'bg-[#07111F]/70 border-white/15 hover:border-[#C8A45D]/70'
               }`}
@@ -389,7 +457,7 @@ export function VisibilityPage() {
               Scholarly Discovery &amp; Academic Repository Network
             </p>
             <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0B192C] mt-1">
-              21 Supported Academic &amp; Research Discovery Platforms
+              9 Supported Academic &amp; Research Discovery Platforms
             </h2>
           </div>
           <p className="text-xs font-mono text-[#5B6676] tabular-nums">
@@ -541,10 +609,9 @@ export function VisibilityPage() {
         </p>
         <p className="text-xs text-[#5B6676] leading-relaxed">
           {BRAND.publisher} and {BRAND.fullName} are not affiliated with, endorsed by, or authorised
-          representatives of Academia.edu, DRJI, RefSeek, ASI, Google Scholar, Clarivate / Web of
-          Science, BASE, Index Copernicus, ResearchGate, WikiCFP, Cabells, ISEDN.org, Scirus,
-          WorldCat, CiteSeerX, Issuu, Scribd, Zenodo, Crossref, Mendeley, Elsevier / SSRN, or
-          Semantic Scholar. All trademarks belong to their respective owners.
+          representatives of Academia.edu, Google Scholar, Clarivate / Web of Science,
+          ResearchGate, Issuu, Scribd, Zenodo, Mendeley, Elsevier / SSRN, or Semantic Scholar. All
+          trademarks belong to their respective owners.
         </p>
       </section>
 
@@ -593,6 +660,11 @@ export function VisibilityPage() {
                 <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
                   Order Reference Generated: <span className="font-mono">{orderResult.referenceId}</span>
                 </h3>
+                {orderResult.manuscriptId && (
+                  <p className="text-xs font-mono text-[#0B192C] bg-white border border-[#D8D0C1] px-3 py-2 inline-block">
+                    Manuscript Tracking ID: <strong>{orderResult.manuscriptId}</strong>
+                  </p>
+                )}
                 <p className="text-sm text-[#333D4B]">
                   Thank you, <strong>{authorName}</strong>. Your optional Research Visibility
                   Assistance request (<strong>₹{orderResult.amountInr}</strong> for{' '}
@@ -608,6 +680,9 @@ export function VisibilityPage() {
                     setCheckoutStep(1);
                     setPaperTitle('');
                     setAbstract('');
+                    setManuscriptContent('');
+                    setKeywords('');
+                    setCoAuthors('');
                     setPaymentReference('');
                     setPaperFile(null);
                     setReceiptFile(null);
@@ -619,7 +694,7 @@ export function VisibilityPage() {
                 </button>
               </div>
             ) : checkoutStep === 1 ? (
-              <form onSubmit={handleProceedToFinalStep} className="space-y-6">
+              <div className="space-y-6">
                 {error && (
                   <div className="p-3.5 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
                     {error}
@@ -642,17 +717,10 @@ export function VisibilityPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => selectBatchPreset(14)}
+                        onClick={() => selectBatchPreset(9)}
                         className="px-2.5 py-1 border border-[#D8D0C1] bg-[#FAF8F3] hover:border-[#0B192C] cursor-pointer"
                       >
-                        14 Platforms (₹798)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => selectBatchPreset(21)}
-                        className="px-2.5 py-1 border border-[#D8D0C1] bg-[#FAF8F3] hover:border-[#0B192C] cursor-pointer"
-                      >
-                        All 21 Platforms (₹1,197)
+                        All 9 Platforms (₹798)
                       </button>
                     </div>
                   </div>
@@ -739,20 +807,160 @@ export function VisibilityPage() {
                   />
                 </div>
 
-                <div>
-                  <label htmlFor="vis-file" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                    Research Paper Upload (PDF, DOC, DOCX)
-                  </label>
-                  <div className="border border-dashed border-[#B89242] bg-[#FAF8F3] p-4 flex items-center gap-3">
-                    <Upload size={18} className="text-[#9C7932] shrink-0" />
-                    <input
-                      id="vis-file"
-                      type="file"
-                      accept=".pdf,.doc,.docx"
-                      onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
-                      className="text-xs text-[#333D4B] w-full"
-                    />
+                {/* Submission Method: Manuscript Written (same editor as Free Version) or Optional Document Upload */}
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <span className="block text-xs font-semibold text-[#0B192C]">
+                      Manuscript Submission Option *
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label
+                        className={`p-3.5 border cursor-pointer transition-colors space-y-1 ${
+                          submissionMode === 'written'
+                            ? 'border-[#0B192C] bg-[#FAF8F3]'
+                            : 'border-[#E5DFD3] bg-white hover:border-[#C8A45D]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 text-xs font-semibold text-[#0B192C]">
+                          <input
+                            type="radio"
+                            name="visSubmissionMode"
+                            checked={submissionMode === 'written'}
+                            onChange={() => {
+                              setSubmissionMode('written');
+                              setError('');
+                            }}
+                            className="accent-[#0B192C]"
+                          />
+                          <span>Manuscript Written (Online Editor)</span>
+                        </div>
+                        <p className="text-[11px] text-[#5B6676] pl-5 leading-relaxed">
+                          Type, paste, and format your complete manuscript directly — no PDF or DOC upload required.
+                        </p>
+                      </label>
+
+                      <label
+                        className={`p-3.5 border cursor-pointer transition-colors space-y-1 ${
+                          submissionMode === 'upload'
+                            ? 'border-[#0B192C] bg-[#FAF8F3]'
+                            : 'border-[#E5DFD3] bg-white hover:border-[#C8A45D]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 text-xs font-semibold text-[#0B192C]">
+                          <input
+                            type="radio"
+                            name="visSubmissionMode"
+                            checked={submissionMode === 'upload'}
+                            onChange={() => {
+                              setSubmissionMode('upload');
+                              setError('');
+                            }}
+                            className="accent-[#0B192C]"
+                          />
+                          <span>Upload Document (PDF, DOC, DOCX)</span>
+                        </div>
+                        <p className="text-[11px] text-[#5B6676] pl-5 leading-relaxed">
+                          Attach an existing manuscript document file instead of writing online.
+                        </p>
+                      </label>
+                    </div>
                   </div>
+
+                  {submissionMode === 'written' ? (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="vis-category" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                            Legal Research Category *
+                          </label>
+                          <select
+                            id="vis-category"
+                            required
+                            value={category}
+                            onChange={(e) => setCategory(e.target.value as LegalCategory)}
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                          >
+                            {LEGAL_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="vis-institution" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                            Institution / University / Law Firm *
+                          </label>
+                          <input
+                            id="vis-institution"
+                            required
+                            value={institution}
+                            onChange={(e) => setInstitution(e.target.value)}
+                            placeholder="University, Law School, Chamber, or Firm"
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="vis-keywords" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                            Keywords (comma-separated) *
+                          </label>
+                          <input
+                            id="vis-keywords"
+                            required
+                            value={keywords}
+                            onChange={(e) => setKeywords(e.target.value)}
+                            placeholder="e.g. Constitutional Morality, Judicial Review, Federalism"
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="vis-coauthors" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                            Co-Authors (comma-separated, optional)
+                          </label>
+                          <input
+                            id="vis-coauthors"
+                            value={coAuthors}
+                            onChange={(e) => setCoAuthors(e.target.value)}
+                            placeholder="e.g. A. Sharma, R. Nair"
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                          />
+                        </div>
+                      </div>
+
+                      <ManuscriptEditor
+                        id="vis-manuscript-editor"
+                        label="Full Manuscript Content *"
+                        value={manuscriptContent}
+                        onChange={setManuscriptContent}
+                        titleForPreview={paperTitle}
+                        authorForPreview={authorName}
+                        coAuthorsForPreview={coAuthors}
+                        institutionForPreview={institution}
+                        categoryForPreview={category}
+                        abstractForPreview={abstract}
+                        keywordsForPreview={keywords}
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label htmlFor="vis-file" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                        Research Paper Upload (PDF, DOC, DOCX)
+                      </label>
+                      <div className="border border-dashed border-[#B89242] bg-[#FAF8F3] p-4 flex items-center gap-3">
+                        <Upload size={18} className="text-[#9C7932] shrink-0" />
+                        <input
+                          id="vis-file"
+                          type="file"
+                          accept=".pdf,.doc,.docx"
+                          onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
+                          className="text-xs text-[#333D4B] w-full"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <label className="flex items-start gap-3 p-4 bg-[#FAF8F3] border border-[#E5DFD3] text-xs text-[#333D4B] leading-relaxed">
@@ -777,13 +985,14 @@ export function VisibilityPage() {
                     No payment is taken here. Review &amp; payment options appear at the final step.
                   </span>
                   <button
-                    type="submit"
+                    type="button"
+                    onClick={handleProceedToFinalStep}
                     className="px-6 py-3.5 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] transition-colors cursor-pointer"
                   >
                     Continue to Final Step →
                   </button>
                 </div>
-              </form>
+              </div>
             ) : !user ? (
               <div className="space-y-6">
                 <div className="p-5 bg-[#FAF8F3] border border-[#C8A45D] space-y-4">

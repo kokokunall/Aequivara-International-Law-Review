@@ -1,6 +1,14 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import {
+  generateManuscriptPdfBytes,
+  type AcademicPdfInput,
+} from '../src/lib/academicPdf';
 import { BRAND, CONTENT_TYPE_LABELS, type ContentType } from '../src/lib/constants';
 import { generateAcademicCitations } from '../src/lib/workflow';
+import { db, UPLOADS_DIR } from './db';
 
 const NAVY = rgb(11 / 255, 25 / 255, 44 / 255);
 const GOLD = rgb(184 / 255, 146 / 255, 66 / 255);
@@ -180,6 +188,31 @@ function drawJournalHeaderFooter(
 }
 
 export async function buildFormattedJournalPdf(input: FormattedPdfInput): Promise<Uint8Array> {
+  // For written manuscripts (no uploaded PDF bytes to wrap), use the shared
+  // professional A4 academic PDF engine so Free, Paid, and server downloads match 100%.
+  if ((!input.existingPdfBytes || input.existingPdfBytes.length === 0) && input.bodyText.trim()) {
+    const result = await generateManuscriptPdfBytes({
+      trackingId: input.trackingId,
+      slug: input.slug,
+      title: input.title,
+      authorName: input.authorName,
+      authorAffiliation: input.authorAffiliation,
+      authorBio: input.authorBio,
+      coAuthors: input.coAuthors,
+      contentType: input.contentType,
+      category: input.category,
+      abstract: input.abstract,
+      keywords: input.keywords,
+      manuscriptContent: input.bodyText,
+      volume: input.volume,
+      issueNumber: input.issueNumber,
+      publishedAt: input.publishedAt,
+      editorialEmail: input.editorialEmail,
+      baseUrl: input.baseUrl,
+    });
+    return result.bytes;
+  }
+
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(sanitizePdfLine(`${input.title} — ${BRAND.fullName}`));
   pdfDoc.setAuthor(sanitizePdfLine([input.authorName, ...input.coAuthors].join(', ')));
@@ -235,7 +268,7 @@ export async function buildFormattedJournalPdf(input: FormattedPdfInput): Promis
     color: GOLD,
   });
 
-  // Monogram JN Emblem Box inside Banner
+  // Monogram Emblem Box inside Banner
   cover.drawRectangle({
     x: MARGIN,
     y: PAGE_H - 94,
@@ -245,10 +278,10 @@ export async function buildFormattedJournalPdf(input: FormattedPdfInput): Promis
     borderWidth: 1.2,
     color: NAVY,
   });
-  cover.drawText('JN', {
-    x: MARGIN + 11,
-    y: PAGE_H - 78,
-    size: 19,
+  cover.drawText(BRAND.abbreviation, {
+    x: MARGIN + 7,
+    y: PAGE_H - 76,
+    size: 13.5,
     font: serifBold,
     color: IVORY,
   });
@@ -545,3 +578,183 @@ export async function buildFormattedJournalPdf(input: FormattedPdfInput): Promis
 
   return pdfDoc.save();
 }
+
+const MAX_GENERATED_PDF_BYTES = 15 * 1024 * 1024;
+
+function sanitizeSafeToken(raw: string, maxLen = 80): string {
+  return String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, maxLen);
+}
+
+export interface StoredGeneratedPdfRecord {
+  manuscript_id: string;
+  slug: string;
+  content_hash: string;
+  file_id: string;
+  page_count: number;
+  publication_tier: string;
+  updated_at: string;
+  stored_name: string;
+  original_name: string;
+  size_bytes: number;
+}
+
+export function getGeneratedManuscriptPdf(idOrSlug: string): {
+  record: StoredGeneratedPdfRecord;
+  resolvedPath: string;
+} | null {
+  const clean = String(idOrSlug || '').trim();
+  if (!clean) return null;
+  const record = db
+    .prepare(
+      `SELECT g.manuscript_id, g.slug, g.content_hash, g.file_id, g.page_count,
+              g.publication_tier, g.updated_at, f.stored_name, f.original_name, f.size_bytes
+       FROM generated_manuscript_pdfs g
+       JOIN uploaded_files f ON f.id = g.file_id
+       WHERE g.manuscript_id = ? OR g.slug = ?
+       LIMIT 1`
+    )
+    .get(clean, clean) as StoredGeneratedPdfRecord | undefined;
+
+  if (!record) return null;
+  const resolvedPath = path.resolve(UPLOADS_DIR, record.stored_name);
+  if (!resolvedPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolvedPath)) {
+    return null;
+  }
+  return { record, resolvedPath };
+}
+
+export function persistGeneratedManuscriptPdf(params: {
+  manuscriptId: string;
+  slug: string;
+  pdfBytes: Uint8Array;
+  contentHash: string;
+  pageCount: number;
+  publicationTier?: string;
+}): {
+  fileId: string;
+  pdfUrl: string;
+  contentHash: string;
+  pageCount: number;
+  sizeBytes: number;
+} {
+  const safeId = sanitizeSafeToken(params.manuscriptId, 96);
+  const safeHash = sanitizeSafeToken(params.contentHash, 32);
+  if (!safeId || !safeHash) {
+    throw new Error('Invalid manuscript identifier for PDF persistence.');
+  }
+  if (params.pdfBytes.length < 100 || params.pdfBytes.length > MAX_GENERATED_PDF_BYTES) {
+    throw new Error('Generated PDF size is outside allowed bounds.');
+  }
+  const header = Buffer.from(params.pdfBytes.subarray(0, 5)).toString('ascii');
+  if (header !== '%PDF-') {
+    throw new Error('Generated artifact is not a valid PDF document.');
+  }
+
+  const storedName = `pdf-${safeId}-${safeHash}.pdf`;
+  const resolvedPath = path.resolve(UPLOADS_DIR, storedName);
+  if (!resolvedPath.startsWith(UPLOADS_DIR + path.sep)) {
+    throw new Error('Invalid PDF storage path.');
+  }
+
+  const existing = db
+    .prepare(
+      `SELECT g.file_id, f.stored_name
+       FROM generated_manuscript_pdfs g
+       LEFT JOIN uploaded_files f ON f.id = g.file_id
+       WHERE g.manuscript_id = ?`
+    )
+    .get(params.manuscriptId) as { file_id: string; stored_name?: string } | undefined;
+
+  fs.writeFileSync(resolvedPath, Buffer.from(params.pdfBytes));
+
+  const fileId = crypto.randomUUID();
+  const originalName = `AILR-${safeId.slice(0, 48)}.pdf`;
+  const sizeBytes = params.pdfBytes.length;
+  const tier = params.publicationTier === 'paid_visibility' ? 'paid_visibility' : 'free_website';
+
+  const tx = db.transaction(() => {
+    db.prepare(
+      `INSERT INTO uploaded_files (id, stored_name, original_name, mime_type, size_bytes, owner_user_id, visibility)
+       VALUES (?, ?, ?, 'application/pdf', ?, NULL, 'public_paper')
+       ON CONFLICT(stored_name) DO UPDATE SET
+         id = excluded.id,
+         original_name = excluded.original_name,
+         size_bytes = excluded.size_bytes,
+         visibility = 'public_paper'`
+    ).run(fileId, storedName, originalName, sizeBytes);
+
+    const row = db
+      .prepare('SELECT id FROM uploaded_files WHERE stored_name = ? LIMIT 1')
+      .get(storedName) as { id: string };
+
+    db.prepare(
+      `INSERT INTO generated_manuscript_pdfs (manuscript_id, slug, content_hash, file_id, page_count, publication_tier, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(manuscript_id) DO UPDATE SET
+         slug = excluded.slug,
+         content_hash = excluded.content_hash,
+         file_id = excluded.file_id,
+         page_count = excluded.page_count,
+         publication_tier = excluded.publication_tier,
+         updated_at = datetime('now')`
+    ).run(params.manuscriptId, params.slug || '', safeHash, row.id, Math.max(1, params.pageCount), tier);
+
+    return row.id;
+  });
+
+  const savedFileId = tx();
+
+  // Safely clean up superseded older generated PDF file (strictly confined to UPLOADS_DIR & pdf- prefix)
+  if (
+    existing?.stored_name &&
+    existing.stored_name !== storedName &&
+    existing.stored_name.startsWith('pdf-') &&
+    existing.stored_name.endsWith('.pdf')
+  ) {
+    const oldPath = path.resolve(UPLOADS_DIR, existing.stored_name);
+    if (oldPath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(oldPath)) {
+      try {
+        fs.unlinkSync(oldPath);
+      } catch {
+        // Non-fatal cleanup error
+      }
+    }
+    try {
+      db.prepare('DELETE FROM uploaded_files WHERE id = ? AND stored_name = ?').run(
+        existing.file_id,
+        existing.stored_name
+      );
+    } catch {
+      // Non-fatal cleanup error
+    }
+  }
+
+  return {
+    fileId: savedFileId,
+    pdfUrl: `/api/public/manuscripts/${encodeURIComponent(params.manuscriptId)}/pdf`,
+    contentHash: safeHash,
+    pageCount: Math.max(1, params.pageCount),
+    sizeBytes,
+  };
+}
+
+export async function generateAndPersistManuscriptPdf(input: AcademicPdfInput & { manuscriptId: string }) {
+  const generated = await generateManuscriptPdfBytes(input);
+  const persisted = persistGeneratedManuscriptPdf({
+    manuscriptId: input.manuscriptId,
+    slug: input.slug,
+    pdfBytes: generated.bytes,
+    contentHash: generated.contentHash,
+    pageCount: generated.pageCount,
+    publicationTier: input.publicationTier,
+  });
+  return {
+    ...persisted,
+    linkCount: generated.linkCount,
+    footnoteCount: generated.footnoteCount,
+  };
+}
+

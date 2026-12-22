@@ -233,6 +233,16 @@ export function initializeDatabase(): void {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS generated_manuscript_pdfs (
+      manuscript_id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL DEFAULT '',
+      content_hash TEXT NOT NULL,
+      file_id TEXT NOT NULL REFERENCES uploaded_files(id) ON DELETE CASCADE,
+      page_count INTEGER NOT NULL DEFAULT 1,
+      publication_tier TEXT NOT NULL DEFAULT 'free_website',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   runSchemaMigrations();
@@ -258,6 +268,7 @@ function runSchemaMigrations(): void {
   ensureColumn('submissions', 'is_daily_news', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('submissions', 'news_date', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('visibility_orders', 'payment_receipt_file_id', 'TEXT');
+  ensureColumn('visibility_orders', 'manuscript_content', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('email_otps', 'magic_token_hash', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('email_otps', 'pending_name', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('email_otps', 'pending_affiliation', "TEXT NOT NULL DEFAULT ''");

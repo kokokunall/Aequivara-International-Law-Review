@@ -864,13 +864,13 @@ export function HomePage() {
               Optional Repository Support · {BRAND.publisher}
             </p>
             <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0B192C]">
-              Scholarly Discoverability Across 21 International Platforms
+              Scholarly Discoverability Across 9 International Platforms
             </h2>
             <p className="text-sm sm:text-base text-[#333D4B] leading-relaxed max-w-2xl">
               After completing your manuscript, authors may optionally request structured metadata
-              and profile preparation across 21 external repositories—including{' '}
+              and profile preparation across 9 external repositories—including{' '}
               <strong>Google Scholar</strong>, <strong>Academia.edu</strong>,{' '}
-              <strong>Zenodo</strong>, and <strong>Crossref</strong>. Strictly separate from
+              <strong>Zenodo</strong>, and <strong>ResearchGate</strong>. Strictly separate from
               editorial peer review.
             </p>
           </div>
@@ -881,7 +881,7 @@ export function HomePage() {
               className="inline-flex items-center gap-2.5 px-6 py-3.5 text-xs sm:text-sm font-semibold tracking-wide bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] editorial-transition cursor-pointer"
             >
               <BookOpen size={16} />
-              <span>Explore 21 Platforms</span>
+              <span>Explore 9 Platforms</span>
               <ArrowRight size={15} />
             </button>
             <p className="text-xs text-[#5B6676]">

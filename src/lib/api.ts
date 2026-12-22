@@ -50,6 +50,11 @@ export interface PaperSummary {
   file_id: string | null;
   file_name: string;
   document_download_url?: string;
+  generated_pdf_url?: string;
+  generated_pdf_hash?: string;
+  generated_pdf_status?: 'ready' | 'error' | 'pending' | '';
+  generated_pdf_page_count?: number;
+  generated_pdf_error?: string;
   source?: 'sqlite' | 'firestore';
   publication_tier?: PublicationTier;
   payment_status?: string;

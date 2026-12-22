@@ -21,7 +21,12 @@ import {
   AequivaraMonogram,
   PublicationCertificateModal,
 } from '../components/BrandMark';
-import { FormattedManuscriptRenderer } from '../components/editorial/FormattedManuscriptRenderer';
+import {
+  computeManuscriptPdfHash,
+  generateManuscriptPdfBytes,
+  type AcademicPdfInput,
+} from '../lib/academicPdf';
+import { ManuscriptPdfViewer } from '../components/editorial/ManuscriptPdfViewer';
 
 export function CurrentIssuePage() {
   const { bootstrap, navigate } = useApp();
@@ -703,6 +708,14 @@ export function PaperDetailPage({ slug }: { slug: string }) {
   const [error, setError] = useState('');
   const [showCert, setShowCert] = useState(false);
 
+  // Automatic A4 PDF viewer state (identical for Free & Paid published manuscripts)
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const [pdfRetryTick, setPdfRetryTick] = useState(0);
+  const [pdfPageCount, setPdfPageCount] = useState<number>(0);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -821,6 +834,113 @@ export function PaperDetailPage({ slug }: { slug: string }) {
     };
   }, [slug, bootstrap]);
 
+  // Synchronize & load (or generate) the real academic A4 PDF for published written manuscripts
+  useEffect(() => {
+    if (!paper || !paper.body_text?.trim()) {
+      setPdfBytes(null);
+      setPdfUrl(null);
+      setPdfLoading(false);
+      setPdfError('');
+      setPdfPageCount(0);
+      return;
+    }
+
+    let cancelled = false;
+    setPdfLoading(true);
+    setPdfError('');
+
+    const pdfInput: AcademicPdfInput = {
+      manuscriptId: paper.tracking_id,
+      trackingId: paper.tracking_id,
+      slug: paper.slug,
+      title: paper.title,
+      authorName: paper.author_name,
+      authorAffiliation: paper.author_affiliation || '',
+      authorBio: paper.author_bio || '',
+      coAuthors: paper.co_authors || [],
+      contentType: paper.content_type,
+      category: paper.category,
+      abstract: paper.abstract || '',
+      keywords: paper.keywords || '',
+      manuscriptContent: paper.body_text,
+      volume: paper.volume,
+      issueNumber: paper.issue_number,
+      publishedAt: paper.published_at,
+      editorialEmail: bootstrap?.settings?.editorialEmail || BRAND.defaultEditorialEmail,
+      baseUrl: window.location.origin,
+      publicationTier: paper.publication_tier || 'free_website',
+    };
+
+    const expectedHash = computeManuscriptPdfHash(pdfInput);
+    const serverCandidateUrl =
+      paper.source === 'firestore'
+        ? paper.generated_pdf_url || `/api/public/manuscripts/${encodeURIComponent(paper.tracking_id)}/pdf`
+        : `/api/public/papers/${encodeURIComponent(paper.slug)}/formatted-pdf?inline=1`;
+
+    // If publishing previously recorded a PDF generation error and user hasn't retried yet, surface the error cleanly
+    if (paper.generated_pdf_status === 'error' && pdfRetryTick === 0) {
+      setPdfBytes(null);
+      setPdfUrl(null);
+      setPdfError(
+        paper.generated_pdf_error ||
+          'Automatic PDF generation failed during publication. Click Retry PDF Generation to try again.'
+      );
+      setPdfLoading(false);
+      return;
+    }
+
+    (async () => {
+      // 1) Try stored server-generated PDF first (only accept if it is a valid PDF and matches the latest content hash!)
+      if (!bootstrap?.isStaticFallback && serverCandidateUrl) {
+        try {
+          const resp = await fetch(serverCandidateUrl);
+          if (resp.ok && (resp.headers.get('content-type') || '').includes('application/pdf')) {
+            const serverHash = resp.headers.get('x-ailr-pdf-hash');
+            const isFresh =
+              paper.source !== 'firestore' || !serverHash || serverHash === expectedHash;
+            if (isFresh) {
+              const buf = new Uint8Array(await resp.arrayBuffer());
+              if (!cancelled && buf.length > 100) {
+                setPdfBytes(buf);
+                setPdfUrl(serverCandidateUrl);
+                setPdfPageCount(paper.generated_pdf_page_count || 0);
+                setPdfLoading(false);
+                return;
+              }
+            }
+          }
+        } catch {
+          // Fall through cleanly to authoritative shared client-side generation
+        }
+      }
+
+      // 2) Generate real PDF bytes using the exact same shared academicPdf engine
+      try {
+        const generated = await generateManuscriptPdfBytes(pdfInput);
+        if (cancelled) return;
+        setPdfBytes(generated.bytes);
+        setPdfUrl(paper.source === 'firestore' ? paper.generated_pdf_url || null : serverCandidateUrl);
+        setPdfPageCount(generated.pageCount);
+        setPdfError('');
+      } catch (genErr) {
+        if (cancelled) return;
+        setPdfBytes(null);
+        setPdfUrl(null);
+        setPdfError(
+          genErr instanceof Error
+            ? genErr.message
+            : 'Unable to generate the academic PDF document for this manuscript.'
+        );
+      } finally {
+        if (!cancelled) setPdfLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [paper, bootstrap?.isStaticFallback, bootstrap?.settings?.editorialEmail, pdfRetryTick]);
+
   if (loading) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-20 text-center text-sm text-[#5B6676]">
@@ -867,9 +987,25 @@ export function PaperDetailPage({ slug }: { slug: string }) {
   };
 
   const formattedPdfHref = `/api/public/papers/${encodeURIComponent(paper.slug)}/formatted-pdf`;
+  const pdfFileName = `AILR-${paper.tracking_id}-${paper.slug.slice(0, 50)}.pdf`.replace(/[^a-zA-Z0-9._-]/g, '-');
   const rawUploadedPdfHref = paper.file_id
     ? `/api/files/${encodeURIComponent(paper.file_id)}?download=1`
     : null;
+  const hasWrittenManuscript = Boolean(paper.body_text?.trim());
+  const triggerBlobDownload = () => {
+    if (!pdfBytes) return;
+    const copy = new Uint8Array(pdfBytes.byteLength);
+    copy.set(pdfBytes);
+    const blob = new Blob([copy], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = pdfFileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -897,59 +1033,79 @@ export function PaperDetailPage({ slug }: { slug: string }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 pt-10">
-          {/* Primary Reading Column */}
-          <article className="lg:col-span-8 space-y-8">
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#9C7932] uppercase tracking-wider">
-                {paper.is_daily_news === 1 && (
-                  <>
-                    <span>Daily Legal News · {paper.news_date || paper.published_at?.slice(0, 10)}</span>
-                    <span aria-hidden="true">·</span>
-                  </>
-                )}
-                <span>{CONTENT_TYPE_LABELS[paper.content_type]}</span>
-                <span aria-hidden="true">·</span>
-                <span>{paper.category}</span>
-              </div>
-              <h1 className="font-serif text-3xl sm:text-4xl lg:text-[42px] font-semibold text-[#0B192C] leading-[1.15]">
-                {paper.title}
-              </h1>
-              <div className="pt-2 text-sm text-[#333D4B]">
-                <strong className="text-[#0B192C]">{paper.author_name}</strong>
-                {paper.co_authors.length > 0 && `, ${paper.co_authors.join(', ')}`}
-                {paper.author_affiliation && (
-                  <span className="block text-xs text-[#5B6676] mt-0.5">
-                    {paper.author_affiliation}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="py-6 border-y border-[#E5DFD3] space-y-3">
-              <h2 className="font-serif text-xl font-semibold text-[#0B192C]">Abstract</h2>
-              <p className="text-sm sm:text-base text-[#333D4B] leading-[1.8]">
-                {paper.abstract}
-              </p>
-              {paper.keywords && (
-                <p className="text-xs text-[#5B6676] pt-2">
-                  <strong className="text-[#0B192C]">Keywords:</strong> {paper.keywords}
-                </p>
+        <div className="space-y-8 pt-10">
+          {/* Article Bibliographic Header */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono text-[#9C7932] uppercase tracking-wider">
+              {paper.is_daily_news === 1 && (
+                <>
+                  <span>Daily Legal News · {paper.news_date || paper.published_at?.slice(0, 10)}</span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
+              <span>{CONTENT_TYPE_LABELS[paper.content_type]}</span>
+              <span aria-hidden="true">·</span>
+              <span>{paper.category}</span>
+              {pdfPageCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{pdfPageCount} A4 Page{pdfPageCount === 1 ? '' : 's'}</span>
+                </>
               )}
             </div>
+            <h1 className="font-serif text-3xl sm:text-4xl lg:text-[42px] font-semibold text-[#0B192C] leading-[1.15]">
+              {paper.title}
+            </h1>
+            <div className="pt-1 text-sm text-[#333D4B]">
+              <strong className="text-[#0B192C]">{paper.author_name}</strong>
+              {paper.co_authors.length > 0 && `, ${paper.co_authors.join(', ')}`}
+              {paper.author_affiliation && (
+                <span className="block text-xs text-[#5B6676] mt-0.5">
+                  {paper.author_affiliation}
+                </span>
+              )}
+            </div>
+          </div>
 
-            {paper.body_text ? (
-              <FormattedManuscriptRenderer content={paper.body_text} />
-            ) : (
-              <div className="p-6 bg-[#FAF8F3] border border-[#E5DFD3] text-sm text-[#333D4B] space-y-3">
-                <p>
-                  The complete manuscript for this published contribution is available as a
-                  professionally formatted Aequivara International Law Review PDF and original uploaded document
-                  in the download panel.
-                </p>
-              </div>
+          <div className="py-5 border-y border-[#E5DFD3] space-y-2.5">
+            <h2 className="font-serif text-lg font-semibold text-[#0B192C]">Abstract</h2>
+            <p className="text-sm text-[#333D4B] leading-[1.75]">
+              {paper.abstract}
+            </p>
+            {paper.keywords && (
+              <p className="text-xs text-[#5B6676] pt-1">
+                <strong className="text-[#0B192C]">Keywords:</strong> {paper.keywords}
+              </p>
             )}
+          </div>
 
+          {/* Full-Width Embedded Academic PDF Viewer (replaces raw written text for BOTH Free & Paid manuscripts) */}
+          {hasWrittenManuscript ? (
+            <section aria-label="Published Manuscript PDF Document">
+              <ManuscriptPdfViewer
+                pdfBytes={pdfBytes}
+                pdfUrl={pdfUrl}
+                fileName={pdfFileName}
+                loading={pdfLoading}
+                error={pdfError}
+                onRetry={() => setPdfRetryTick((n) => n + 1)}
+                title={paper.title}
+                publicationTier={paper.publication_tier}
+              />
+            </section>
+          ) : (
+            <div className="p-6 bg-[#FAF8F3] border border-[#E5DFD3] text-sm text-[#333D4B] space-y-3">
+              <p>
+                The complete manuscript for this published contribution is available as a
+                professionally formatted Aequivara International Law Review PDF and original uploaded document
+                in the download panel below.
+              </p>
+            </div>
+          )}
+
+          {/* Scholarly Details, Author Bio, Downloads & Citations */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-2">
+            <div className="lg:col-span-7 space-y-6">
             {/* About the Author / Publisher Bio */}
             {paper.author_bio && (
               <section className="mt-8 pt-6 border-t border-[#E5DFD3]">
@@ -989,21 +1145,59 @@ export function PaperDetailPage({ slug }: { slug: string }) {
                 </div>
               </section>
             )}
-          </article>
+            {/* How to Cite */}
+            <div className="border border-[#E5DFD3] bg-white p-5 space-y-4">
+              <h3 className="font-serif text-lg font-semibold text-[#0B192C]">
+                How to Cite
+              </h3>
+              {(
+                [
+                  ['Bluebook', citations.bluebook],
+                  ['OSCOLA', citations.oscola],
+                  ['APA', citations.apa],
+                ] as const
+              ).map(([style, text]) => (
+                <div key={style} className="space-y-1.5 pb-3 border-b border-[#E5DFD3] last:border-b-0 last:pb-0">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-mono font-medium text-[#9C7932]">{style}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyCitation(style, text)}
+                      className="inline-flex items-center gap-1 text-xs text-[#0B192C] hover:text-[#9C7932] cursor-pointer"
+                    >
+                      <Copy size={12} />
+                      <span>Copy</span>
+                    </button>
+                  </div>
+                  <p className="text-xs text-[#333D4B] leading-relaxed break-words">{text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
 
           {/* Scholarly Margin Sidebar */}
-          <aside className="lg:col-span-4 space-y-6 no-print">
+          <aside className="lg:col-span-5 space-y-6 no-print">
             <div className="border border-[#E5DFD3] bg-[#FAF8F3] p-5 space-y-3">
               <h3 className="font-serif text-lg font-semibold text-[#0B192C]">
                 Journal PDF &amp; Downloads
               </h3>
               <p className="text-xs text-[#5B6676] leading-relaxed">
-                Download the professionally formatted Aequivara International Law Review publication PDF (with
-                academic cover masthead, citation block, and running headers), or download the
-                exact file uploaded by the publisher.
+                Download the professionally formatted Aequivara International Law Review publication PDF
+                (A4 academic layout with Times New Roman typography, footnotes, citations, and clickable references).
               </p>
 
-              {!bootstrap?.isStaticFallback && paper.source !== 'firestore' && (
+              {hasWrittenManuscript && pdfBytes && (
+                <button
+                  type="button"
+                  onClick={triggerBlobDownload}
+                  className="w-full py-2.5 px-4 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Download size={14} />
+                  <span>Download Formatted Journal PDF</span>
+                </button>
+              )}
+
+              {!hasWrittenManuscript && !bootstrap?.isStaticFallback && paper.source !== 'firestore' && (
                 <a
                   href={formattedPdfHref}
                   download
@@ -1068,35 +1262,8 @@ export function PaperDetailPage({ slug }: { slug: string }) {
                 <span>View Publication Certificate</span>
               </button>
             </div>
-
-            <div className="border border-[#E5DFD3] bg-white p-5 space-y-4">
-              <h3 className="font-serif text-lg font-semibold text-[#0B192C]">
-                How to Cite
-              </h3>
-              {(
-                [
-                  ['Bluebook', citations.bluebook],
-                  ['OSCOLA', citations.oscola],
-                  ['APA', citations.apa],
-                ] as const
-              ).map(([style, text]) => (
-                <div key={style} className="space-y-1.5 pb-3 border-b border-[#E5DFD3] last:border-b-0 last:pb-0">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono font-medium text-[#9C7932]">{style}</span>
-                    <button
-                      type="button"
-                      onClick={() => copyCitation(style, text)}
-                      className="inline-flex items-center gap-1 text-xs text-[#0B192C] hover:text-[#9C7932] cursor-pointer"
-                    >
-                      <Copy size={12} />
-                      <span>Copy</span>
-                    </button>
-                  </div>
-                  <p className="text-xs text-[#333D4B] leading-relaxed break-words">{text}</p>
-                </div>
-              ))}
-            </div>
           </aside>
+        </div>
         </div>
       </div>
 

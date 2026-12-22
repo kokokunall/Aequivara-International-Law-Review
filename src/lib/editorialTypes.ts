@@ -62,6 +62,12 @@ export interface FirestoreManuscript {
   assignedEditorName?: string;
   authorFeedback?: string;
   editorRecommendation?: string;
+  generatedPdfUrl?: string;
+  generatedPdfHash?: string;
+  generatedPdfStatus?: 'ready' | 'error' | 'pending' | '';
+  generatedPdfPageCount?: number;
+  generatedPdfError?: string;
+  generatedPdfUpdatedAt?: string | null;
   submittedAt: string;
   publishedAt?: string | null;
   updatedAt: string;
