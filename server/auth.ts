@@ -1,10 +1,11 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { BRAND, type EditorialPermission, type UserRole } from '../src/lib/constants';
+import { type EditorialPermission, type UserRole } from '../src/lib/constants';
 import { db } from './db';
+import { DESIGNATED_FOUNDER_EMAIL } from './founderPolicy';
 
 export function getDesignatedFounderEmail(): string {
-  return (process.env.FOUNDER_EMAIL || BRAND.defaultEditorialEmail).trim().toLowerCase();
+  return (process.env.FOUNDER_EMAIL || DESIGNATED_FOUNDER_EMAIL).trim().toLowerCase();
 }
 
 export interface AuthUser {

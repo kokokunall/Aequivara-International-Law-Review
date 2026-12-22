@@ -10,7 +10,7 @@ export const BRAND = {
   heroSupport:
     'Inspired by the Latin ideal of equality, fairness, and justice, an independent international academic journal promoting rigorous legal scholarship, critical inquiry, and open legal discourse.',
   issn: 'To be assigned.',
-  defaultEditorialEmail: 'Kunal2005singhh@gmail.com',
+  defaultEditorialEmail: 'editor.aequivara@gmail.com',
   visibilityFeeInr: 399,
   visibilityPlatformsPerBatch: 7,
   upiId: 'kunalgameing20050830@oksbi',

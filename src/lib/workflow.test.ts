@@ -131,7 +131,7 @@ test('formatted journal PDF handles long author lists, long URLs, newlines/tabs,
     volume: 1,
     issueNumber: 1,
     publishedAt: '2026-02-01T00:00:00.000Z',
-    editorialEmail: 'Kunal2005singhh@gmail.com',
+    editorialEmail: 'editor.aequivara@gmail.com',
     baseUrl: 'https://aequivaralawreview.example.org/extremely-long-repository-subpath',
   });
   assert.ok(bytes instanceof Uint8Array);

@@ -24,7 +24,7 @@ const SITE_PAGES_INDEX = [
   { label: 'Peer Review Policy', to: '/peer-review-policy', keywords: 'double blind peer review policy' },
   { label: 'Publication Ethics & Malpractice', to: '/publication-ethics', keywords: 'ethics cope misconduct' },
   { label: 'Plagiarism Policy', to: '/plagiarism-policy', keywords: 'plagiarism similarity check' },
-  { label: 'Contact Editorial Office', to: '/contact', keywords: 'contact email kunal2005singhh@gmail.com' },
+  { label: 'Contact Editorial Office', to: '/contact', keywords: 'contact email editor.aequivara@gmail.com' },
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {

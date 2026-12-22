@@ -5,6 +5,7 @@ import {
   BRAND,
   DEFAULT_NOTIFICATION_PREFS,
 } from '../src/lib/constants';
+import { DESIGNATED_FOUNDER_EMAIL } from './founderPolicy';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 export const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
@@ -284,9 +285,19 @@ function seedInitialDefaults(): void {
   const legacyFounderBio =
     'Kunal Koko is the Founder and Publisher of Koko Legal Publications and JurisNova Law Review (JNLR). Driven by a commitment to accessible, principled, and independent legal publishing, he established JurisNova Law Review to create a dignified academic forum for rigorous legal scholarship, critical jurisprudence, and contemporary legal discourse.';
 
+  const rawEnvEditorial = (process.env.EDITORIAL_EMAIL || '').trim();
+  const isLegacyEditorialEnv =
+    !rawEnvEditorial ||
+    ['editorial@jurisnovalawreview.org', 'kunal2005singhh@gmail.com'].includes(
+      rawEnvEditorial.toLowerCase()
+    );
+  const resolvedEditorialEmail = isLegacyEditorialEnv
+    ? BRAND.defaultEditorialEmail
+    : rawEnvEditorial;
+
   const defaultSettings: Record<string, string> = {
-    editorial_email: process.env.EDITORIAL_EMAIL || BRAND.defaultEditorialEmail,
-    founder_email: (process.env.FOUNDER_EMAIL || BRAND.defaultEditorialEmail).toLowerCase(),
+    editorial_email: resolvedEditorialEmail,
+    founder_email: (process.env.FOUNDER_EMAIL || DESIGNATED_FOUNDER_EMAIL).toLowerCase(),
     founder_bio: newFounderBio,
     founder_website: '',
     founder_linkedin: '',
@@ -298,7 +309,7 @@ function seedInitialDefaults(): void {
     call_for_papers_summary:
       'Aequivara International Law Review invites original, unpublished research papers, case commentaries, legislative analyses, and legal articles from scholars, practitioners, and students of law across all fifteen core domains of legal research.',
     payment_instructions:
-      'Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional External Platform Visibility Assistance (₹399 per every 7 platforms), pay directly by scanning the UPI QR code, tapping "Pay via UPI App" (UPI ID: kunalgameing20050830@oksbi), or via Bank Transfer (IMPS/NEFT — email Kunal2005singhh@gmail.com for bank account/IFSC if needed), then enter your UTR / Transaction Reference below.',
+      `Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional External Platform Visibility Assistance (₹399 per every 7 platforms), pay directly by scanning the UPI QR code, tapping "Pay via UPI App" (UPI ID: kunalgameing20050830@oksbi), or via Bank Transfer (IMPS/NEFT — email ${resolvedEditorialEmail} for bank account/IFSC if needed), then enter your UTR / Transaction Reference below.`,
     notification_prefs_json: JSON.stringify(DEFAULT_NOTIFICATION_PREFS),
   };
 
@@ -325,7 +336,7 @@ function seedInitialDefaults(): void {
   ).run(defaultSettings.call_for_papers_summary);
 
   db.prepare(
-    `UPDATE site_settings SET value = ? WHERE key = 'payment_instructions' AND (value LIKE '%for the optional ₹399 External Platform Visibility Assistance service%' OR value LIKE '%JurisNova Law Review%')`
+    `UPDATE site_settings SET value = ? WHERE key = 'payment_instructions' AND (value LIKE '%for the optional ₹399 External Platform Visibility Assistance service%' OR value LIKE '%JurisNova Law Review%' OR LOWER(value) LIKE '%kunal2005singhh@gmail.com%')`
   ).run(defaultSettings.payment_instructions);
 
   // Sync notification preferences so only editorial applications & manuscript submissions notify Founder
@@ -333,10 +344,10 @@ function seedInitialDefaults(): void {
     `UPDATE site_settings SET value = ? WHERE key = 'notification_prefs_json'`
   ).run(JSON.stringify(DEFAULT_NOTIFICATION_PREFS));
 
-  // Migrate legacy editorial email if an existing database still has the old placeholder
+  // Migrate legacy editorial email if an existing database still has the old address
   db.prepare(
-    `UPDATE site_settings SET value = ? WHERE key = 'editorial_email' AND LOWER(value) = 'editorial@jurisnovalawreview.org'`
-  ).run(process.env.EDITORIAL_EMAIL || BRAND.defaultEditorialEmail);
+    `UPDATE site_settings SET value = ? WHERE key = 'editorial_email' AND LOWER(value) IN ('editorial@jurisnovalawreview.org', 'kunal2005singhh@gmail.com')`
+  ).run(resolvedEditorialEmail);
 
   // Seed authentic Inaugural Issue (Volume 1, Issue 1) if no issues exist yet
   const inauguralIssueNote =
