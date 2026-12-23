@@ -309,11 +309,36 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
           return;
         }
         setItem(found);
+        const canonicalPath = `/news/${found.slug}`;
+        const canonicalUrl = `https://aequivara-international-law-review.vercel.app${canonicalPath}`;
+        const newsJsonLd: Record<string, unknown> = {
+          '@context': 'https://schema.org',
+          '@type': 'NewsArticle',
+          headline: found.headline,
+          description: found.summary.slice(0, 300),
+          url: canonicalUrl,
+          mainEntityOfPage: { '@type': 'WebPage', '@id': canonicalUrl },
+          author: { '@type': 'Person', name: found.authorName },
+          publisher: { '@type': 'Organization', name: BRAND.publisher },
+          articleSection: found.category,
+          inLanguage: 'en',
+        };
+        if (found.publishedAt) newsJsonLd.datePublished = found.publishedAt.slice(0, 10);
+        const modifiedDate = found.updatedAt || found.publishedAt;
+        if (modifiedDate) {
+          newsJsonLd.dateModified = modifiedDate.slice(0, 10);
+        }
+        if (found.tags.length > 0) newsJsonLd.keywords = found.tags.join(', ');
+        if (found.featuredImageUrl && /^https:\/\//i.test(found.featuredImageUrl)) {
+          newsJsonLd.image = found.featuredImageUrl;
+        }
         applySeoMetadata({
           title: found.headline,
-          description: found.summary.slice(0, 155),
-          path: `/news/${found.slug}`,
+          description: found.summary.slice(0, 160),
+          path: canonicalPath,
           type: 'article',
+          ogImage: found.featuredImageUrl || undefined,
+          jsonLd: newsJsonLd,
         });
         void listPublishedNews(8).then((all) => {
           if (!active) return;

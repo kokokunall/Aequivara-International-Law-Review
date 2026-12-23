@@ -80,6 +80,7 @@ export function EditorDashboard() {
       title: 'Editor & Reviewer Dashboard',
       description: `Private editorial review workspace for ${BRAND.fullName} (${BRAND.abbreviation}).`,
       path: '/dashboard/editor',
+      noIndex: true,
     });
   }, []);
 

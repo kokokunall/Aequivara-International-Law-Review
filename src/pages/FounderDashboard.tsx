@@ -97,6 +97,7 @@ export function FounderDashboard() {
       title: 'Private Founder Console',
       description: `Exclusive administrative governance portal for ${BRAND.fullName}.`,
       path: '/founder-console',
+      noIndex: true,
     });
   }, []);
 

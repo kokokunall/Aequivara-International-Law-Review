@@ -1,10 +1,15 @@
 import { BRAND } from './constants';
 
+export const CANONICAL_SITE_URL = 'https://aequivara-international-law-review.vercel.app';
+const DEFAULT_OG_IMAGE = `${CANONICAL_SITE_URL}/aequivara-logo.png`;
+
 export interface SeoConfig {
   title: string;
   description: string;
   path?: string;
   type?: 'website' | 'article';
+  noIndex?: boolean;
+  ogImage?: string;
   scholarMeta?: {
     title: string;
     authors: string[];
@@ -15,6 +20,21 @@ export interface SeoConfig {
     pdfUrl?: string;
   };
   jsonLd?: Record<string, unknown>;
+}
+
+function normalizeCanonicalPath(rawPath: string): string {
+  const withoutHash = rawPath.split('#')[0];
+  const withoutQuery = withoutHash.split('?')[0].trim();
+  if (!withoutQuery || withoutQuery === '/') return '/';
+  const withLeading = withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`;
+  return withLeading.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
+}
+
+export function buildCanonicalUrl(rawPath?: string): string {
+  const path = normalizeCanonicalPath(
+    rawPath || (typeof window !== 'undefined' ? window.location.pathname : '/')
+  );
+  return path === '/' ? `${CANONICAL_SITE_URL}/` : `${CANONICAL_SITE_URL}${path}`;
 }
 
 function upsertMeta(selector: string, attrs: Record<string, string>): void {
@@ -35,15 +55,22 @@ export function applySeoMetadata(config: SeoConfig): void {
 
   document.title = fullTitle;
 
-  const canonicalUrl = `${window.location.origin}${config.path || window.location.pathname}`;
+  const canonicalUrl = buildCanonicalUrl(config.path);
+  const ogImage = config.ogImage && /^https:\/\//i.test(config.ogImage) ? config.ogImage : DEFAULT_OG_IMAGE;
 
   upsertMeta('meta[name="description"]', { name: 'description', content: config.description });
+  upsertMeta('meta[name="robots"]', {
+    name: 'robots',
+    content: config.noIndex ? 'noindex, nofollow' : 'index, follow',
+  });
   upsertMeta('meta[property="og:title"]', { property: 'og:title', content: fullTitle });
   upsertMeta('meta[property="og:description"]', { property: 'og:description', content: config.description });
   upsertMeta('meta[property="og:type"]', { property: 'og:type', content: config.type || 'website' });
   upsertMeta('meta[property="og:url"]', { property: 'og:url', content: canonicalUrl });
+  upsertMeta('meta[property="og:image"]', { property: 'og:image', content: ogImage });
   upsertMeta('meta[name="twitter:title"]', { name: 'twitter:title', content: fullTitle });
   upsertMeta('meta[name="twitter:description"]', { name: 'twitter:description', content: config.description });
+  upsertMeta('meta[name="twitter:image"]', { name: 'twitter:image', content: ogImage });
 
   let canonical = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
   if (!canonical) {

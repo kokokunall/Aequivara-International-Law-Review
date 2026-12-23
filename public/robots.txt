@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /auth
+Disallow: /login
+Disallow: /register
+Disallow: /dashboard
+Disallow: /founder-console
+Disallow: /founder-activation
+Disallow: /activate-editor
+Disallow: /submit
+Disallow: /submit-manuscript
+
+Sitemap: https://aequivara-international-law-review.vercel.app/sitemap.xml

@@ -14,8 +14,12 @@
       name="keywords"
       content="Aequivara International Law Review, AEQUIVARA, AILR, International Law Journal, Academic Legal Research Journal, Legal Research Papers, Jurisprudence, Equality Fairness Justice, Koko Legal Publications, Kunal Koko"
     />
+    <link rel="canonical" href="https://aequivara-international-law-review.vercel.app/" />
+    <meta name="robots" content="index, follow" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Aequivara International Law Review" />
+    <meta property="og:url" content="https://aequivara-international-law-review.vercel.app/" />
+    <meta property="og:image" content="https://aequivara-international-law-review.vercel.app/aequivara-logo.png" />
     <meta property="og:title" content="Aequivara International Law Review (AILR) — Advancing Justice Through Knowledge." />
     <meta
       property="og:description"
@@ -23,6 +27,7 @@
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Aequivara International Law Review (AILR) — Advancing Justice Through Knowledge." />
+    <meta name="twitter:image" content="https://aequivara-international-law-review.vercel.app/aequivara-logo.png" />
     <meta
       name="twitter:description"
       content="Independent International Academic Legal Research Journal published by Koko Legal Publications. Advancing Justice Through Knowledge."
@@ -36,19 +41,57 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "Periodical",
-        "name": "Aequivara International Law Review",
-        "alternateName": "AILR",
-        "description": "Inspired by the Latin concept of equality, fairness, and justice, an independent international academic legal research journal advancing justice through knowledge.",
-        "publisher": {
-          "@type": "Organization",
-          "name": "Koko Legal Publications",
-          "founder": {
-            "@type": "Person",
-            "name": "Kunal Koko"
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://aequivara-international-law-review.vercel.app/#organization",
+            "name": "Aequivara International Law Review",
+            "alternateName": "AILR",
+            "url": "https://aequivara-international-law-review.vercel.app/",
+            "logo": "https://aequivara-international-law-review.vercel.app/aequivara-logo.png",
+            "email": "editor.aequivara@gmail.com",
+            "founder": {
+              "@type": "Person",
+              "name": "Kunal Koko"
+            },
+            "parentOrganization": {
+              "@type": "Organization",
+              "name": "Koko Legal Publications"
+            },
+            "sameAs": [
+              "https://www.linkedin.com/company/aequivara-international-law-review",
+              "https://www.instagram.com/aequivara.lawreview"
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://aequivara-international-law-review.vercel.app/#website",
+            "name": "Aequivara International Law Review",
+            "alternateName": "AILR",
+            "url": "https://aequivara-international-law-review.vercel.app/",
+            "publisher": {
+              "@id": "https://aequivara-international-law-review.vercel.app/#organization"
+            },
+            "inLanguage": "en"
+          },
+          {
+            "@type": "Periodical",
+            "@id": "https://aequivara-international-law-review.vercel.app/#periodical",
+            "name": "Aequivara International Law Review",
+            "alternateName": "AILR",
+            "url": "https://aequivara-international-law-review.vercel.app/",
+            "description": "Inspired by the Latin concept of equality, fairness, and justice, an independent international academic legal research journal advancing justice through knowledge.",
+            "publisher": {
+              "@type": "Organization",
+              "name": "Koko Legal Publications",
+              "founder": {
+                "@type": "Person",
+                "name": "Kunal Koko"
+              }
+            },
+            "inLanguage": "en"
           }
-        },
-        "inLanguage": "en"
+        ]
       }
     </script>
   </head>

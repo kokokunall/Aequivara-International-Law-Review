@@ -42,6 +42,7 @@ export function AuthPage({ defaultTab = 'login' }: { defaultTab?: 'login' | 'reg
       title: mode === 'register' ? 'Author Registration' : 'Author & Editorial Sign In',
       description: `Email & password authentication for ${BRAND.fullName} (${BRAND.abbreviation}).`,
       path: '/auth',
+      noIndex: true,
     });
   }, [mode]);
 
@@ -303,6 +304,7 @@ export function FounderActivationPage() {
       title: 'Private Founder Activation',
       description: `One-time secure Founder & Publisher activation for ${BRAND.fullName}.`,
       path: '/founder-activation',
+      noIndex: true,
     });
   }, []);
 
@@ -447,6 +449,7 @@ export function EditorActivationPage() {
       title: 'Activate Editor Account',
       description: `Complete secure editorial board account activation for ${BRAND.fullName}.`,
       path: '/activate-editor',
+      noIndex: true,
     });
   }, []);
 

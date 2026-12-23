@@ -6,6 +6,16 @@ import multer from 'multer';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import {
+  CANONICAL_SITE_URL,
+  FOUNDING_EDITORIAL_ENTRY,
+  PUBLIC_STATIC_ROUTES,
+  buildRobotsTxt,
+  buildSitemapXml,
+  fetchPublishedFirestoreSitemapEntries,
+  normalizeLastMod,
+  sanitizePublicSlug,
+} from './api/_sitemapCore.js';
+import {
   BRAND,
   DEFAULT_NOTIFICATION_PREFS,
   type ContentType,
@@ -388,15 +398,6 @@ function parseJsonSafe<T>(raw: string, fallback: T): T {
     return fallback;
   }
 }
-
-// ================================
-// ROBOTS DIRECTIVES
-// ================================
-app.get('/robots.txt', (_req, res) => {
-  res.type('text/plain').send(
-    `User-agent: *\nAllow: /\nDisallow: /dashboard/\nDisallow: /founder-console\nDisallow: /founder-activation\nDisallow: /api/\n`
-  );
-});
 
 // ================================
 // PUBLIC API ROUTES
@@ -3753,6 +3754,68 @@ async function startServer() {
       const formatted = formatAdminSdkError(err, 'accepting team invitation');
       res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
     }
+  });
+
+  app.get('/robots.txt', (_req, res) => {
+    const robots = buildRobotsTxt(CANONICAL_SITE_URL);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(robots);
+  });
+
+  app.get('/sitemap.xml', async (_req, res) => {
+    const sqliteEntries: Array<{
+      path: string;
+      lastmod: string | null;
+      changefreq: string;
+      priority: string;
+    }> = [];
+    try {
+      const rows = db
+        .prepare(
+          `SELECT slug, published_at, updated_at
+           FROM submissions
+           WHERE status = 'published'`
+        )
+        .all() as Array<{ slug: string; published_at: string | null; updated_at: string | null }>;
+      for (const row of rows) {
+        const slug = sanitizePublicSlug(row.slug);
+        if (!slug) continue;
+        sqliteEntries.push({
+          path: `/paper/${encodeURIComponent(slug)}`,
+          lastmod: normalizeLastMod(row.updated_at) || normalizeLastMod(row.published_at),
+          changefreq: 'monthly',
+          priority: '0.9',
+        });
+      }
+    } catch {
+      // Proceed cleanly with static + Firestore entries if SQLite table is unavailable
+    }
+
+    let firestoreEntries: Array<{
+      path: string;
+      lastmod: string | null;
+      changefreq: string;
+      priority: string;
+    }> = [];
+    try {
+      firestoreEntries = await fetchPublishedFirestoreSitemapEntries({
+        projectId: process.env.FIREBASE_PROJECT_ID || undefined,
+        apiKey: process.env.VITE_FIREBASE_API_KEY || undefined,
+        firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID || undefined,
+      });
+    } catch {
+      firestoreEntries = [];
+    }
+
+    const xml = buildSitemapXml(
+      [...PUBLIC_STATIC_ROUTES, FOUNDING_EDITORIAL_ENTRY, ...sqliteEntries, ...firestoreEntries],
+      CANONICAL_SITE_URL
+    );
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).send(xml);
   });
 
   app.use('/api', (_req, res) => {

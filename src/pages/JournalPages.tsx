@@ -723,38 +723,65 @@ export function PaperDetailPage({ slug }: { slug: string }) {
 
     const applyPaper = (resolved: PaperSummary) => {
       setPaper(resolved);
-      const pubYear = resolved.published_at
-        ? resolved.published_at.slice(0, 10)
-        : new Date().toISOString().slice(0, 10);
-      const authors = [resolved.author_name, ...(resolved.co_authors || [])];
+      const pubDate = resolved.published_at ? resolved.published_at.slice(0, 10) : '';
+      const canonicalPath = `/paper/${resolved.slug}`;
+      const canonicalUrl = `https://aequivara-international-law-review.vercel.app${canonicalPath}`;
+      const authors = [resolved.author_name, ...(resolved.co_authors || [])].filter(Boolean);
+      const schemaType =
+        resolved.content_type === 'legal_blog' ? 'BlogPosting' : 'ScholarlyArticle';
+      const pdfUrl =
+        resolved.source === 'firestore'
+          ? resolved.generated_pdf_url || undefined
+          : `https://aequivara-international-law-review.vercel.app/api/public/papers/${encodeURIComponent(resolved.slug)}/formatted-pdf`;
+
+      const jsonLd: Record<string, unknown> = {
+        '@context': 'https://schema.org',
+        '@type': schemaType,
+        headline: resolved.title,
+        description: (resolved.abstract || '').slice(0, 300),
+        url: canonicalUrl,
+        mainEntityOfPage: {
+          '@type': 'WebPage',
+          '@id': canonicalUrl,
+        },
+        author: authors.map((name) => ({ '@type': 'Person', name })),
+        publisher: {
+          '@type': 'Organization',
+          name: BRAND.publisher,
+        },
+        isPartOf: {
+          '@type': 'Periodical',
+          name: BRAND.fullName,
+          publisher: { '@type': 'Organization', name: BRAND.publisher },
+        },
+        inLanguage: 'en',
+        isAccessibleForFree: true,
+        articleSection: resolved.category,
+      };
+      if (resolved.abstract) jsonLd.abstract = resolved.abstract;
+      if (pubDate) {
+        jsonLd.datePublished = pubDate;
+        jsonLd.dateModified = pubDate;
+      }
+      if (resolved.keywords) jsonLd.keywords = resolved.keywords;
+
       applySeoMetadata({
         title: resolved.title,
-        description: resolved.abstract.slice(0, 155),
-        path: `/paper/${resolved.slug}`,
+        description: (resolved.abstract || resolved.title).slice(0, 160),
+        path: canonicalPath,
         type: 'article',
-        scholarMeta: {
-          title: resolved.title,
-          authors,
-          publicationDate: pubYear,
-          volume: resolved.volume,
-          issue: resolved.issue_number,
-          keywords: resolved.keywords,
-          pdfUrl: `${window.location.origin}/api/public/papers/${encodeURIComponent(resolved.slug)}/formatted-pdf`,
-        },
-        jsonLd: {
-          '@context': 'https://schema.org',
-          '@type': 'ScholarlyArticle',
-          headline: resolved.title,
-          abstract: resolved.abstract,
-          author: authors.map((name) => ({ '@type': 'Person', name })),
-          datePublished: pubYear,
-          isPartOf: {
-            '@type': 'Periodical',
-            name: BRAND.fullName,
-            publisher: { '@type': 'Organization', name: BRAND.publisher },
-          },
-          keywords: resolved.keywords,
-        },
+        scholarMeta: pubDate
+          ? {
+              title: resolved.title,
+              authors,
+              publicationDate: pubDate,
+              volume: resolved.volume,
+              issue: resolved.issue_number,
+              keywords: resolved.keywords,
+              pdfUrl,
+            }
+          : undefined,
+        jsonLd,
       });
     };
 

@@ -293,11 +293,36 @@ export function BlogDetailPage({ slug }: { slug: string }) {
           return;
         }
         setPost(item);
+        const canonicalPath = `/blogs/${item.slug}`;
+        const canonicalUrl = `https://aequivara-international-law-review.vercel.app${canonicalPath}`;
+        const blogJsonLd: Record<string, unknown> = {
+          '@context': 'https://schema.org',
+          '@type': 'BlogPosting',
+          headline: item.title,
+          description: item.intro.slice(0, 300),
+          url: canonicalUrl,
+          mainEntityOfPage: { '@type': 'WebPage', '@id': canonicalUrl },
+          author: { '@type': 'Person', name: item.authorName },
+          publisher: { '@type': 'Organization', name: BRAND.publisher },
+          articleSection: item.category,
+          inLanguage: 'en',
+        };
+        if (item.publishedAt) blogJsonLd.datePublished = item.publishedAt.slice(0, 10);
+        const modifiedDate = item.updatedAt || item.publishedAt;
+        if (modifiedDate) {
+          blogJsonLd.dateModified = modifiedDate.slice(0, 10);
+        }
+        if (item.tags.length > 0) blogJsonLd.keywords = item.tags.join(', ');
+        if (item.featuredImageUrl && /^https:\/\//i.test(item.featuredImageUrl)) {
+          blogJsonLd.image = item.featuredImageUrl;
+        }
         applySeoMetadata({
           title: item.title,
-          description: item.intro.slice(0, 155),
-          path: `/blogs/${item.slug}`,
+          description: item.intro.slice(0, 160),
+          path: canonicalPath,
           type: 'article',
+          ogImage: item.featuredImageUrl || undefined,
+          jsonLd: blogJsonLd,
         });
         void listPublishedBlogs(8).then((all) => {
           if (!active) return;

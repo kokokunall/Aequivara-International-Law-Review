@@ -476,6 +476,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         : 'Author Dashboard & Manuscript Submission',
       description: `Submit and track your legal research manuscripts and daily legal blogs in ${BRAND.fullName} (${BRAND.abbreviation}). Website publication is free.`,
       path: openSubmitImmediately ? '/submit' : '/dashboard/author',
+      noIndex: true,
     });
   }, [openSubmitImmediately]);
 
