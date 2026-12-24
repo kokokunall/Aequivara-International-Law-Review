@@ -3,7 +3,9 @@ import {
   Check,
   CheckCircle2,
   ExternalLink,
+  Loader2,
   Lock,
+  Mail,
   ShieldAlert,
   Sparkles,
   Upload,
@@ -197,7 +199,7 @@ export function VisibilityPage() {
   const [contactNumber, setContactNumber] = useState('');
   const [paperTitle, setPaperTitle] = useState('');
   const [abstract, setAbstract] = useState('');
-  const [submissionMode, setSubmissionMode] = useState<'written' | 'upload'>('written');
+  const [submissionMode, setSubmissionMode] = useState<'written' | 'email'>('written');
   const [manuscriptContent, setManuscriptContent] = useState('');
   const [category, setCategory] = useState<LegalCategory>(LEGAL_CATEGORIES[0]);
   const [institution, setInstitution] = useState(user?.affiliation || '');
@@ -207,7 +209,6 @@ export function VisibilityPage() {
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
   const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [paymentReference, setPaymentReference] = useState('');
-  const [paperFile, setPaperFile] = useState<File | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -245,6 +246,36 @@ export function VisibilityPage() {
     () => Math.min(...PLATFORM_ASSISTANCE_CATALOG.map((p) => p.priceInr)),
     []
   );
+
+  const editorialEmail = bootstrap?.settings?.editorialEmail || BRAND.defaultEditorialEmail;
+
+  const emailSubmissionLinks = useMemo(() => {
+    const subject = 'Manuscript Submission – Aequivara International Law Review';
+    const bodyLines = [
+      'Dear Editorial Team,',
+      '',
+      'Please find my completed manuscript attached for submission to Aequivara International Law Review.',
+      '',
+      `Author Name: ${authorName.trim() || '[Enter your full name]'}`,
+      `Manuscript Title: ${paperTitle.trim() || '[Enter your manuscript title]'}`,
+      `Research Area: ${category || '[Enter your research area]'}`,
+      `Contact Email: ${email.trim() || '[Enter your contact email]'}`,
+      'Short Submission Message: [Write a brief note about your manuscript]',
+      '',
+      'Note: I have attached my completed manuscript file to this email.',
+      '',
+      'Regards,',
+      authorName.trim() || '[Your Name]',
+    ];
+    const body = bodyLines.join('\n');
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+      editorialEmail
+    )}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    const mailtoUrl = `mailto:${encodeURIComponent(
+      editorialEmail
+    )}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    return { gmailUrl, mailtoUrl };
+  }, [editorialEmail, authorName, paperTitle, category, email]);
 
   useEffect(() => {
     if (user) {
@@ -428,9 +459,6 @@ export function VisibilityPage() {
       if (savedManuscriptId) {
         fd.append('manuscriptId', savedManuscriptId);
       }
-      if (submissionMode === 'upload' && paperFile) {
-        fd.append('paperFile', paperFile);
-      }
       if (receiptFile) {
         fd.append('paymentReceipt', receiptFile);
       }
@@ -458,6 +486,9 @@ export function VisibilityPage() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit order.');
+      setTimeout(() => {
+        formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
     } finally {
       setSubmitting(false);
     }
@@ -886,7 +917,6 @@ export function VisibilityPage() {
                   setKeywords('');
                   setCoAuthors('');
                   setPaymentReference('');
-                  setPaperFile(null);
                   setReceiptFile(null);
                   setConsentConfirmed(false);
                 }}
@@ -1002,7 +1032,7 @@ export function VisibilityPage() {
                 />
               </div>
 
-              {/* Submission Method: Manuscript Written (same editor as Free Version) or Optional Document Upload */}
+              {/* Submission Method: Manuscript Written (Online Editor) or Submit Manuscript via Email */}
               <div className="space-y-4">
                 <div className="space-y-2">
                   <span className="block text-xs font-semibold text-[#0B192C]">
@@ -1037,7 +1067,7 @@ export function VisibilityPage() {
 
                     <label
                       className={`p-3.5 border cursor-pointer transition-colors space-y-1 ${
-                        submissionMode === 'upload'
+                        submissionMode === 'email'
                           ? 'border-[#0B192C] bg-[#FAF8F3]'
                           : 'border-[#E5DFD3] bg-white hover:border-[#C8A45D]'
                       }`}
@@ -1046,17 +1076,18 @@ export function VisibilityPage() {
                         <input
                           type="radio"
                           name="visSubmissionMode"
-                          checked={submissionMode === 'upload'}
+                          checked={submissionMode === 'email'}
                           onChange={() => {
-                            setSubmissionMode('upload');
+                            setSubmissionMode('email');
                             setError('');
                           }}
                           className="accent-[#0B192C]"
                         />
-                        <span>Upload Document (PDF, DOC, DOCX)</span>
+                        <span>Submit Manuscript via Email</span>
                       </div>
                       <p className="text-[11px] text-[#5B6676] pl-5 leading-relaxed">
-                        Attach an existing manuscript document file instead of writing online.
+                        Prefer submitting your completed manuscript personally? Send it directly to
+                        the Aequivara editorial team through your Gmail account.
                       </p>
                     </label>
                   </div>
@@ -1153,20 +1184,95 @@ export function VisibilityPage() {
                     />
                   </div>
                 ) : (
-                  <div>
-                    <label htmlFor="vis-file" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                      Research Paper Upload (PDF, DOC, DOCX)
-                    </label>
-                    <div className="border border-dashed border-[#B89242] bg-[#FAF8F3] p-4 flex items-center gap-3">
-                      <Upload size={18} className="text-[#9C7932] shrink-0" />
-                      <input
-                        id="vis-file"
-                        type="file"
-                        accept=".pdf,.doc,.docx"
-                        onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
-                        className="text-xs text-[#333D4B] w-full"
-                      />
+                  <div
+                    data-testid="email-submission-panel"
+                    className="bg-[#FAF8F3] border border-[#C8A45D]/70 p-5 sm:p-6 space-y-4"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 bg-[#0B192C] text-[#E8D9B5] border border-[#C8A45D]/50 flex items-center justify-center shrink-0">
+                        <Mail size={18} />
+                      </div>
+                      <div className="space-y-1 min-w-0">
+                        <h3 className="font-serif text-xl font-semibold text-[#0B192C]">
+                          Submit Manuscript via Email
+                        </h3>
+                        <p className="text-xs text-[#333D4B] leading-relaxed">
+                          Prefer submitting your completed manuscript personally? Send it directly
+                          to the Aequivara editorial team through your Gmail account at{' '}
+                          <span className="font-mono font-semibold text-[#0B192C] inline-block break-words">
+                            {editorialEmail}
+                          </span>
+                          .
+                        </p>
+                      </div>
                     </div>
+
+                    <div className="max-w-md">
+                      <label
+                        htmlFor="vis-email-category"
+                        className="block text-xs font-medium text-[#0B192C] mb-1.5"
+                      >
+                        Research Area (Pre-filled in Email)
+                      </label>
+                      <select
+                        id="vis-email-category"
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value as LegalCategory)}
+                        className="w-full px-3.5 py-2 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                      >
+                        {LEGAL_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="bg-white border border-[#E5DFD3] p-4 space-y-2 text-xs text-[#333D4B]">
+                      <div className="text-[11px] font-mono uppercase tracking-wider text-[#9C7932]">
+                        Pre-filled Email Preview
+                      </div>
+                      <div>
+                        <strong className="text-[#0B192C]">To:</strong>{' '}
+                        <span className="font-mono">{editorialEmail}</span>
+                      </div>
+                      <div>
+                        <strong className="text-[#0B192C]">Subject:</strong> Manuscript Submission –
+                        Aequivara International Law Review
+                      </div>
+                      <div>
+                        <strong className="text-[#0B192C]">Included Fields:</strong> Author Name,
+                        Manuscript Title, Research Area, Contact Email, and Short Submission
+                        Message.
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
+                      <a
+                        href={emailSubmissionLinks.gmailUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid="open-gmail-submit-btn"
+                        className="inline-flex items-center justify-center gap-2 px-5 py-3 text-xs sm:text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] transition-colors whitespace-nowrap"
+                      >
+                        <Mail size={15} className="shrink-0" />
+                        <span>Open Gmail &amp; Submit Manuscript</span>
+                        <ExternalLink size={13} className="shrink-0" />
+                      </a>
+                      <a
+                        href={emailSubmissionLinks.mailtoUrl}
+                        data-testid="mailto-fallback-link"
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-3 text-xs font-medium border border-[#0B192C]/30 bg-white text-[#0B192C] hover:border-[#0B192C] transition-colors whitespace-nowrap"
+                      >
+                        <span>Use Default Email App Instead</span>
+                      </a>
+                    </div>
+
+                    <p className="text-xs text-[#7A5D20] bg-[#FAF6EC] border border-[#E5D7B5] px-3.5 py-2.5 leading-relaxed">
+                      <strong>Important:</strong> Clicking the button opens a pre-filled email
+                      draft — your manuscript is <strong>not</strong> submitted until you attach
+                      your completed manuscript file and send the email.
+                    </p>
                   </div>
                 )}
               </div>
@@ -1401,11 +1507,14 @@ export function VisibilityPage() {
                 <button
                   type="submit"
                   disabled={submitting || pricing.platformCount === 0}
-                  className="px-6 py-3.5 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 transition-colors cursor-pointer"
                 >
-                  {submitting
-                    ? 'Submitting Request...'
-                    : `Confirm & Submit Assistance Request (${formatInr(pricing.totalAmountInr)})`}
+                  {submitting && <Loader2 size={15} className="animate-spin shrink-0" />}
+                  <span>
+                    {submitting
+                      ? 'Submitting Request...'
+                      : `Confirm & Submit Assistance Request (${formatInr(pricing.totalAmountInr)})`}
+                  </span>
                 </button>
               </div>
             </form>

@@ -584,7 +584,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   ['Internships (Coming Soon)', '/internships'],
                   ['Peer Review Policy', '/peer-review-policy'],
                   ['Publication Charges (Free / Paid)', '/publication-charges'],
-                  ['Research Visibility (₹399 / 7 Platforms)', '/visibility-assistance'],
+                  ['Research Platform Assistance', '/visibility-assistance'],
                   ['Author Sign In', '/auth'],
                 ].map(([label, to]) => (
                   <li key={to}>

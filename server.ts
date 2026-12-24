@@ -869,7 +869,7 @@ app.get('/api/public/editorial-applications/track', (req, res) => {
   res.json({ application: row });
 });
 
-// Paid Research Visibility Assistance Order (₹399 per 7 platforms — requires registration/sign-in)
+// Paid Platform Assistance Order (dynamic individual catalog pricing, server-verified — requires sign-in)
 app.post(
   '/api/public/visibility-orders',
   requireAuth,
