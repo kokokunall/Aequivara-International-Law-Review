@@ -9,6 +9,7 @@ import {
   buildUpiPaymentLink,
   calculatePlatformSelectionFee,
   calculateVisibilityFee,
+  canAuthorDeleteDraft,
   canAuthorEditSubmission,
   canEditorHandleContentType,
   canRoleSetStatus,
@@ -69,6 +70,14 @@ test('strict RBAC enforces Founder-only final publication and editorial boundari
   assert.equal(canAuthorEditSubmission('revision_required'), true);
   assert.equal(canAuthorEditSubmission('under_review'), false);
   assert.equal(canAuthorEditSubmission('published'), false);
+
+  assert.equal(canAuthorDeleteDraft('draft'), true);
+  assert.equal(canAuthorDeleteDraft('submitted'), false);
+  assert.equal(canAuthorDeleteDraft('pending_review'), false);
+  assert.equal(canAuthorDeleteDraft('under_review'), false);
+  assert.equal(canAuthorDeleteDraft('revision_required'), false);
+  assert.equal(canAuthorDeleteDraft('published'), false);
+  assert.equal(canAuthorDeleteDraft('rejected'), false);
 
   // Only published status is publicly visible
   assert.equal(isPubliclyVisibleStatus('published'), true);

@@ -90,6 +90,10 @@ export function canAuthorEditSubmission(status: SubmissionStatus): boolean {
   return status === 'draft' || status === 'revision_required';
 }
 
+export function canAuthorDeleteDraft(status: SubmissionStatus): boolean {
+  return status === 'draft';
+}
+
 export function getWorkflowStages(contentType: ContentType): string[] {
   if (contentType === 'research_paper') {
     return [

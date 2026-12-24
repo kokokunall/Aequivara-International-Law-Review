@@ -16,7 +16,7 @@ import {
   where,
   type DocumentData,
 } from 'firebase/firestore';
-import { getBlob, getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
+import { deleteObject, getBlob, getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
 import type { JournalIssue, PaperSummary } from './api';
 import {
   computeManuscriptPdfHash,
@@ -558,6 +558,36 @@ export async function saveManuscriptDraft(params: {
       `manuscripts/${manuscriptId}`,
       'saving manuscript draft'
     );
+  }
+}
+
+export async function deleteAuthorManuscriptDraft(params: {
+  manuscriptId: string;
+  documentPath?: string;
+}): Promise<void> {
+  const cleanId = params.manuscriptId.trim();
+  if (!cleanId) {
+    throw new Error('Missing draft ID.');
+  }
+
+  try {
+    await deleteDoc(doc(db, 'manuscripts', cleanId));
+  } catch (err) {
+    throw logAndFormatFirestoreError(
+      err,
+      OperationType.DELETE,
+      `manuscripts/${cleanId}`,
+      'deleting manuscript draft'
+    );
+  }
+
+  const cleanDocPath = (params.documentPath || '').trim();
+  if (cleanDocPath) {
+    try {
+      await deleteObject(storageRef(storage, cleanDocPath));
+    } catch {
+      // Best-effort cleanup of optional draft attachment after the Firestore draft record is removed.
+    }
   }
 }
 

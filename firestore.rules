@@ -550,7 +550,11 @@ service cloud.firestore {
           && !(resource.data.status in ['published', 'rejected'])
           && request.resource.data.status in ['under_review', 'revision_required', 'editor_recommended']);
 
-      allow delete: if isFounder();
+      allow delete: if isValidId(manuscriptId)
+        && (isFounder()
+          || (isSignedIn()
+            && resource.data.authorUid == request.auth.uid
+            && resource.data.status == 'draft'));
 
       match /reviewHistory/{historyId} {
         allow read: if isFounder()

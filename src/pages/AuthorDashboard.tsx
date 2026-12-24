@@ -12,6 +12,7 @@ import {
   FolderOpen,
   History,
   LayoutDashboard,
+  Loader2,
   Lock,
   LogOut,
   Menu,
@@ -47,8 +48,10 @@ import { apiRequest, downloadProtectedFile, getAuthToken } from '../lib/api';
 import { auth } from '../lib/firebase';
 import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseAuthErrors';
 import { applySeoMetadata } from '../lib/seo';
-import { canAuthorEditSubmission } from '../lib/workflow';
+import { canAuthorDeleteDraft, canAuthorEditSubmission, calculatePlatformSelectionFee } from '../lib/workflow';
+import { formatInr } from '../lib/submissionHelpers';
 import {
+  deleteAuthorManuscriptDraft,
   fetchManuscriptReviewHistory,
   markNotificationRead,
   saveManuscriptDraft,
@@ -96,7 +99,7 @@ import type {
 import { useApp } from '../context/AppContext';
 import { PaymentCheckoutPanel } from '../components/PaymentCheckoutPanel';
 import { DocumentPreviewModal } from '../components/DocumentPreviewModal';
-import { DashboardModal } from '../components/dashboard/DashboardModal';
+import { ConfirmModal, DashboardModal } from '../components/dashboard/DashboardModal';
 import { WorkspaceOverview } from '../components/dashboard/WorkspaceOverview';
 import { MyFilesModule } from '../components/dashboard/MyFilesModule';
 import { MyNotesModule } from '../components/dashboard/MyNotesModule';
@@ -107,6 +110,8 @@ import {
   ManuscriptEditor,
   type DraftAutoSaveState,
 } from '../components/editorial/ManuscriptEditor';
+import { EmailManuscriptPanel } from '../components/editorial/EmailManuscriptPanel';
+import { PlatformAssistanceSelector } from '../components/editorial/PlatformAssistanceSelector';
 import { listAuthorBlogs, listAuthorNews } from '../lib/publishingService';
 import type { BlogPost, LegalNewsItem } from '../lib/publishingTypes';
 import { PublishWorkSection } from '../components/publishing/PublishWorkSection';
@@ -117,9 +122,9 @@ import { MyNewsPanel } from '../components/publishing/MyNewsPanel';
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
   not_applicable: 'Free Website Publication (₹0)',
-  awaiting_payment: 'Awaiting Post-Payment Confirmation (₹399 / 7 Platforms)',
+  awaiting_payment: 'Awaiting Optional Platform Assistance Payment',
   submitted_pending_verification: 'Payment Submitted — Pending Verification',
-  verified_paid: 'Payment Verified (External Platform Visibility)',
+  verified_paid: 'Payment Verified (External Platform Assistance)',
 };
 
 function WritingFormatGuideSidebar() {
@@ -213,8 +218,8 @@ function WritingFormatGuideSidebar() {
             <h4 className="font-semibold text-[#0B192C] mb-1">3. Free Website Publication</h4>
             <p>
               Publishing your Legal Blog or Research Paper on the {BRAND.fullName} website is{' '}
-              <strong>100% Free (₹0)</strong>. Optional external platform visibility assistance
-              (₹399 per every 7 academic platforms) is separate and strictly optional.
+              <strong>100% Free (₹0)</strong>. Optional external platform assistance is billed
+              individually per selected platform and remains strictly optional.
             </p>
           </div>
         </div>
@@ -360,6 +365,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [authorBio, setAuthorBio] = useState(user?.bio || '');
   const [declarationConfirmed, setDeclarationConfirmed] = useState(false);
   const [publicationTier, setPublicationTier] = useState<PublicationTier>('free_website');
+  const [submissionMode, setSubmissionMode] = useState<'written' | 'email'>('written');
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
   const [isDailyNews, setIsDailyNews] = useState(false);
   const [newsDate, setNewsDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [manuscriptContent, setManuscriptContent] = useState('');
@@ -369,8 +376,41 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [savingDraft, setSavingDraft] = useState(false);
   const [formError, setFormError] = useState('');
   const draftSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const draftAutoSaveTimerRef = useRef<number | null>(null);
+  const deletingDraftIdRef = useRef<string | null>(null);
+  const deletedDraftIdsRef = useRef<Set<string>>(new Set());
   const editingDraftIdRef = useRef<string | null>(null);
   editingDraftIdRef.current = editingDraftId;
+
+  // Draft deletion confirmation modal state (Firestore + legacy SQLite drafts)
+  const [draftToDelete, setDraftToDelete] = useState<
+    | {
+        kind: 'firestore';
+        id: string;
+        title: string;
+        documentPath?: string;
+      }
+    | {
+        kind: 'legacy';
+        id: number;
+        title: string;
+        trackingId: string;
+      }
+    | null
+  >(null);
+  const [deletingDraft, setDeletingDraft] = useState(false);
+  const [deleteDraftError, setDeleteDraftError] = useState('');
+
+  // Platform Assistance Checkout modal state (optional payment only for selected platforms)
+  const [platformPayOpen, setPlatformPayOpen] = useState(false);
+  const [platformPayPhone, setPlatformPayPhone] = useState('');
+  const [platformPayRef, setPlatformPayRef] = useState('');
+  const [platformPayReceipt, setPlatformPayReceipt] = useState<File | null>(null);
+  const [platformPayConsent, setPlatformPayConsent] = useState(false);
+  const [platformPayManuscriptId, setPlatformPayManuscriptId] = useState('');
+  const [platformPayBusy, setPlatformPayBusy] = useState(false);
+  const [platformPayError, setPlatformPayError] = useState('');
+  const [platformPayOrderRef, setPlatformPayOrderRef] = useState('');
 
   // Revision Modal state (Formatted Text Editor)
   const [revisingSub, setRevisingSub] = useState<any>(null);
@@ -380,13 +420,32 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [revContent, setRevContent] = useState('');
   const [revSaving, setRevSaving] = useState(false);
 
-  // Post-Payment Confirmation modal state
+  // Post-Payment Confirmation modal state (for existing SQLite submissions)
   const [payingSub, setPayingSub] = useState<any>(null);
+  const [paySelectedPlatforms, setPaySelectedPlatforms] = useState<string[]>([]);
   const [payReference, setPayReference] = useState('');
   const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [payMode, setPayMode] = useState('UPI Transfer');
   const [payReceipt, setPayReceipt] = useState<File | null>(null);
   const [paySaving, setPaySaving] = useState(false);
+  const [payModalError, setPayModalError] = useState('');
+
+  const platformPricing = calculatePlatformSelectionFee(selectedPlatforms);
+  const modalPayPricing = calculatePlatformSelectionFee(paySelectedPlatforms);
+  const editorialEmail = bootstrap?.settings?.editorialEmail || BRAND.defaultEditorialEmail;
+
+  const handleChangeSelectedPlatforms: React.Dispatch<React.SetStateAction<string[]>> = (next) => {
+    setSelectedPlatforms(next);
+    setFormError('');
+  };
+
+  useEffect(() => {
+    if (selectedPlatforms.length > 0) {
+      setPublicationTier('paid_visibility');
+    } else {
+      setPublicationTier((prev) => (prev === 'paid_visibility' ? 'free_website' : prev));
+    }
+  }, [selectedPlatforms.length]);
 
   useEffect(() => {
     if (user) {
@@ -728,7 +787,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
 
   // Serialized Firestore auto-save for manuscript drafts (authenticated authors)
   useEffect(() => {
-    if (!firebaseUid || !user || tab !== 'new' || submitting) return;
+    if (!firebaseUid || !user || tab !== 'new' || submitting || submissionMode !== 'written') return;
     const hasDraftContent =
       title.trim().length >= 3 ||
       abstract.trim().length >= 15 ||
@@ -737,8 +796,26 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     if (!hasDraftContent) return;
 
     const timer = window.setTimeout(() => {
+      draftAutoSaveTimerRef.current = null;
+      const queuedDraftId = editingDraftIdRef.current;
+      if (
+        queuedDraftId &&
+        (deletingDraftIdRef.current === queuedDraftId ||
+          deletedDraftIdsRef.current.has(queuedDraftId))
+      ) {
+        return;
+      }
       draftSaveQueueRef.current = draftSaveQueueRef.current
         .then(async () => {
+          const activeDraftId = editingDraftIdRef.current;
+          if (
+            activeDraftId &&
+            (deletingDraftIdRef.current === activeDraftId ||
+              deletedDraftIdsRef.current.has(activeDraftId))
+          ) {
+            return;
+          }
+          if (deletingDraftIdRef.current !== null) return;
           setDraftAutoSaveState('saving');
           const resolvedAuthorForDraft = resolveAuthorProfileName({
             profileDisplayName: wsProfile?.displayName,
@@ -778,6 +855,12 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             documentMimeType: uploadedDoc?.mimeType || '',
             documentDownloadURL: uploadedDoc?.downloadURL || '',
           });
+          if (
+            deletingDraftIdRef.current === res.manuscriptId ||
+            deletedDraftIdsRef.current.has(res.manuscriptId)
+          ) {
+            return;
+          }
           if (!editingDraftIdRef.current) {
             editingDraftIdRef.current = res.manuscriptId;
             setEditingDraftId(res.manuscriptId);
@@ -792,8 +875,14 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           setDraftAutoSaveState('error');
         });
     }, 1800);
+    draftAutoSaveTimerRef.current = timer;
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (draftAutoSaveTimerRef.current === timer) {
+        draftAutoSaveTimerRef.current = null;
+      }
+    };
   }, [
     firebaseUid,
     user,
@@ -817,11 +906,19 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     guestName,
     guestEmail,
     wsProfile?.displayName,
+    submissionMode,
   ]);
 
   const handleSubmitPaper = async (saveAsDraft: boolean) => {
     setFormError('');
     setGuestSuccess(null);
+
+    if (submissionMode === 'email') {
+      setFormError(
+        'Email submissions are sent directly through Gmail and are not submitted here. Click "Open Gmail & Submit Manuscript", attach your file, and send the email.'
+      );
+      return;
+    }
 
     if (!firebaseUid || !user) {
       setShowInlineAuthCard(true);
@@ -923,6 +1020,9 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           year: 'numeric',
         }),
       });
+      if (platformPricing.platformCount > 0) {
+        setPlatformPayManuscriptId(res.manuscriptId);
+      }
       editingDraftIdRef.current = null;
       setEditingDraftId(null);
       setPreallocatedMsId(null);
@@ -940,6 +1040,85 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       setFormError(err instanceof Error ? err.message : 'Submission failed.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleOpenPlatformPayment = () => {
+    setPlatformPayError('');
+    setPlatformPayOrderRef('');
+    if (!user) {
+      setShowInlineAuthCard(true);
+      setFormError('Please sign in or create an account above before proceeding to platform assistance payment.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (platformPricing.platformCount === 0) {
+      setFormError('Please select at least one research platform before proceeding to payment.');
+      return;
+    }
+    setPlatformPayOpen(true);
+  };
+
+  const handlePlatformOrderSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPlatformPayError('');
+    if (platformPricing.platformCount === 0) {
+      setPlatformPayError('Please select at least one research platform.');
+      return;
+    }
+    if (!platformPayConsent) {
+      setPlatformPayError('Please confirm author consent and the service disclaimer to continue.');
+      return;
+    }
+    const effectiveAuthorName = (guestName || wsProfile?.displayName || user?.fullName || '').trim();
+    const effectiveAuthorEmail = (guestEmail || user?.email || '').trim();
+    const effectiveTitle = (title || guestSuccess?.title || '').trim();
+    const effectiveAbstract = (abstract || 'Optional platform assistance requested via Author Portal.').trim();
+
+    if (!effectiveAuthorName || !effectiveAuthorEmail || !platformPayPhone.trim() || !effectiveTitle) {
+      setPlatformPayError('Please enter your Author Name, Email, Contact Number, and Manuscript Title before submitting payment.');
+      return;
+    }
+    if (!platformPayRef.trim()) {
+      setPlatformPayError('Please enter your UPI / UTR / Bank Transaction Reference ID.');
+      return;
+    }
+
+    setPlatformPayBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('authorName', effectiveAuthorName);
+      fd.append('email', effectiveAuthorEmail);
+      fd.append('contactNumber', platformPayPhone.trim());
+      fd.append('paperTitle', effectiveTitle);
+      fd.append('abstract', effectiveAbstract);
+      fd.append('platforms', JSON.stringify(platformPricing.selectedPlatforms));
+      fd.append('expectedAmountInr', String(platformPricing.totalAmountInr));
+      fd.append('consentConfirmed', 'true');
+      fd.append('paymentReference', platformPayRef.trim());
+      if (platformPayManuscriptId) {
+        fd.append('manuscriptId', platformPayManuscriptId);
+      }
+      if (platformPayReceipt) {
+        fd.append('paymentReceipt', platformPayReceipt);
+      }
+
+      const res = await apiRequest<{
+        referenceId: string;
+        amountInr: number;
+        platformCount: number;
+      }>('/api/public/visibility-orders', { method: 'POST', formData: fd });
+      setPlatformPayOrderRef(res.referenceId);
+      setPlatformPayRef('');
+      setPlatformPayReceipt(null);
+      showNotice(
+        'success',
+        `Platform assistance order recorded (${res.referenceId}) for ${formatInr(res.amountInr)}.`
+      );
+    } catch (err) {
+      setPlatformPayError(err instanceof Error ? err.message : 'Unable to submit payment order.');
+    } finally {
+      setPlatformPayBusy(false);
     }
   };
 
@@ -974,6 +1153,83 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     setTab('new');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     showNotice('success', `Resumed draft "${ms.title}" in the Manuscript Studio.`);
+  };
+
+  const resetActiveDraftEditor = () => {
+    if (draftAutoSaveTimerRef.current !== null) {
+      window.clearTimeout(draftAutoSaveTimerRef.current);
+      draftAutoSaveTimerRef.current = null;
+    }
+    editingDraftIdRef.current = null;
+    setEditingDraftId(null);
+    setPreallocatedMsId(null);
+    setUploadedDoc(null);
+    setTitle('');
+    setAbstract('');
+    setKeywords('');
+    setCoAuthors('');
+    setManuscriptContent('');
+    setDeclarationConfirmed(false);
+    setDraftAutoSaveState('idle');
+    setDraftLastSavedLabel('');
+    setFormError('');
+  };
+
+  const handleConfirmDeleteDraft = async () => {
+    if (!draftToDelete) return;
+    setDeletingDraft(true);
+    setDeleteDraftError('');
+
+    if (draftAutoSaveTimerRef.current !== null) {
+      window.clearTimeout(draftAutoSaveTimerRef.current);
+      draftAutoSaveTimerRef.current = null;
+    }
+
+    try {
+      if (draftToDelete.kind === 'firestore') {
+        const targetId = draftToDelete.id;
+        deletingDraftIdRef.current = targetId;
+        deletedDraftIdsRef.current.add(targetId);
+
+        // Wait for any already-started auto-save write to settle before deleting.
+        await draftSaveQueueRef.current.catch(() => undefined);
+
+        await deleteAuthorManuscriptDraft({
+          manuscriptId: targetId,
+          documentPath: draftToDelete.documentPath,
+        });
+
+        setFsManuscripts((prev) => prev.filter((item) => item.id !== targetId));
+        if (expandedHistoryId === targetId) setExpandedHistoryId(null);
+        setHistoryByManuscript((prev) => {
+          if (!(targetId in prev)) return prev;
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        });
+
+        if (editingDraftIdRef.current === targetId) {
+          resetActiveDraftEditor();
+        }
+        showNotice('success', `Draft "${draftToDelete.title}" has been permanently removed.`);
+      } else {
+        const targetId = draftToDelete.id;
+        const res = await apiRequest<{ message: string }>(`/api/author/submissions/${targetId}`, {
+          method: 'DELETE',
+        });
+        setSubmissions((prev) => prev.filter((item) => item.id !== targetId));
+        showNotice('success', res.message || `Draft "${draftToDelete.title}" deleted.`);
+      }
+      setDraftToDelete(null);
+    } catch (err) {
+      if (draftToDelete.kind === 'firestore') {
+        deletedDraftIdsRef.current.delete(draftToDelete.id);
+      }
+      setDeleteDraftError(err instanceof Error ? err.message : 'Unable to delete draft.');
+    } finally {
+      deletingDraftIdRef.current = null;
+      setDeletingDraft(false);
+    }
   };
 
   const handleToggleHistory = async (manuscriptId: string) => {
@@ -1047,12 +1303,19 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const handlePostPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payingSub) return;
+    setPayModalError('');
+    if (modalPayPricing.platformCount === 0) {
+      setPayModalError('Please select at least one research platform before submitting payment.');
+      return;
+    }
     setPaySaving(true);
     try {
       const fd = new FormData();
       fd.append('paymentReference', payReference);
       fd.append('paymentDate', payDate);
       fd.append('paymentMode', payMode);
+      fd.append('platforms', JSON.stringify(modalPayPricing.selectedPlatforms));
+      fd.append('expectedAmountInr', String(modalPayPricing.totalAmountInr));
       if (payReceipt) fd.append('receipt', payReceipt);
       const res = await apiRequest<{ message: string }>(
         `/api/author/submissions/${payingSub.id}/payment`,
@@ -1062,9 +1325,10 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       setPayingSub(null);
       setPayReference('');
       setPayReceipt(null);
+      setPaySelectedPlatforms([]);
       await loadData();
     } catch (err) {
-      showNotice('error', err instanceof Error ? err.message : 'Unable to submit payment proof.');
+      setPayModalError(err instanceof Error ? err.message : 'Unable to submit payment proof.');
     } finally {
       setPaySaving(false);
     }
@@ -1112,6 +1376,18 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               >
                 Track in My Manuscripts
               </button>
+              {platformPricing.platformCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenPlatformPayment}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] hover:bg-[#D7B877] cursor-pointer"
+                >
+                  <CreditCard size={13} />
+                  <span>
+                    Proceed to Selected Platform Assistance ({formatInr(platformPricing.totalAmountInr)})
+                  </span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1230,9 +1506,30 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               </p>
             </div>
             {editingDraftId && (
-              <span className="font-mono text-[11px] px-2.5 py-1 bg-[#FAF8F3] border border-[#D8D0C1] text-[#9C7932]">
-                Draft ID: {editingDraftId}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] px-2.5 py-1 bg-[#FAF8F3] border border-[#D8D0C1] text-[#9C7932]">
+                  Draft ID: {editingDraftId}
+                </span>
+                <button
+                  type="button"
+                  disabled={submitting || savingDraft || deletingDraft}
+                  onClick={() => {
+                    const matched = fsManuscripts.find((item) => item.id === editingDraftId);
+                    setDeleteDraftError('');
+                    setDraftToDelete({
+                      kind: 'firestore',
+                      id: editingDraftId,
+                      title: matched?.title || title.trim() || 'Untitled Draft',
+                      documentPath: matched?.documentPath || uploadedDoc?.storagePath,
+                    });
+                  }}
+                  aria-label="Delete current draft"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-[#991B1B]/30 text-[#991B1B] bg-white hover:bg-[#FEF2F2] disabled:opacity-60 cursor-pointer"
+                >
+                  <Trash2 size={12} />
+                  <span>Delete Draft</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -1248,7 +1545,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             </div>
           )}
 
-          {/* Free vs Paid Publication Option Selector */}
+          {/* Free vs Optional Platform Assistance Selector */}
           <div className="space-y-2.5">
             <span className="block text-xs font-semibold text-[#0B192C]">
               Select Publication Option *
@@ -1269,6 +1566,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                       checked={publicationTier === 'free_website'}
                       onChange={() => {
                         setPublicationTier('free_website');
+                        setSelectedPlatforms([]);
                         setFormError('');
                       }}
                       className="accent-[#0B192C]"
@@ -1278,8 +1576,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                   <span className="font-mono text-xs font-semibold text-[#0B192C]">₹0 · Free</span>
                 </div>
                 <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
-                  100% Free publication on {BRAND.fullName} website. Sign in or register above to
-                  save drafts and submit.
+                  100% Free publication on {BRAND.fullName} website. Platform assistance is
+                  completely optional and never required for review or publication.
                 </p>
               </label>
 
@@ -1302,27 +1600,89 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                       }}
                       className="accent-[#0B192C]"
                     />
-                    <span>Free Website + External Platform Visibility</span>
+                    <span>Free Website + Optional Platform Assistance</span>
                   </span>
-                  <span className="font-mono text-xs font-semibold text-[#9C7932]">₹399 / 7 Platforms</span>
+                  <span className="font-mono text-xs font-semibold text-[#9C7932]">
+                    {platformPricing.platformCount > 0
+                      ? formatInr(platformPricing.totalAmountInr)
+                      : 'From ₹299'}
+                  </span>
                 </div>
                 <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
-                  Includes free website publication plus optional external academic platform
-                  assistance (₹399 per 7 platforms). Quick account registration required.
+                  Includes free website publication plus optional individual platform assistance.
+                  Select only the platforms you need below — total updates automatically.
                 </p>
               </label>
             </div>
 
             {publicationTier === 'paid_visibility' && (
               <div className="p-4 bg-[#FAF8F3] border border-[#E5DFD3] text-xs text-[#333D4B] leading-relaxed">
-                <strong className="text-[#0B192C]">Direct Online Writing Editor (No File Upload Needed):</strong>{' '}
-                Type or paste your complete manuscript directly in the formatted editor below — all
-                text and metadata save directly without requiring any PDF, DOC,
-                or DOCX upload. Your manuscript enters double-blind peer review first at zero cost;
-                payment details (₹399 per 7 platforms via UPI QR, UPI App, or Bank Transfer) appear
-                at the final step in your Author Dashboard after submission.
+                <strong className="text-[#0B192C]">Optional &amp; Separate From Peer Review:</strong>{' '}
+                Submitting a written manuscript or opening Gmail carries <strong>₹0</strong> charge.
+                Payment is only calculated for the specific research platforms you select below and
+                never affects editorial review or publication decisions.
               </div>
             )}
+          </div>
+
+          {/* Manuscript Submission Option: Strictly Two Options */}
+          <div className="space-y-3">
+            <span className="block text-xs font-semibold text-[#0B192C]">
+              Manuscript Submission Option *
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <label
+                className={`p-4 border cursor-pointer transition-colors space-y-1.5 ${
+                  submissionMode === 'written'
+                    ? 'border-[#0B192C] bg-[#FAF8F3]'
+                    : 'border-[#E5DFD3] bg-white hover:border-[#C8A45D]'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#0B192C]">
+                  <input
+                    type="radio"
+                    name="authorSubmissionMode"
+                    checked={submissionMode === 'written'}
+                    onChange={() => {
+                      setSubmissionMode('written');
+                      setFormError('');
+                    }}
+                    className="accent-[#0B192C]"
+                  />
+                  <span>Manuscript Written (Online Editor)</span>
+                </div>
+                <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
+                  Write, paste, and format your complete manuscript directly inside the A4 academic
+                  editor — no PDF, DOC, or DOCX upload required.
+                </p>
+              </label>
+
+              <label
+                className={`p-4 border cursor-pointer transition-colors space-y-1.5 ${
+                  submissionMode === 'email'
+                    ? 'border-[#0B192C] bg-[#FAF8F3]'
+                    : 'border-[#E5DFD3] bg-white hover:border-[#C8A45D]'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#0B192C]">
+                  <input
+                    type="radio"
+                    name="authorSubmissionMode"
+                    checked={submissionMode === 'email'}
+                    onChange={() => {
+                      setSubmissionMode('email');
+                      setFormError('');
+                    }}
+                    className="accent-[#0B192C]"
+                  />
+                  <span>Submit Manuscript via Email</span>
+                </div>
+                <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
+                  Prefer submitting your completed manuscript personally? Send it directly to the
+                  Aequivara editorial team through your Gmail account.
+                </p>
+              </label>
+            </div>
           </div>
 
           {/* Author Contact & Tracking Details */}
@@ -1562,67 +1922,206 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             </div>
           )}
 
-          <ManuscriptEditor
-            id="sub-manuscript-editor"
-            label={
-              uploadedDoc
-                ? 'Full Manuscript Content (Optional — Existing document attached)'
-                : 'Full Manuscript Content *'
-            }
-            value={manuscriptContent}
-            onChange={setManuscriptContent}
-            titleForPreview={title}
-            authorForPreview={
-              (!isPlaceholderAuthorName(guestName) ? guestName : '') ||
-              resolveAuthorProfileName({
-                profileDisplayName: wsProfile?.displayName,
-                authFullName: user?.fullName,
-              }).name
-            }
-            coAuthorsForPreview={coAuthors}
-            institutionForPreview={authorAffiliation}
-            categoryForPreview={category}
-            abstractForPreview={abstract}
-            keywordsForPreview={keywords}
-            autoSaveState={firebaseUid ? draftAutoSaveState : 'idle'}
-            lastSavedAtLabel={draftLastSavedLabel}
-          />
+          {submissionMode === 'written' ? (
+            <>
+              <ManuscriptEditor
+                id="sub-manuscript-editor"
+                label={
+                  uploadedDoc
+                    ? 'Full Manuscript Content (Optional — Existing document attached)'
+                    : 'Full Manuscript Content *'
+                }
+                value={manuscriptContent}
+                onChange={setManuscriptContent}
+                titleForPreview={title}
+                authorForPreview={
+                  (!isPlaceholderAuthorName(guestName) ? guestName : '') ||
+                  resolveAuthorProfileName({
+                    profileDisplayName: wsProfile?.displayName,
+                    authFullName: user?.fullName,
+                  }).name
+                }
+                coAuthorsForPreview={coAuthors}
+                institutionForPreview={authorAffiliation}
+                categoryForPreview={category}
+                abstractForPreview={abstract}
+                keywordsForPreview={keywords}
+                autoSaveState={firebaseUid ? draftAutoSaveState : 'idle'}
+                lastSavedAtLabel={draftLastSavedLabel}
+              />
 
-          {/* Mandatory Declaration of Originality */}
-          <label className="flex items-start gap-3 p-4 bg-[#FAF8F3] border border-[#D8D0C1] text-xs text-[#333D4B] cursor-pointer">
-            <input
-              id="sub-declaration"
-              type="checkbox"
-              checked={declarationConfirmed}
-              onChange={(e) => setDeclarationConfirmed(e.target.checked)}
-              className="mt-0.5 accent-[#0B192C]"
+              {/* Mandatory Declaration of Originality */}
+              <label className="flex items-start gap-3 p-4 bg-[#FAF8F3] border border-[#D8D0C1] text-xs text-[#333D4B] cursor-pointer">
+                <input
+                  id="sub-declaration"
+                  type="checkbox"
+                  checked={declarationConfirmed}
+                  onChange={(e) => setDeclarationConfirmed(e.target.checked)}
+                  className="mt-0.5 accent-[#0B192C]"
+                />
+                <span>
+                  <strong className="text-[#0B192C]">Declaration of Originality *:</strong> I hereby
+                  declare that this manuscript is original, unpublished work, is not under
+                  concurrent consideration by any other journal, and complies with {BRAND.fullName}{' '}
+                  citation and anti-plagiarism standards.
+                </span>
+              </label>
+
+              <div className="flex flex-wrap gap-3 pt-1">
+                <button
+                  type="button"
+                  disabled={submitting || savingDraft || deletingDraft}
+                  onClick={() => void handleSubmitPaper(false)}
+                  className="px-6 py-3 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
+                >
+                  {submitting ? 'Submitting Manuscript...' : 'Submit Manuscript'}
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting || savingDraft || deletingDraft}
+                  onClick={() => void handleSubmitPaper(true)}
+                  className="inline-flex items-center gap-1.5 px-6 py-3 text-sm font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
+                >
+                  <Save size={14} />
+                  <span>{savingDraft ? 'Saving Draft...' : 'Save Draft'}</span>
+                </button>
+                {editingDraftId && (
+                  <button
+                    type="button"
+                    disabled={submitting || savingDraft || deletingDraft}
+                    onClick={() => {
+                      const matched = fsManuscripts.find((item) => item.id === editingDraftId);
+                      setDeleteDraftError('');
+                      setDraftToDelete({
+                        kind: 'firestore',
+                        id: editingDraftId,
+                        title: matched?.title || title.trim() || 'Untitled Draft',
+                        documentPath: matched?.documentPath || uploadedDoc?.storagePath,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-5 py-3 text-sm font-medium border border-[#991B1B]/35 text-[#991B1B] hover:bg-[#FEF2F2] disabled:opacity-60 cursor-pointer"
+                  >
+                    <Trash2 size={14} />
+                    <span>Delete Draft</span>
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <EmailManuscriptPanel
+              editorialEmail={editorialEmail}
+              authorName={guestName || wsProfile?.displayName || user?.fullName || ''}
+              paperTitle={title}
+              contactEmail={guestEmail || user?.email || ''}
+              category={category}
+              onCategoryChange={setCategory}
+              showCategorySelect={false}
+              editorialRegistrationNote
+              categorySelectId="author-email-category"
             />
-            <span>
-              <strong className="text-[#0B192C]">Declaration of Originality *:</strong> I hereby
-              declare that this manuscript is original, unpublished work, is not under concurrent
-              consideration by any other journal, and complies with {BRAND.fullName} citation and
-              anti-plagiarism standards.
-            </span>
-          </label>
+          )}
 
-          <div className="flex flex-wrap gap-3 pt-2">
-            <button
-              type="button"
-              disabled={submitting || savingDraft}
-              onClick={() => void handleSubmitPaper(false)}
-              className="px-6 py-3 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
-            >
-              {submitting ? 'Submitting Manuscript...' : 'Submit Manuscript'}
-            </button>
-            <button
-              type="button"
-              disabled={submitting || savingDraft}
-              onClick={() => void handleSubmitPaper(true)}
-              className="inline-flex items-center gap-1.5 px-6 py-3 text-sm font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
-            >
-              <Save size={14} />
-              <span>{savingDraft ? 'Saving Draft...' : 'Save Draft'}</span>
-            </button>
+          {/* Optional Platform Assistance Selection (Shared Component — Identical Pricing) */}
+          <div className="pt-6 border-t border-[#E5DFD3]">
+            <PlatformAssistanceSelector
+              selectedPlatforms={selectedPlatforms}
+              onChangeSelectedPlatforms={handleChangeSelectedPlatforms}
+              layout="stacked"
+              compactHeader
+              eyebrow="Optional Paid Services · Separate From Editorial Review"
+              subtitle="Select the platforms where you need assistance. Your total service fee will be calculated automatically."
+              showDisclaimer
+              showProceedButton={false}
+              summaryFootnote="Free Website Publication remains ₹0. Only selected platforms are billed — no charge for opening Gmail or submitting via the written editor."
+            />
+          </div>
+
+          {/* Final Review & Payment Summary */}
+          <div
+            data-testid="author-final-review-summary"
+            className="bg-[#FAF8F3] border border-[#0B192C]/30 p-5 sm:p-6 space-y-4 text-xs"
+          >
+            <div className="border-b border-[#D8D0C1] pb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#9C7932]">
+                  Final Review &amp; Payment Summary
+                </p>
+                <h3 className="font-serif text-xl font-semibold text-[#0B192C] mt-0.5">
+                  Review Before Submitting or Proceeding to Payment
+                </h3>
+              </div>
+              <span className="font-serif text-2xl font-semibold text-[#0B192C] tabular-nums">
+                {formatInr(platformPricing.totalAmountInr)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[#333D4B]">
+              <div>
+                <strong className="text-[#0B192C]">Manuscript Submission Method:</strong>{' '}
+                {submissionMode === 'written'
+                  ? 'Manuscript Written (Online Editor)'
+                  : 'Submit Manuscript via Email (Gmail)'}
+              </div>
+              <div>
+                <strong className="text-[#0B192C]">Manuscript Title:</strong>{' '}
+                {title.trim() || 'Not entered yet'}
+              </div>
+              <div>
+                <strong className="text-[#0B192C]">Selected Research Platforms:</strong>{' '}
+                {platformPricing.platformCount === 0
+                  ? 'None (Free Publication Only)'
+                  : `${platformPricing.platformCount} selected`}
+              </div>
+              <div>
+                <strong className="text-[#0B192C]">Applicable Payment Option:</strong>{' '}
+                {platformPricing.totalAmountInr === 0
+                  ? 'Free — No Payment Required (₹0)'
+                  : 'Direct UPI QR, UPI App, or Bank Transfer'}
+              </div>
+            </div>
+
+            {platformPricing.items.length > 0 && (
+              <div className="bg-white border border-[#E5DFD3] p-3.5 space-y-1.5">
+                <div className="text-[11px] font-mono uppercase tracking-wider text-[#9C7932]">
+                  Individual Platform Charges
+                </div>
+                <ul className="divide-y divide-[#EFECE2]">
+                  {platformPricing.items.map((item) => (
+                    <li key={item.id} className="py-1 flex items-center justify-between gap-2">
+                      <span className="text-[#0B192C]">{item.name}</span>
+                      <span className="font-mono tabular-nums text-[#333D4B]">
+                        {formatInr(item.priceInr)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="pt-1.5 border-t border-[#D8D0C1] flex items-center justify-between font-semibold text-[#0B192C]">
+                  <span>Total Assistance Fee</span>
+                  <span className="font-mono tabular-nums">
+                    {formatInr(platformPricing.totalAmountInr)}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <span className="text-[11px] text-[#5B6676]">
+                No payment is charged for opening Gmail or submitting a written manuscript.
+              </span>
+              {platformPricing.platformCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenPlatformPayment}
+                  data-testid="author-proceed-payment-btn"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] hover:bg-[#D7B877] transition-colors cursor-pointer"
+                >
+                  <CreditCard size={14} />
+                  <span>
+                    Proceed to Platform Payment ({formatInr(platformPricing.totalAmountInr)})
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -2190,15 +2689,35 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                         )}
 
                         <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                          {ms.status === 'draft' && (
-                            <button
-                              type="button"
-                              onClick={() => handleResumeDraftManuscript(ms)}
-                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
-                            >
-                              <Edit3 size={13} />
-                              <span>Resume Draft in Editor</span>
-                            </button>
+                          {canAuthorDeleteDraft(statusKey) && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleResumeDraftManuscript(ms)}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
+                              >
+                                <Edit3 size={13} />
+                                <span>Resume Draft in Editor</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingDraft && draftToDelete?.id === ms.id}
+                                onClick={() => {
+                                  setDeleteDraftError('');
+                                  setDraftToDelete({
+                                    kind: 'firestore',
+                                    id: ms.id,
+                                    title: ms.title,
+                                    documentPath: ms.documentPath,
+                                  });
+                                }}
+                                aria-label={`Delete draft ${ms.title}`}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#991B1B]/30 text-[#991B1B] hover:bg-[#FEF2F2] disabled:opacity-60 cursor-pointer"
+                              >
+                                <Trash2 size={13} />
+                                <span>Delete Draft</span>
+                              </button>
+                            </>
                           )}
 
                           {ms.manuscriptContent && (
@@ -2389,6 +2908,27 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                             </button>
                           )}
 
+                          {canAuthorDeleteDraft(status) && (
+                            <button
+                              type="button"
+                              disabled={deletingDraft && draftToDelete?.id === sub.id}
+                              onClick={() => {
+                                setDeleteDraftError('');
+                                setDraftToDelete({
+                                  kind: 'legacy',
+                                  id: sub.id,
+                                  title: sub.title,
+                                  trackingId: sub.tracking_id,
+                                });
+                              }}
+                              aria-label={`Delete draft ${sub.title}`}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#991B1B]/30 text-[#991B1B] hover:bg-[#FEF2F2] disabled:opacity-60 cursor-pointer"
+                            >
+                              <Trash2 size={13} />
+                              <span>Delete Draft</span>
+                            </button>
+                          )}
+
                           {tier === 'paid_visibility' &&
                             payStatus !== 'verified_paid' &&
                             status !== 'draft' &&
@@ -2397,17 +2937,21 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                                 type="button"
                                 onClick={() => {
                                   setPayingSub(sub);
+                                  setPayModalError('');
                                   setPayReference(sub.payment_reference || '');
                                   setPayMode(sub.payment_mode || 'UPI Transfer');
                                   setPayReceipt(null);
+                                  setPaySelectedPlatforms(
+                                    selectedPlatforms.length > 0 ? selectedPlatforms : []
+                                  );
                                 }}
                                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#C8A45D] bg-[#FAF8F3] text-[#0B192C] hover:bg-[#F2EDE2] cursor-pointer"
                               >
                                 <CreditCard size={13} className="text-[#9C7932]" />
                                 <span>
                                   {payStatus === 'submitted_pending_verification'
-                                    ? 'Update Payment Confirmation (₹399 / 7 Platforms)'
-                                    : 'Complete Final Payment (₹399 / 7 Platforms)'}
+                                    ? 'Update Platform Payment Confirmation'
+                                    : 'Complete Platform Assistance Payment'}
                                 </span>
                               </button>
                             )}
@@ -2736,7 +3280,159 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         />
       )}
 
-      {/* POST-PAYMENT CONFIRMATION MODAL */}
+      {/* OPTIONAL PLATFORM ASSISTANCE PAYMENT MODAL (From Manuscript Submission Flow) */}
+      {platformPayOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#07111F]/75 flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Platform Assistance Payment"
+        >
+          <div className="bg-white border border-[#C8A45D] max-w-3xl w-full p-6 sm:p-8 space-y-5 my-6 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-4 border-b border-[#E5DFD3] pb-3">
+              <div>
+                <p className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
+                  Optional Platform Assistance Checkout · Server-Verified Total
+                </p>
+                <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
+                  Complete Payment ({formatInr(platformPricing.totalAmountInr)})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPlatformPayOpen(false)}
+                aria-label="Close payment modal"
+                className="p-1.5 text-[#5B6676] hover:text-[#0B192C] cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {platformPayOrderRef ? (
+              <div className="bg-[#FAF8F3] border border-[#0B192C] p-6 space-y-3">
+                <div className="flex items-center gap-2 text-[#0B192C]">
+                  <CheckCircle2 size={20} className="text-[#9C7932]" />
+                  <h4 className="font-serif text-2xl font-semibold">
+                    Order Reference: <span className="font-mono">{platformPayOrderRef}</span>
+                  </h4>
+                </div>
+                <p className="text-sm text-[#333D4B]">
+                  Your optional Platform Assistance request ({formatInr(platformPricing.totalAmountInr)}{' '}
+                  for {platformPricing.platformCount}{' '}
+                  {platformPricing.platformCount === 1 ? 'platform' : 'platforms'}) has been recorded
+                  for verification.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlatformPayOpen(false);
+                    setPlatformPayOrderRef('');
+                  }}
+                  className="px-5 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handlePlatformOrderSubmit} className="space-y-4">
+                {platformPayError && (
+                  <div className="p-3 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
+                    {platformPayError}
+                  </div>
+                )}
+
+                <PaymentCheckoutPanel
+                  compact
+                  selectedPlatforms={platformPricing.selectedPlatforms}
+                  paymentInstructions={bootstrap?.settings.paymentInstructions}
+                  paymentNote={`AILR ${platformPricing.platformCount} Platform${platformPricing.platformCount === 1 ? '' : 's'}`}
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                      Contact Number *
+                    </label>
+                    <input
+                      required
+                      value={platformPayPhone}
+                      onChange={(e) => setPlatformPayPhone(e.target.value)}
+                      placeholder="+91 ..."
+                      className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                      UPI / UTR / Bank Transaction Reference ({formatInr(platformPricing.totalAmountInr)}) *
+                    </label>
+                    <input
+                      required
+                      value={platformPayRef}
+                      onChange={(e) => setPlatformPayRef(e.target.value)}
+                      placeholder="e.g. 12-digit UTR / UPI Ref No."
+                      className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                    Payment Receipt / Screenshot (Optional — JPG, PNG, WEBP, PDF)
+                  </label>
+                  <div className="border border-dashed border-[#B89242] bg-[#FAF8F3] p-3 flex items-center gap-2.5">
+                    <Upload size={15} className="text-[#9C7932] shrink-0" />
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp"
+                      onChange={(e) => setPlatformPayReceipt(e.target.files?.[0] || null)}
+                      className="text-xs w-full"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2.5 p-3 bg-[#FAF8F3] border border-[#E5DFD3] text-[11px] text-[#333D4B]">
+                  <input
+                    type="checkbox"
+                    checked={platformPayConsent}
+                    onChange={(e) => setPlatformPayConsent(e.target.checked)}
+                    className="mt-0.5 accent-[#0B192C]"
+                  />
+                  <span>
+                    I confirm that {formatInr(platformPricing.totalAmountInr)} represents
+                    Aequivara&apos;s optional service and assistance charges (not official
+                    third-party fees), and that Google Scholar indexing and journal publication
+                    cannot be guaranteed.
+                  </span>
+                </label>
+
+                <div className="flex justify-end gap-3 pt-2 border-t border-[#E5DFD3]">
+                  <button
+                    type="button"
+                    onClick={() => setPlatformPayOpen(false)}
+                    className="px-4 py-2 text-xs border border-[#D8D0C1] text-[#333D4B] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={platformPayBusy}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] disabled:opacity-60 cursor-pointer"
+                  >
+                    {platformPayBusy && <Loader2 size={14} className="animate-spin" />}
+                    <span>
+                      {platformPayBusy
+                        ? 'Submitting Payment...'
+                        : `Confirm Payment (${formatInr(platformPricing.totalAmountInr)})`}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* POST-PAYMENT CONFIRMATION MODAL (Existing Legacy Submissions) */}
       {payingSub && (
         <div
           className="fixed inset-0 z-50 bg-[#07111F]/75 flex items-center justify-center p-4 overflow-y-auto"
@@ -2746,20 +3442,46 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
         >
           <form
             onSubmit={handlePostPaymentSubmit}
-            className="bg-white border border-[#C8A45D] max-w-2xl w-full p-6 sm:p-8 space-y-4 my-6"
+            className="bg-white border border-[#C8A45D] max-w-3xl w-full p-6 sm:p-8 space-y-4 my-6 max-h-[92vh] overflow-y-auto"
           >
-            <div className="border-b border-[#E5DFD3] pb-3">
-              <p className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
-                Direct UPI QR / Bank Payment · ₹399 per 7 External Platforms
-              </p>
-              <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
-                Pay &amp; Confirm for {payingSub.tracking_id}
-              </h3>
+            <div className="border-b border-[#E5DFD3] pb-3 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
+                  Direct UPI QR / Bank Payment · Individual Platform Pricing
+                </p>
+                <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
+                  Pay &amp; Confirm for {payingSub.tracking_id}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayingSub(null)}
+                aria-label="Close modal"
+                className="p-1.5 text-[#5B6676] hover:text-[#0B192C] cursor-pointer"
+              >
+                <X size={18} />
+              </button>
             </div>
+
+            {payModalError && (
+              <div className="p-3 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
+                {payModalError}
+              </div>
+            )}
+
+            <PlatformAssistanceSelector
+              selectedPlatforms={paySelectedPlatforms}
+              onChangeSelectedPlatforms={setPaySelectedPlatforms}
+              layout="stacked"
+              compactHeader
+              showProceedButton={false}
+              showDisclaimer
+              subtitle="Select the platforms you need assistance with for this manuscript."
+            />
 
             <PaymentCheckoutPanel
               compact
-              platformCount={7}
+              selectedPlatforms={modalPayPricing.selectedPlatforms}
               paymentInstructions={bootstrap?.settings.paymentInstructions}
               paymentNote={`AILR ${payingSub.tracking_id}`}
             />
@@ -2831,10 +3553,15 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               </button>
               <button
                 type="submit"
-                disabled={paySaving}
-                className="px-5 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+                disabled={paySaving || modalPayPricing.platformCount === 0}
+                className="inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] disabled:opacity-60 cursor-pointer"
               >
-                {paySaving ? 'Submitting Proof...' : 'Submit Payment Confirmation'}
+                {paySaving && <Loader2 size={14} className="animate-spin" />}
+                <span>
+                  {paySaving
+                    ? 'Submitting Proof...'
+                    : `Submit Payment Confirmation (${formatInr(modalPayPricing.totalAmountInr)})`}
+                </span>
               </button>
             </div>
           </form>
@@ -2911,6 +3638,29 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           </div>
         </form>
       </DashboardModal>
+
+      {/* Self-Service Manuscript Draft Removal Confirmation */}
+      <ConfirmModal
+        open={Boolean(draftToDelete)}
+        title="Delete Manuscript Draft?"
+        description={
+          draftToDelete
+            ? `Permanently delete the unsubmitted draft "${draftToDelete.title}"? This action cannot be undone and will remove it from your Author Portal. Submitted or published manuscripts are never affected.`
+            : ''
+        }
+        confirmLabel="Delete Draft"
+        cancelLabel="Keep Draft"
+        tone="danger"
+        busy={deletingDraft}
+        error={deleteDraftError}
+        onConfirm={handleConfirmDeleteDraft}
+        onCancel={() => {
+          if (!deletingDraft) {
+            setDraftToDelete(null);
+            setDeleteDraftError('');
+          }
+        }}
+      />
     </div>
   );
 }

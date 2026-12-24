@@ -2515,10 +2515,45 @@ app.post(
       return;
     }
 
-    const { paymentReference, paymentDate, paymentMode } = req.body ?? {};
+    const { paymentReference, paymentDate, paymentMode, platforms, expectedAmountInr } = req.body ?? {};
     if (!paymentReference?.trim()) {
       res.status(400).json({ error: 'Please enter your UTR / UPI / Bank Transaction Reference ID.' });
       return;
+    }
+
+    let verifiedAmountInr: number | null = null;
+    let verifiedPlatforms: string[] = [];
+    if (platforms !== undefined && String(platforms).trim() !== '') {
+      const rawPlatforms: unknown = Array.isArray(platforms)
+        ? platforms
+        : parseJsonSafe<unknown>(String(platforms || '[]'), []);
+      const platformStrings = Array.isArray(rawPlatforms)
+        ? rawPlatforms.filter((item): item is string => typeof item === 'string')
+        : [];
+      const pricing = calculatePlatformSelectionFee(platformStrings);
+      if (pricing.unknownPlatforms.length > 0) {
+        res.status(400).json({
+          error: `Unrecognized platform selection: ${pricing.unknownPlatforms.join(', ')}.`,
+        });
+        return;
+      }
+      if (pricing.platformCount === 0) {
+        res.status(400).json({
+          error: 'Please select at least one valid research platform before confirming payment.',
+        });
+        return;
+      }
+      if (expectedAmountInr !== undefined && expectedAmountInr !== null && String(expectedAmountInr).trim() !== '') {
+        const parsedExpected = Number(expectedAmountInr);
+        if (!Number.isFinite(parsedExpected) || Math.round(parsedExpected) !== pricing.totalAmountInr) {
+          res.status(400).json({
+            error: `Submitted total does not match the verified server price (₹${pricing.totalAmountInr}).`,
+          });
+          return;
+        }
+      }
+      verifiedAmountInr = pricing.totalAmountInr;
+      verifiedPlatforms = pricing.selectedPlatforms;
     }
 
     let receiptFileId = sub.payment_receipt_file_id || null;
@@ -2552,7 +2587,11 @@ app.post(
       action: 'author_payment_confirmation_submitted',
       entityType: 'submission',
       entityId: sub.tracking_id,
-      details: { paymentReference: paymentReference.trim(), paymentMode: paymentMode || 'UPI / Bank Transfer' },
+      details: {
+        paymentReference: paymentReference.trim(),
+        paymentMode: paymentMode || 'UPI / Bank Transfer',
+        ...(verifiedAmountInr !== null ? { verifiedAmountInr, selectedPlatforms: verifiedPlatforms } : {}),
+      },
     });
 
     await sendJournalEmail({
@@ -2563,7 +2602,9 @@ app.post(
       heading: 'Post-Payment Details Received for Verification',
       lines: [
         `Dear ${req.user!.fullName},`,
-        `We have recorded your payment confirmation for optional external platform visibility assistance on manuscript "${sub.title}" (${sub.tracking_id}).`,
+        `We have recorded your payment confirmation for optional external platform assistance on manuscript "${sub.title}" (${sub.tracking_id}).`,
+        ...(verifiedPlatforms.length > 0 ? [`Selected Platforms: ${verifiedPlatforms.join(', ')}`] : []),
+        ...(verifiedAmountInr !== null ? [`Verified Amount: ₹${verifiedAmountInr}`] : []),
         `Transaction Reference: ${paymentReference.trim()}`,
         'Founder & Publisher Kunal Koko will verify the transaction and update your payment status in the Author Dashboard. Note: Website publication on Aequivara International Law Review remains free and editorial review remains strictly independent.',
       ],
@@ -2574,6 +2615,7 @@ app.post(
     res.json({
       message: 'Payment confirmation submitted successfully for verification.',
       paymentStatus: 'submitted_pending_verification',
+      ...(verifiedAmountInr !== null ? { amountInr: verifiedAmountInr, selectedPlatforms: verifiedPlatforms } : {}),
     });
   }
 );
@@ -2687,6 +2729,49 @@ app.put(
     });
   }
 );
+
+app.delete('/api/author/submissions/:id', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid submission ID.' });
+    return;
+  }
+
+  const sub = db.prepare('SELECT * FROM submissions WHERE id = ?').get(id) as any;
+  if (!sub) {
+    res.status(404).json({ error: 'Draft not found.' });
+    return;
+  }
+  if (sub.author_id !== req.user!.id) {
+    res.status(403).json({ error: 'You may only delete your own drafts.' });
+    return;
+  }
+  if (sub.status !== 'draft') {
+    res.status(400).json({ error: 'Only unsubmitted drafts can be deleted.' });
+    return;
+  }
+
+  db.prepare('DELETE FROM submissions WHERE id = ? AND author_id = ? AND status = ?').run(
+    id,
+    req.user!.id,
+    'draft'
+  );
+
+  logAudit({
+    actorId: req.user!.id,
+    actorName: req.user!.fullName,
+    actorRole: req.user!.role,
+    action: 'submission_draft_deleted',
+    entityType: 'submission',
+    entityId: sub.tracking_id,
+    details: { title: sub.title },
+  });
+
+  res.json({
+    message: `Draft "${sub.title}" deleted successfully.`,
+    deletedId: id,
+  });
+});
 
 // ================================
 // EDITOR & REVIEWER DASHBOARD ROUTES

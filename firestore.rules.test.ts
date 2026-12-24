@@ -148,3 +148,14 @@ test('blogs and legalNews rules enforce ownership isolation, valid image rules, 
   assert.ok(blueprint.firestore['/legalNews/{newsId}']);
 });
 
+test('manuscripts rules allow author self-deletion strictly for draft records', () => {
+  assert.match(
+    rulesSource,
+    /match \/manuscripts\/\{manuscriptId\}[\s\S]*allow delete: if isValidId\(manuscriptId\)[\s\S]*resource\.data\.authorUid == request\.auth\.uid[\s\S]*resource\.data\.status == 'draft'/
+  );
+  assert.match(storageRulesSource, /function isDeletableDraftManuscript\(manuscriptId\)/);
+  assert.match(
+    storageRulesSource,
+    /match \/manuscripts\/\{authorUid\}\/\{manuscriptId\}\/\{fileName\}[\s\S]*isDeletableDraftManuscript\(manuscriptId\)/
+  );
+});

@@ -21,6 +21,11 @@ service firebase.storage {
         && firestore.get(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/manuscripts/$(manuscriptId)).data.status == 'published';
     }
 
+    function isDeletableDraftManuscript(manuscriptId) {
+      return !firestore.exists(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/manuscripts/$(manuscriptId))
+        || firestore.get(/databases/ai-studio-jurisnovalawrevi-9bcea8f7-7588-41c5-8d16-a8e09a55c2cb/documents/manuscripts/$(manuscriptId)).data.status == 'draft';
+    }
+
     // User Workspace Files (Structured path users/{uid}/files/{fileId}/{fileName})
     match /users/{uid}/files/{fileId}/{fileName} {
       allow read: if request.auth != null && request.auth.uid == uid;
@@ -56,7 +61,10 @@ service firebase.storage {
         && request.resource.contentType.matches(
           '^(application/pdf|application/msword|application/vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document)$'
         );
-      allow delete: if isFounderToken();
+      allow delete: if isFounderToken()
+        || (request.auth != null
+          && request.auth.uid == authorUid
+          && isDeletableDraftManuscript(manuscriptId));
     }
 
     // Editorial Board Applicant CVs (PDF / DOC / DOCX up to 10 MB, permanently retained)
