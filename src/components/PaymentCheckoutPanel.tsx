@@ -2,24 +2,30 @@ import React, { useState } from 'react';
 import { Check, Copy, ExternalLink, Landmark, QrCode, Smartphone } from 'lucide-react';
 import { BRAND } from '../lib/constants';
 import { resolveAssetUrl } from '../lib/api';
-import { buildUpiPaymentLink, calculateVisibilityFee } from '../lib/workflow';
+import { buildUpiPaymentLink, calculatePlatformSelectionFee, calculateVisibilityFee } from '../lib/workflow';
 
 const UPI_QR_SRC = resolveAssetUrl(BRAND.upiQrImage);
 
 export function PaymentCheckoutPanel({
   platformCount = 7,
+  selectedPlatforms,
   paymentInstructions,
-  paymentNote = 'AILR External Visibility Assistance',
+  paymentNote = 'AILR Platform Assistance',
   compact = false,
 }: {
   platformCount?: number;
+  selectedPlatforms?: string[];
   paymentInstructions?: string;
   paymentNote?: string;
   compact?: boolean;
 }) {
   const [copiedUpi, setCopiedUpi] = useState(false);
-  const pricing = calculateVisibilityFee(platformCount);
-  const upiHref = buildUpiPaymentLink(pricing.amountInr, paymentNote);
+  const hasItemized = Array.isArray(selectedPlatforms);
+  const itemized = hasItemized ? calculatePlatformSelectionFee(selectedPlatforms) : null;
+  const legacyPricing = calculateVisibilityFee(platformCount);
+  const amountInr = itemized ? itemized.totalAmountInr : legacyPricing.amountInr;
+  const effectiveCount = itemized ? itemized.platformCount : platformCount;
+  const upiHref = amountInr > 0 ? buildUpiPaymentLink(amountInr, paymentNote) : '#';
 
   const handleCopyUpi = () => {
     if (navigator.clipboard?.writeText) {
@@ -38,20 +44,48 @@ export function PaymentCheckoutPanel({
             Direct Payment · Scan QR, Pay via UPI App, or Bank Transfer
           </p>
           <h4 className="font-serif text-xl sm:text-2xl font-semibold text-[#0B192C] mt-0.5">
-            Pay ₹{pricing.amountInr.toLocaleString('en-IN')} Direct to {BRAND.upiPayeeName}
+            Pay ₹{amountInr.toLocaleString('en-IN')} Direct to {BRAND.upiPayeeName}
           </h4>
         </div>
         <div className="text-right font-mono text-xs tabular-nums">
           <div className="font-semibold text-[#0B192C]">
-            {pricing.batchCount} × ₹{BRAND.visibilityFeeInr} = ₹{pricing.amountInr}
+            {itemized
+              ? `${effectiveCount} Platform${effectiveCount === 1 ? '' : 's'} = ₹${amountInr.toLocaleString('en-IN')}`
+              : `${legacyPricing.batchCount} × ₹${BRAND.visibilityFeeInr} = ₹${legacyPricing.amountInr}`}
           </div>
           <div className="text-[#5B6676]">
-            {platformCount > 0
-              ? `${platformCount} platform${platformCount === 1 ? '' : 's'} (₹399 per 7 platforms)`
-              : '₹399 for every 7 platforms'}
+            {itemized
+              ? 'Individual service charges summed automatically'
+              : platformCount > 0
+                ? `${platformCount} platform${platformCount === 1 ? '' : 's'} (₹399 per 7 platforms)`
+                : '₹399 for every 7 platforms'}
           </div>
         </div>
       </div>
+
+      {itemized && itemized.items.length > 0 && (
+        <div className="bg-white border border-[#E5DFD3] p-4 space-y-2 text-xs">
+          <div className="text-[11px] font-mono uppercase tracking-wider text-[#9C7932]">
+            Selected Platform Service Charges ({itemized.platformCount})
+          </div>
+          <ul className="divide-y divide-[#EFECE2]">
+            {itemized.items.map((item) => (
+              <li key={item.id} className="py-1.5 flex items-center justify-between gap-3">
+                <span className="text-[#0B192C] font-medium">{item.name}</span>
+                <span className="font-mono text-[#333D4B] tabular-nums">
+                  ₹{item.priceInr.toLocaleString('en-IN')}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="pt-2 border-t border-[#D8D0C1] flex items-center justify-between font-semibold text-[#0B192C]">
+            <span>Total Amount Payable</span>
+            <span className="font-mono text-sm tabular-nums">
+              ₹{amountInr.toLocaleString('en-IN')}
+            </span>
+          </div>
+        </div>
+      )}
 
       <div className={`grid grid-cols-1 ${compact ? 'md:grid-cols-12' : 'lg:grid-cols-12'} gap-6 items-center`}>
         {/* Official UPI QR Code Card */}
@@ -98,14 +132,19 @@ export function PaymentCheckoutPanel({
             <div className="pt-2 border-t border-[#EFECE2] flex flex-wrap items-center gap-3">
               <a
                 href={upiHref}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] transition-colors"
+                aria-disabled={amountInr <= 0}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold transition-colors ${
+                  amountInr > 0
+                    ? 'bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845]'
+                    : 'bg-[#CBD5E1] text-[#64748B] pointer-events-none'
+                }`}
               >
                 <Smartphone size={14} />
-                <span>Pay ₹{pricing.amountInr} Directly in UPI App</span>
+                <span>Pay ₹{amountInr.toLocaleString('en-IN')} Directly in UPI App</span>
                 <ExternalLink size={12} />
               </a>
               <span className="text-[11px] text-[#5B6676]">
-                Opens your UPI app with ₹{pricing.amountInr} pre-filled on mobile.
+                Opens your UPI app with ₹{amountInr.toLocaleString('en-IN')} pre-filled on mobile.
               </span>
             </div>
           </div>
@@ -116,8 +155,10 @@ export function PaymentCheckoutPanel({
               <span>Bank Transfer (IMPS / NEFT / RTGS) &amp; Confirmation Steps</span>
             </div>
             <p className="leading-relaxed text-[#333D4B]">
-              {paymentInstructions ||
-                `Complete ₹${pricing.amountInr} via the UPI QR code, direct UPI ID (${BRAND.upiId}), or IMPS/NEFT bank transfer. After paying, enter your 12-digit UTR / UPI Reference Number and upload your screenshot below.`}
+              {itemized
+                ? `Complete ₹${amountInr.toLocaleString('en-IN')} via the UPI QR code, direct UPI ID (${BRAND.upiId}), or IMPS/NEFT bank transfer. After paying, enter your 12-digit UTR / UPI Reference Number and upload your screenshot below.`
+                : paymentInstructions ||
+                  `Complete ₹${amountInr.toLocaleString('en-IN')} via the UPI QR code, direct UPI ID (${BRAND.upiId}), or IMPS/NEFT bank transfer. After paying, enter your 12-digit UTR / UPI Reference Number and upload your screenshot below.`}
             </p>
             <p className="text-[11px] text-[#5B6676]">
               For direct Bank Account / IFSC details for NEFT/RTGS, email{' '}

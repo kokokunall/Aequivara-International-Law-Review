@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEGAL_CATEGORIES } from './constants';
+import {
+  LEGAL_CATEGORIES,
+  PLATFORM_ASSISTANCE_CATALOG,
+  RECOMMENDED_PLATFORM_COMBO,
+} from './constants';
 import {
   buildUpiPaymentLink,
+  calculatePlatformSelectionFee,
   calculateVisibilityFee,
   canAuthorEditSubmission,
   canEditorHandleContentType,
@@ -110,6 +115,69 @@ test('visibility pricing calculates ₹399 per every 7 academic platforms and bu
   assert.match(link, /^upi:\/\/pay\?/);
   assert.match(link, /pa=kunalgameing20050830%40oksbi/);
   assert.match(link, /am=399/);
+});
+
+test('dynamic platform selection pricing sums exact individual charges without discounts or duplicates', () => {
+  // Empty selection shows ₹0
+  assert.deepEqual(calculatePlatformSelectionFee([]), {
+    selectedPlatforms: [],
+    items: [],
+    unknownPlatforms: [],
+    platformCount: 0,
+    totalAmountInr: 0,
+  });
+
+  // Verify all 10 catalog entries and exact individual service fees
+  assert.equal(PLATFORM_ASSISTANCE_CATALOG.length, 10);
+  const expectedFees: Record<string, number> = {
+    'Academia.edu': 399,
+    SSRN: 599,
+    Zenodo: 399,
+    ResearchGate: 399,
+    'Google Scholar': 499,
+    'Semantic Scholar': 399,
+    'Web of Science Researcher Profile': 599,
+    Mendeley: 299,
+    Scribd: 299,
+    'Elsevier Journal Submission Assistance': 999,
+  };
+  for (const [name, fee] of Object.entries(expectedFees)) {
+    const result = calculatePlatformSelectionFee([name]);
+    assert.equal(result.platformCount, 1);
+    assert.equal(result.totalAmountInr, fee);
+    assert.deepEqual(result.unknownPlatforms, []);
+  }
+
+  // Special Researcher Combination: Google Scholar (₹499) + SSRN (₹599) = ₹1,098
+  const combo = calculatePlatformSelectionFee(RECOMMENDED_PLATFORM_COMBO.platforms);
+  assert.equal(combo.platformCount, 2);
+  assert.equal(combo.totalAmountInr, 1098);
+
+  // Example: Google Scholar (₹499) + SSRN (₹599) + Elsevier (₹999) = ₹2,097
+  const triple = calculatePlatformSelectionFee([
+    'Google Scholar',
+    'SSRN',
+    'Elsevier Journal Submission Assistance',
+  ]);
+  assert.equal(triple.platformCount, 3);
+  assert.equal(triple.totalAmountInr, 2097);
+
+  // Duplicate case-insensitive inputs never double charge
+  const deduped = calculatePlatformSelectionFee([
+    'SSRN',
+    'ssrn',
+    'Google Scholar',
+    '  google scholar  ',
+  ]);
+  assert.equal(deduped.platformCount, 2);
+  assert.equal(deduped.totalAmountInr, 1098);
+
+  // Unknown platforms are flagged and excluded from the payable total
+  const withUnknown = calculatePlatformSelectionFee(['Zenodo', 'Fake Platform']);
+  assert.deepEqual(withUnknown.selectedPlatforms, ['Zenodo']);
+  assert.deepEqual(withUnknown.unknownPlatforms, ['Fake Platform']);
+  assert.equal(withUnknown.platformCount, 1);
+  assert.equal(withUnknown.totalAmountInr, 399);
 });
 
 test('formatted journal PDF handles long author lists, long URLs, newlines/tabs, and long bio pagination cleanly', async () => {

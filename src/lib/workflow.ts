@@ -2,8 +2,10 @@ import {
   BRAND,
   CONTENT_TYPE_LABELS,
   LEGAL_CATEGORIES,
+  PLATFORM_ASSISTANCE_CATALOG,
   type ContentType,
   type EditorialPermission,
+  type PlatformAssistanceItem,
   type SubmissionStatus,
   type UserRole,
 } from './constants';
@@ -196,6 +198,54 @@ export function calculateVisibilityFee(platformCount: number): {
   };
 }
 
+export interface PlatformSelectionPricing {
+  selectedPlatforms: string[];
+  items: PlatformAssistanceItem[];
+  unknownPlatforms: string[];
+  platformCount: number;
+  totalAmountInr: number;
+}
+
+const PLATFORM_LOOKUP = new Map<string, PlatformAssistanceItem>(
+  PLATFORM_ASSISTANCE_CATALOG.map((item) => [item.name.toLowerCase(), item])
+);
+
+/**
+ * Authoritatively calculates dynamic Platform Assistance pricing strictly by summing
+ * individual catalog charges for each unique valid platform selected.
+ * Never applies fixed combo pricing, automatic discounts, or duplicate charges.
+ */
+export function calculatePlatformSelectionFee(rawPlatforms: readonly string[]): PlatformSelectionPricing {
+  const seen = new Set<string>();
+  const items: PlatformAssistanceItem[] = [];
+  const unknownPlatforms: string[] = [];
+
+  for (const entry of rawPlatforms || []) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const matched = PLATFORM_LOOKUP.get(key);
+    if (matched) {
+      items.push(matched);
+    } else {
+      unknownPlatforms.push(trimmed);
+    }
+  }
+
+  const totalAmountInr = items.reduce((sum, item) => sum + item.priceInr, 0);
+  return {
+    selectedPlatforms: items.map((item) => item.name),
+    items,
+    unknownPlatforms,
+    platformCount: items.length,
+    totalAmountInr,
+  };
+}
+
 export function buildUpiPaymentLink(amountInr: number, note: string): string {
   const safeAmount = Math.max(1, Math.round(amountInr));
   const params = new URLSearchParams({
@@ -207,4 +257,3 @@ export function buildUpiPaymentLink(amountInr: number, note: string): string {
   });
   return `upi://pay?${params.toString()}`;
 }
-

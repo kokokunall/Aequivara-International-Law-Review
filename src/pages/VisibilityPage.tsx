@@ -1,23 +1,33 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ExternalLink, Lock, ShieldAlert, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  ExternalLink,
+  Lock,
+  ShieldAlert,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
 } from 'firebase/auth';
 import {
-  ACADEMIC_PLATFORMS_21,
   BRAND,
   LEGAL_CATEGORIES,
+  PLATFORM_ASSISTANCE_CATALOG,
+  RECOMMENDED_PLATFORM_COMBO,
   VISIBILITY_DISCLAIMER,
-  type AcademicPlatformItem,
   type LegalCategory,
+  type PlatformAssistanceItem,
 } from '../lib/constants';
 import { apiRequest } from '../lib/api';
 import { submitAuthorManuscript } from '../lib/editorialService';
 import { validateTextManuscriptInput } from '../lib/editorialUtils';
 import { auth } from '../lib/firebase';
 import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseAuthErrors';
-import { calculateVisibilityFee } from '../lib/workflow';
+import { calculatePlatformSelectionFee } from '../lib/workflow';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
 import { PaymentCheckoutPanel } from '../components/PaymentCheckoutPanel';
@@ -25,7 +35,7 @@ import { ManuscriptEditor } from '../components/editorial/ManuscriptEditor';
 
 const CORE_ASSISTANCE_DETAILS = [
   {
-    id: 'SSRN (Elsevier)',
+    id: 'SSRN',
     label: 'A. SSRN – Elsevier',
     monogram: 'SSRN',
     subtitle: 'Social Science Research Network · Elsevier',
@@ -70,54 +80,117 @@ const CORE_ASSISTANCE_DETAILS = [
   },
 ];
 
-function PlatformBrandTile({ platform }: { platform: AcademicPlatformItem }) {
+function formatInr(amount: number): string {
+  return `₹${amount.toLocaleString('en-IN')}`;
+}
+
+function PlatformSelectableCard({
+  platform,
+  selected,
+  onToggle,
+}: {
+  platform: PlatformAssistanceItem;
+  selected: boolean;
+  onToggle: (name: string) => void;
+}) {
   return (
-    <a
-      href={platform.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`${platform.name} — Visit official platform website`}
-      className="group bg-white border border-[#E5DFD3] hover:border-[#C8A45D] hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 p-4 flex flex-col items-center text-center justify-between gap-3"
+    <div
+      role="checkbox"
+      aria-checked={selected}
+      tabIndex={0}
+      onClick={() => onToggle(platform.name)}
+      onKeyDown={(e) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          onToggle(platform.name);
+        }
+      }}
+      data-testid={`platform-card-${platform.id}`}
+      className={`group flex flex-col justify-between border transition-all duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#C8A45D] ${
+        selected
+          ? 'bg-[#FAF8F3] border-[#0B192C] ring-1 ring-[#C8A45D]/70 shadow-sm'
+          : 'bg-white border-[#E5DFD3] hover:border-[#C8A45D] hover:shadow-sm'
+      }`}
     >
-      <div
-        className="w-full h-20 border border-[#EFECE2] group-hover:bg-white transition-colors flex flex-col items-center justify-center px-3 py-2 relative overflow-hidden"
-        style={{ backgroundColor: platform.bgTint }}
-      >
+      {/* Top branded wordmark strip */}
+      <div>
         <div
-          className="absolute top-0 inset-x-0 h-[3px]"
-          style={{ backgroundColor: platform.accentHex }}
-          aria-hidden="true"
-        />
-        <span
-          className={`${platform.serifWordmark ? 'font-serif' : 'font-sans'} text-base sm:text-lg font-bold tracking-tight leading-none select-none`}
-          style={{ color: platform.accentHex }}
+          className="relative px-4 py-3 border-b border-[#EFECE2] flex items-center justify-between gap-3"
+          style={{ backgroundColor: platform.bgTint }}
         >
-          {platform.wordmark}
-        </span>
-        <span className="mt-1.5 text-[10px] font-mono uppercase tracking-[0.12em] text-[#5B6676] truncate max-w-full">
-          {platform.sublabel}
-        </span>
+          <div
+            className="absolute top-0 inset-x-0 h-[3px]"
+            style={{ backgroundColor: platform.accentHex }}
+            aria-hidden="true"
+          />
+          <div className="min-w-0">
+            <span
+              className={`${platform.serifWordmark ? 'font-serif' : 'font-sans'} text-sm font-bold tracking-tight leading-none block truncate`}
+              style={{ color: platform.accentHex }}
+            >
+              {platform.wordmark}
+            </span>
+            <span className="mt-1 text-[10px] font-mono uppercase tracking-[0.1em] text-[#5B6676] block truncate">
+              {platform.sublabel}
+            </span>
+          </div>
+          <a
+            href={platform.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            aria-label={`Visit official ${platform.name} website`}
+            className="p-1.5 text-[#5B6676] hover:text-[#0B192C] transition-colors shrink-0"
+          >
+            <ExternalLink size={13} />
+          </a>
+        </div>
+
+        {/* Details */}
+        <div className="p-4 space-y-2">
+          <div className="flex items-start justify-between gap-3">
+            <h3 className="font-serif text-lg font-semibold text-[#0B192C] leading-snug">
+              {platform.name}
+            </h3>
+            <span className="font-serif text-xl font-semibold text-[#0B192C] tabular-nums shrink-0">
+              {formatInr(platform.priceInr)}
+            </span>
+          </div>
+          <p className="text-xs text-[#475569] leading-relaxed">{platform.description}</p>
+          {platform.disclaimerNote && (
+            <p className="text-[11px] text-[#7A5D20] bg-[#FAF6EC] border border-[#E5D7B5] px-2.5 py-1.5 leading-snug">
+              {platform.disclaimerNote}
+            </p>
+          )}
+        </div>
       </div>
 
-      <div className="w-full space-y-0.5">
-        <div className="text-xs font-semibold text-[#0B192C] group-hover:text-[#9C7932] transition-colors leading-snug flex items-center justify-center gap-1">
-          <span>{platform.name}</span>
-          <ExternalLink size={10} className="opacity-50 group-hover:opacity-100 shrink-0" />
-        </div>
-        <div className="text-[10px] font-mono text-[#64748B] tabular-nums">
-          #{String(platform.id).padStart(2, '0')}
-        </div>
+      {/* Footer toggle control */}
+      <div className="px-4 pb-4 pt-2 flex items-center justify-between gap-3 border-t border-[#F1EDE4]">
+        <span className="text-[11px] font-mono text-[#5B6676]">
+          Service Fee · {formatInr(platform.priceInr)}
+        </span>
+        <span
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border transition-colors ${
+            selected
+              ? 'bg-[#0B192C] text-[#FAF8F3] border-[#0B192C]'
+              : 'bg-white text-[#0B192C] border-[#D8D0C1] group-hover:border-[#0B192C]'
+          }`}
+        >
+          {selected && <Check size={13} strokeWidth={2.5} />}
+          <span>{selected ? 'Selected' : 'Select'}</span>
+        </span>
       </div>
-    </a>
+    </div>
   );
 }
 
 export function VisibilityPage() {
   const { user, bootstrap, setSession, showNotice } = useApp();
+  const platformsRef = useRef<HTMLElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const savedManuscriptIdRef = useRef<string | null>(null);
 
-  const [showOrderForm, setShowOrderForm] = useState(true);
   const [checkoutStep, setCheckoutStep] = useState<1 | 2>(1);
   const [authorName, setAuthorName] = useState(user?.fullName || '');
   const [email, setEmail] = useState(user?.email || '');
@@ -130,9 +203,8 @@ export function VisibilityPage() {
   const [institution, setInstitution] = useState(user?.affiliation || '');
   const [keywords, setKeywords] = useState('');
   const [coAuthors, setCoAuthors] = useState('');
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(() =>
-    ACADEMIC_PLATFORMS_21.slice(0, 7).map((p) => p.name)
-  );
+  // Default empty so the price summary clearly displays ₹0 when no platform is selected.
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
   const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [paymentReference, setPaymentReference] = useState('');
   const [paperFile, setPaperFile] = useState<File | null>(null);
@@ -151,10 +223,28 @@ export function VisibilityPage() {
     manuscriptId?: string;
     amountInr: number;
     platformCount: number;
-    batchCount: number;
+    selectedPlatforms: string[];
   } | null>(null);
 
-  const pricing = calculateVisibilityFee(selectedPlatforms.length);
+  const pricing = useMemo(
+    () => calculatePlatformSelectionFee(selectedPlatforms),
+    [selectedPlatforms]
+  );
+
+  const recommendedComboPricing = useMemo(
+    () => calculatePlatformSelectionFee(RECOMMENDED_PLATFORM_COMBO.platforms),
+    []
+  );
+
+  const isRecommendedComboSelected = useMemo(
+    () => RECOMMENDED_PLATFORM_COMBO.platforms.every((name) => pricing.selectedPlatforms.includes(name)),
+    [pricing.selectedPlatforms]
+  );
+
+  const minCatalogPrice = useMemo(
+    () => Math.min(...PLATFORM_ASSISTANCE_CATALOG.map((p) => p.priceInr)),
+    []
+  );
 
   useEffect(() => {
     if (user) {
@@ -166,42 +256,62 @@ export function VisibilityPage() {
 
   useEffect(() => {
     applySeoMetadata({
-      title: 'Research Visibility Assistance — 9 Academic Platforms',
+      title: 'Choose Your Research Platforms — Individual Assistance Pricing',
       description:
-        'Optional assistance with scholarly profiles, academic repositories, and discovery metadata across 9 academic platforms — ₹399 for every 7 platforms.',
+        'Select the exact research platforms where you need assistance across Academia.edu, SSRN, Google Scholar, Zenodo, ResearchGate, Semantic Scholar, Web of Science, Mendeley, Scribd, and Elsevier submission assistance.',
       path: '/visibility-assistance',
     });
   }, []);
 
   const togglePlatform = (name: string) => {
+    setError('');
+    setSelectedPlatforms((prev) => {
+      if (prev.includes(name)) {
+        return prev.filter((p) => p !== name);
+      }
+      return Array.from(new Set([...prev, name]));
+    });
+  };
+
+  const applyRecommendedCombo = () => {
+    setError('');
     setSelectedPlatforms((prev) =>
-      prev.includes(name) ? prev.filter((p) => p !== name) : [...prev, name]
+      Array.from(new Set([...prev, ...RECOMMENDED_PLATFORM_COMBO.platforms]))
     );
   };
 
-  const selectBatchPreset = (count: 7 | 9) => {
-    setSelectedPlatforms(ACADEMIC_PLATFORMS_21.slice(0, count).map((p) => p.name));
+  const clearSelection = () => {
+    setError('');
+    setSelectedPlatforms([]);
   };
 
-  const openOrderForm = (presetCount?: 7 | 9) => {
-    if (presetCount) {
-      selectBatchPreset(presetCount);
-    }
+  const scrollToPlatforms = () => {
+    platformsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const proceedToOrderForm = () => {
+    setError('');
     setCheckoutStep(1);
-    setShowOrderForm(true);
     setTimeout(() => {
       formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 60);
+    }, 50);
   };
 
   const handleProceedToFinalStep = (e?: React.FormEvent | React.MouseEvent) => {
     e?.preventDefault();
     setError('');
-    if (selectedPlatforms.length === 0) {
-      setError('Please select at least one preferred academic platform.');
+    if (pricing.platformCount === 0) {
+      setError('Please select at least one research platform above before proceeding.');
+      scrollToPlatforms();
       return;
     }
-    if (!authorName.trim() || !email.trim() || !contactNumber.trim() || !paperTitle.trim() || !abstract.trim()) {
+    if (
+      !authorName.trim() ||
+      !email.trim() ||
+      !contactNumber.trim() ||
+      !paperTitle.trim() ||
+      !abstract.trim()
+    ) {
       setError('Please complete all required author and manuscript details before proceeding.');
       return;
     }
@@ -263,15 +373,15 @@ export function VisibilityPage() {
     e.preventDefault();
     setError('');
     if (!user) {
-      setError('Please register or sign in first before confirming your paid visibility request.');
+      setError('Please register or sign in first before confirming your platform assistance request.');
       return;
     }
     if (!consentConfirmed) {
       setError('You must confirm author consent and copyright compliance before submitting.');
       return;
     }
-    if (selectedPlatforms.length === 0) {
-      setError('Select at least one preferred academic platform.');
+    if (pricing.platformCount === 0) {
+      setError('Select at least one research platform before submitting.');
       return;
     }
 
@@ -308,7 +418,8 @@ export function VisibilityPage() {
       fd.append('contactNumber', contactNumber);
       fd.append('paperTitle', paperTitle);
       fd.append('abstract', abstract);
-      fd.append('platforms', JSON.stringify(selectedPlatforms));
+      fd.append('platforms', JSON.stringify(pricing.selectedPlatforms));
+      fd.append('expectedAmountInr', String(pricing.totalAmountInr));
       fd.append('consentConfirmed', 'true');
       fd.append('paymentReference', paymentReference);
       if (submissionMode === 'written' && manuscriptContent.trim()) {
@@ -328,7 +439,7 @@ export function VisibilityPage() {
         referenceId: string;
         amountInr: number;
         platformCount: number;
-        batchCount: number;
+        selectedPlatforms: string[];
         message: string;
       }>('/api/public/visibility-orders', { method: 'POST', formData: fd });
       savedManuscriptIdRef.current = null;
@@ -337,7 +448,7 @@ export function VisibilityPage() {
         manuscriptId: savedManuscriptId,
         amountInr: res.amountInr,
         platformCount: res.platformCount,
-        batchCount: res.batchCount,
+        selectedPlatforms: res.selectedPlatforms || pricing.selectedPlatforms,
       });
       showNotice(
         'success',
@@ -354,12 +465,12 @@ export function VisibilityPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 space-y-14">
-      {/* Top Hero Presentation */}
-      <section className="bg-[#0B192C] text-[#FAF8F3] border border-[#C8A45D]/60 p-8 sm:p-12 space-y-8">
+      {/* Top Hero Banner */}
+      <section className="bg-[#0B192C] text-[#FAF8F3] border border-[#C8A45D]/60 p-8 sm:p-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-8 space-y-4">
             <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono uppercase tracking-[0.2em] text-[#C8A45D]">
-              <span>Optional Research Visibility Service</span>
+              <span>Optional Platform Assistance Services</span>
               <span aria-hidden="true">·</span>
               <span>{BRAND.publisher}</span>
               <span aria-hidden="true">·</span>
@@ -369,17 +480,17 @@ export function VisibilityPage() {
               Expand Your Research Visibility
             </h1>
             <p className="text-base sm:text-lg text-[#E2E8F0] max-w-3xl leading-relaxed">
-              Get structured assistance with scholarly profiles, academic repositories, and
-              discovery metadata across 9 international platforms—priced transparently at{' '}
-              <strong className="text-[#E8D9B5]">₹399 for every 7 platforms</strong>.
+              Choose only the individual academic platforms and submission services where you need
+              assistance. Your total fee updates automatically from each platform’s individual
+              service charge—no fixed bundles required.
             </p>
             <div className="pt-2 flex flex-wrap items-center gap-4">
               <button
                 type="button"
-                onClick={() => openOrderForm()}
+                onClick={scrollToPlatforms}
                 className="px-6 py-3.5 text-sm font-semibold tracking-wide bg-[#C8A45D] text-[#0B192C] hover:bg-[#D7B877] transition-colors cursor-pointer"
               >
-                Request Visibility Assistance
+                Choose Your Platforms
               </button>
               <span className="text-xs text-[#CBD5E1]">
                 Strictly optional · Separate from {BRAND.abbreviation} peer review
@@ -389,146 +500,279 @@ export function VisibilityPage() {
 
           <div className="lg:col-span-4 bg-[#07111F] border border-[#C8A45D]/50 p-6 space-y-3">
             <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#C8A45D]">
-              Transparent Batch Pricing
+              Individual Service Pricing
             </p>
             <div className="flex items-baseline gap-2 font-serif text-5xl font-semibold text-[#FAF8F3] tabular-nums">
-              <span>₹399</span>
-              <span className="text-base font-sans font-normal text-[#CBD5E1]">
-                / 7 Platforms
-              </span>
+              <span>From {formatInr(minCatalogPrice)}</span>
             </div>
-            <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Pay only for the platform batches you choose: 1–7 platforms = ₹399, or all 9
-              platforms = ₹798. Publication on {BRAND.fullName} itself remains 100% free.
+            <p className="text-xs text-[#CBD5E1] leading-relaxed">
+              {PLATFORM_ASSISTANCE_CATALOG.length} individual platforms available. Current
+              selection:{' '}
+              <strong className="text-[#E8D9B5]">
+                {pricing.platformCount} selected ({formatInr(pricing.totalAmountInr)})
+              </strong>
+              . Publication on {BRAND.fullName} itself remains 100% free (₹0).
             </p>
           </div>
-        </div>
-
-        {/* Simple Pricing Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-6 border-t border-white/15">
-          {[
-            {
-              count: 7 as const,
-              title: '01. Starter Batch',
-              range: 'Up to 7 Platforms',
-              price: '₹399',
-              desc: 'Choose any 7 repositories or academic directories.',
-            },
-            {
-              count: 9 as const,
-              title: '02. Full 9-Platform Network',
-              range: '8 to 9 Platforms',
-              price: '₹798',
-              desc: 'Two batches (2 × ₹399) covering all 9 listed platforms.',
-            },
-          ].map((tier) => (
-            <button
-              key={tier.count}
-              type="button"
-              onClick={() => openOrderForm(tier.count)}
-              className={`text-left p-5 border transition-colors cursor-pointer ${
-                (tier.count === 7
-                  ? selectedPlatforms.length <= 7
-                  : selectedPlatforms.length > 7)
-                  ? 'bg-[#122642] border-[#C8A45D]'
-                  : 'bg-[#07111F]/70 border-white/15 hover:border-[#C8A45D]/70'
-              }`}
-            >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-xs font-mono uppercase tracking-wider text-[#E8D9B5]">
-                  {tier.title}
-                </span>
-                <span className="font-serif text-2xl font-semibold text-[#FAF8F3] tabular-nums">
-                  {tier.price}
-                </span>
-              </div>
-              <div className="text-sm font-semibold text-[#FAF8F3] mt-1">{tier.range}</div>
-              <p className="text-xs text-[#CBD5E1] mt-1">{tier.desc}</p>
-            </button>
-          ))}
         </div>
       </section>
 
-      {/* 21 ACADEMIC PLATFORMS VISUAL LOGO GALLERY */}
-      <section className="space-y-6">
-        <div className="border-b border-[#E5DFD3] pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#9C7932]">
-              Scholarly Discovery &amp; Academic Repository Network
-            </p>
-            <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0B192C] mt-1">
-              9 Supported Academic &amp; Research Discovery Platforms
-            </h2>
-          </div>
-          <p className="text-xs font-mono text-[#5B6676] tabular-nums">
-            {ACADEMIC_PLATFORMS_21.length} Platforms · ₹399 per every 7 platforms
+      {/* DYNAMIC PLATFORM SELECTION & PRICE SUMMARY */}
+      <section
+        id="choose-platforms"
+        ref={platformsRef}
+        className="scroll-mt-24 space-y-8"
+      >
+        <div className="border-b border-[#E5DFD3] pb-5 space-y-2">
+          <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#9C7932]">
+            Research Publishing &amp; Profile Services
+          </p>
+          <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0B192C]">
+            Choose Your Research Platforms
+          </h2>
+          <p className="text-sm sm:text-base text-[#475569] max-w-3xl leading-relaxed">
+            Select the platforms where you need assistance. Your total service fee will be
+            calculated automatically based on your selection.
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-          {ACADEMIC_PLATFORMS_21.map((platform) => (
-            <PlatformBrandTile key={platform.id} platform={platform} />
-          ))}
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white border border-[#E5DFD3] p-5">
-          <div className="flex items-start gap-3 text-xs text-[#333D4B] leading-relaxed max-w-3xl">
-            <ShieldAlert size={18} className="text-[#9C7932] shrink-0 mt-0.5" />
-            <p>
-              <strong>Platform Non-Affiliation &amp; Eligibility Notice:</strong> Displaying a
-              platform name or brand tile does not imply any partnership, endorsement, sponsorship,
-              guaranteed listing, or guaranteed indexing. Each academic repository and indexing
-              service operates independently under its own editorial and technical eligibility
-              criteria.
+        {/* Special Researcher Combination Highlight Card */}
+        <div className="bg-[#FAF8F3] border-2 border-[#C8A45D] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="space-y-2 max-w-3xl">
+            <div className="flex items-start gap-2 text-xs font-mono uppercase tracking-[0.16em] text-[#9C7932]">
+              <Sparkles size={14} className="shrink-0 mt-0.5" />
+              <span>Recommended · Special Researcher Combination</span>
+            </div>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h3 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C]">
+                {RECOMMENDED_PLATFORM_COMBO.label}
+              </h3>
+              <span className="font-serif text-2xl font-semibold text-[#0B192C] tabular-nums">
+                {formatInr(recommendedComboPricing.totalAmountInr)}
+              </span>
+              <span className="text-xs font-mono text-[#5B6676]">
+                (
+                {recommendedComboPricing.items
+                  .map((item) => `${item.name} ${formatInr(item.priceInr)}`)
+                  .join(' + ')}
+                )
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-[#333D4B] leading-relaxed">
+              {RECOMMENDED_PLATFORM_COMBO.description}
             </p>
           </div>
+
           <button
             type="button"
-            onClick={() => openOrderForm()}
-            className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={applyRecommendedCombo}
+            disabled={isRecommendedComboSelected}
+            data-testid="select-recommended-combo"
+            className={`px-5 py-3 text-sm font-semibold border whitespace-nowrap shrink-0 transition-colors ${
+              isRecommendedComboSelected
+                ? 'bg-[#0B192C] text-[#E8D9B5] border-[#0B192C] cursor-default'
+                : 'bg-[#0B192C] text-[#FAF8F3] border-[#0B192C] hover:bg-[#132845] cursor-pointer'
+            }`}
           >
-            Start Visibility Request
+            {isRecommendedComboSelected ? (
+              <span className="inline-flex items-center gap-2">
+                <Check size={15} />
+                Combination Selected
+              </span>
+            ) : (
+              `Select ${RECOMMENDED_PLATFORM_COMBO.label} (${formatInr(recommendedComboPricing.totalAmountInr)})`
+            )}
           </button>
+        </div>
+
+        {/* Cards Grid + Sticky Price Summary Panel */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="lg:col-span-8 space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {PLATFORM_ASSISTANCE_CATALOG.map((platform) => (
+                <PlatformSelectableCard
+                  key={platform.id}
+                  platform={platform}
+                  selected={pricing.selectedPlatforms.includes(platform.name)}
+                  onToggle={togglePlatform}
+                />
+              ))}
+            </div>
+
+            <div className="flex items-start gap-3 bg-white border border-[#E5DFD3] p-4 text-xs text-[#333D4B] leading-relaxed">
+              <ShieldAlert size={18} className="text-[#9C7932] shrink-0 mt-0.5" />
+              <p>
+                <strong>Platform Non-Affiliation &amp; Eligibility Notice:</strong> Displaying a
+                platform name or brand strip does not imply any partnership, endorsement,
+                sponsorship, guaranteed listing, or guaranteed indexing. Each academic repository,
+                profile service, and journal operates independently under its own editorial and
+                technical eligibility criteria.
+              </p>
+            </div>
+          </div>
+
+          {/* Sticky Price Summary Panel */}
+          <aside className="lg:col-span-4 lg:sticky lg:top-24">
+            <div
+              data-testid="price-summary-panel"
+              className="bg-[#0B192C] text-[#FAF8F3] border border-[#C8A45D]/70 p-6 space-y-5"
+            >
+              <div className="border-b border-white/15 pb-4 space-y-1">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-[#C8A45D]">
+                    Price Summary
+                  </p>
+                  {pricing.platformCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearSelection}
+                      className="text-[11px] font-mono text-[#CBD5E1] hover:text-[#E8D9B5] underline underline-offset-4 cursor-pointer shrink-0"
+                    >
+                      Clear Selection
+                    </button>
+                  )}
+                </div>
+                <h3 className="font-serif text-2xl font-semibold text-[#FAF8F3]">
+                  Your Selected Platforms
+                </h3>
+              </div>
+
+              <div className="flex items-center justify-between text-xs border-b border-white/10 pb-3">
+                <span className="text-[#CBD5E1]">Number of Selected Platforms</span>
+                <span
+                  data-testid="selected-platform-count"
+                  className="font-mono font-semibold text-[#FAF8F3] tabular-nums"
+                >
+                  {pricing.platformCount}
+                </span>
+              </div>
+
+              {/* Selected Platforms & Individual Charges */}
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-[#E8D9B5]">
+                  Individual Service Charges
+                </p>
+                {pricing.items.length === 0 ? (
+                  <div className="bg-[#07111F] border border-white/10 p-4 text-xs text-[#94A3B8] leading-relaxed">
+                    No platforms selected yet. Choose one or more platforms on the left to see
+                    your itemized service fee.
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-white/10 max-h-72 overflow-y-auto pr-1">
+                    {pricing.items.map((item) => (
+                      <li
+                        key={item.id}
+                        className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <span className="text-[#E2E8F0] leading-snug">{item.name}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono text-[#FAF8F3] tabular-nums">
+                            {formatInr(item.priceInr)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => togglePlatform(item.name)}
+                            aria-label={`Remove ${item.name}`}
+                            className="p-0.5 text-[#94A3B8] hover:text-[#FAF8F3] transition-colors cursor-pointer"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Total Amount Payable */}
+              <div className="border-t border-[#C8A45D]/40 pt-4 space-y-1">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-xs font-mono uppercase tracking-[0.14em] text-[#E8D9B5]">
+                    Total Amount Payable
+                  </span>
+                  <span
+                    data-testid="summary-total-amount"
+                    className="font-serif text-4xl font-semibold text-[#FAF8F3] tabular-nums"
+                  >
+                    {formatInr(pricing.totalAmountInr)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#94A3B8]">
+                  Exact sum of selected individual assistance fees. No hidden charges.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={proceedToOrderForm}
+                disabled={pricing.platformCount === 0}
+                data-testid="proceed-to-payment-btn"
+                className="w-full py-3.5 px-5 text-sm font-semibold tracking-wide bg-[#C8A45D] text-[#0B192C] hover:bg-[#D7B877] disabled:bg-[#C8A45D]/35 disabled:text-[#CBD5E1] disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                Proceed to Payment
+              </button>
+
+              {pricing.platformCount === 0 && (
+                <p className="text-[11px] text-[#CBD5E1] text-center">
+                  Select at least one platform to proceed.
+                </p>
+              )}
+
+              <p className="text-[11px] text-[#94A3B8] leading-relaxed border-t border-white/10 pt-3">
+                Payment is only requested at the final step after you enter your manuscript and
+                author details. Direct UPI QR, UPI App, or Bank Transfer.
+              </p>
+            </div>
+          </aside>
         </div>
       </section>
 
-      {/* Core Assistance Scope + Sticky Summary Card */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-        <div className="lg:col-span-7 space-y-8">
+      {/* Core Assistance Scope */}
+      <section className="space-y-6">
+        <div className="border-b border-[#E5DFD3] pb-4">
+          <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#9C7932]">
+            What Our Assistance Covers
+          </p>
+          <h2 className="font-serif text-3xl font-semibold text-[#0B192C] mt-1">
+            Key Platform Assistance Scope
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {CORE_ASSISTANCE_DETAILS.map((platform) => (
-            <section
+            <div
               key={platform.id}
-              className="bg-white border border-[#E5DFD3] p-6 sm:p-8 space-y-4"
+              className="bg-white border border-[#E5DFD3] p-6 space-y-4 flex flex-col"
             >
-              <div className="flex items-start justify-between gap-4 border-b border-[#E5DFD3] pb-4">
-                <div className="flex items-center gap-4">
+              <div className="flex items-start justify-between gap-3 border-b border-[#E5DFD3] pb-4">
+                <div className="flex items-center gap-3">
                   <div
-                    className="w-12 h-12 bg-[#0B192C] text-[#E8D9B5] font-serif text-lg font-semibold flex items-center justify-center border border-[#C8A45D]/50 shrink-0"
+                    className="w-11 h-11 bg-[#0B192C] text-[#E8D9B5] font-serif text-base font-semibold flex items-center justify-center border border-[#C8A45D]/50 shrink-0"
                     aria-hidden="true"
                   >
                     {platform.monogram}
                   </div>
                   <div>
-                    <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
+                    <h3 className="font-serif text-xl font-semibold text-[#0B192C]">
                       {platform.label}
                     </h3>
-                    <p className="text-xs font-mono text-[#5B6676]">{platform.subtitle}</p>
+                    <p className="text-[11px] font-mono text-[#5B6676]">{platform.subtitle}</p>
                   </div>
                 </div>
                 <a
                   href={platform.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#0B192C] hover:text-[#9C7932] underline underline-offset-4 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0B192C] hover:text-[#9C7932] underline underline-offset-4 whitespace-nowrap shrink-0"
                 >
-                  <span>Official Site</span>
-                  <ExternalLink size={12} />
+                  <span>Official</span>
+                  <ExternalLink size={11} />
                 </a>
               </div>
 
-              <ul className="space-y-2 text-sm text-[#333D4B]">
+              <ul className="space-y-2 text-xs text-[#333D4B] flex-1">
                 {platform.bullets.map((item) => (
-                  <li key={item} className="flex items-start gap-2.5">
+                  <li key={item} className="flex items-start gap-2">
                     <span className="text-[#9C7932] font-mono mt-0.5">—</span>
                     <span>{item}</span>
                   </li>
@@ -536,667 +780,637 @@ export function VisibilityPage() {
               </ul>
 
               {platform.note && (
-                <p className="text-xs text-[#5B6676] bg-[#FAF8F3] border border-[#E5DFD3] p-3.5 leading-relaxed">
+                <p className="text-[11px] text-[#5B6676] bg-[#FAF8F3] border border-[#E5DFD3] p-3 leading-relaxed">
                   {platform.note}
                 </p>
               )}
-            </section>
+            </div>
           ))}
         </div>
-
-        {/* Sticky Service Card */}
-        <aside className="lg:col-span-5 lg:sticky lg:top-24 space-y-6">
-          <div className="bg-[#0B192C] text-[#FAF8F3] border border-[#C8A45D]/60 p-8 space-y-6">
-            <div className="space-y-2 border-b border-white/15 pb-5">
-              <p className="text-xs font-mono tracking-[0.2em] uppercase text-[#C8A45D]">
-                Research Visibility Assistance
-              </p>
-              <div className="flex items-baseline gap-2 font-serif text-5xl font-semibold text-[#FAF8F3] tabular-nums">
-                <span>₹{pricing.amountInr}</span>
-                <span className="text-base font-sans font-normal text-[#CBD5E1]">
-                  ({selectedPlatforms.length} selected)
-                </span>
-              </div>
-              <p className="text-xs text-[#CBD5E1]">
-                ₹399 per every 7 academic platforms · Direct UPI QR, UPI App, or Bank Transfer
-              </p>
-            </div>
-
-            <div className="space-y-3 text-sm text-[#E2E8F0]">
-              <p className="text-xs font-mono uppercase tracking-wider text-[#E8D9B5]">
-                Service Includes:
-              </p>
-              <ul className="space-y-2">
-                {[
-                  'Academic repository & profile setup guidance (₹399 per 7 platforms).',
-                  'SSRN & Academia.edu metadata & submission assistance.',
-                  'Google Scholar & Semantic Scholar indexing-readiness metadata.',
-                  'Structured title, abstract, keyword & citation preparation.',
-                  'Fee settlement appears only at the final step after entering your details.',
-                ].map((line) => (
-                  <li key={line} className="flex items-start gap-2.5">
-                    <CheckCircle2 size={16} className="text-[#C8A45D] shrink-0 mt-0.5" />
-                    <span>{line}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => openOrderForm()}
-              className="w-full py-3.5 px-6 text-sm font-semibold tracking-wide bg-[#C8A45D] text-[#0B192C] hover:bg-[#D7B877] transition-colors cursor-pointer"
-            >
-              Begin Visibility Request
-            </button>
-
-            <p className="text-[11px] text-[#94A3B8] leading-relaxed">
-              This service is completely optional and strictly separate from {BRAND.fullName}’s
-              peer-review and editorial acceptance decisions. Payment never guarantees journal
-              acceptance or third-party indexing.
-            </p>
-          </div>
-        </aside>
-      </div>
+      </section>
 
       {/* Mandatory Transparency & Third-Party Platform Disclaimer */}
       <section className="bg-white border border-[#0B192C]/25 p-6 sm:p-8 space-y-3">
         <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
           Transparency &amp; Third-Party Platform Disclaimer
         </h2>
-        <p className="text-sm text-[#1F2937] leading-relaxed font-medium">
+        <p data-testid="visibility-disclaimer" className="text-sm text-[#1F2937] leading-relaxed font-medium">
           {VISIBILITY_DISCLAIMER}
         </p>
         <p className="text-xs text-[#5B6676] leading-relaxed">
           {BRAND.publisher} and {BRAND.fullName} are not affiliated with, endorsed by, or authorised
           representatives of Academia.edu, Google Scholar, Clarivate / Web of Science,
-          ResearchGate, Issuu, Scribd, Zenodo, Mendeley, Elsevier / SSRN, or Semantic Scholar. All
+          ResearchGate, Scribd, Zenodo, Mendeley, Elsevier / SSRN, or Semantic Scholar. All
           trademarks belong to their respective owners.
         </p>
       </section>
 
       {/* 2-Step Application Workflow (Payment Strictly at Final Step) */}
       <div id="visibility-order-form" ref={formRef} className="scroll-mt-24">
-        {showOrderForm && (
-          <section className="bg-white border border-[#C8A45D]/70 p-6 sm:p-10 space-y-6">
-            <div className="border-b border-[#E5DFD3] pb-5 flex flex-wrap items-baseline justify-between gap-4">
-              <div>
-                <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#9C7932]">
-                  {checkoutStep === 1
-                    ? 'Step 1 of 2 · Platforms & Manuscript Details'
-                    : 'Step 2 of 2 · Final Review & Direct Payment'}
-                </p>
-                <h2 className="font-serif text-3xl font-semibold text-[#0B192C] mt-1">
-                  {checkoutStep === 1
-                    ? 'Request Research Visibility Assistance'
-                    : 'Final Step — Confirm Payment & Submit'}
-                </h2>
-              </div>
-              <div className="flex items-center gap-3 text-xs font-mono">
-                <span
-                  className={
-                    checkoutStep === 1
-                      ? 'font-semibold text-[#0B192C] underline underline-offset-4'
-                      : 'text-[#5B6676]'
-                  }
-                >
-                  01. Details
-                </span>
-                <span className="text-[#CBD5E1]">/</span>
-                <span
-                  className={
-                    checkoutStep === 2
-                      ? 'font-semibold text-[#0B192C] underline underline-offset-4'
-                      : 'text-[#5B6676]'
-                  }
-                >
-                  02. Final Payment
-                </span>
-              </div>
+        <section className="bg-white border border-[#C8A45D]/70 p-6 sm:p-10 space-y-6">
+          <div className="border-b border-[#E5DFD3] pb-5 flex flex-wrap items-baseline justify-between gap-4">
+            <div>
+              <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#9C7932]">
+                {checkoutStep === 1
+                  ? 'Step 1 of 2 · Author & Manuscript Details'
+                  : 'Step 2 of 2 · Final Review & Direct Payment'}
+              </p>
+              <h2 className="font-serif text-3xl font-semibold text-[#0B192C] mt-1">
+                {checkoutStep === 1
+                  ? 'Complete Your Assistance Request'
+                  : 'Final Step — Confirm Payment & Submit'}
+              </h2>
             </div>
+            <div className="flex items-center gap-3 text-xs font-mono">
+              <span
+                className={
+                  checkoutStep === 1
+                    ? 'font-semibold text-[#0B192C] underline underline-offset-4'
+                    : 'text-[#5B6676]'
+                }
+              >
+                01. Details
+              </span>
+              <span className="text-[#CBD5E1]">/</span>
+              <span
+                className={
+                  checkoutStep === 2
+                    ? 'font-semibold text-[#0B192C] underline underline-offset-4'
+                    : 'text-[#5B6676]'
+                }
+              >
+                02. Final Payment
+              </span>
+            </div>
+          </div>
 
-            {orderResult ? (
-              <div className="bg-[#FAF8F3] border border-[#0B192C] p-6 space-y-4">
-                <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
-                  Order Reference Generated: <span className="font-mono">{orderResult.referenceId}</span>
+          {orderResult ? (
+            <div className="bg-[#FAF8F3] border border-[#0B192C] p-6 space-y-4">
+              <div className="flex items-center gap-2 text-[#0B192C]">
+                <CheckCircle2 size={20} className="text-[#9C7932]" />
+                <h3 className="font-serif text-2xl font-semibold">
+                  Order Reference Generated:{' '}
+                  <span className="font-mono">{orderResult.referenceId}</span>
                 </h3>
-                {orderResult.manuscriptId && (
-                  <p className="text-xs font-mono text-[#0B192C] bg-white border border-[#D8D0C1] px-3 py-2 inline-block">
-                    Manuscript Tracking ID: <strong>{orderResult.manuscriptId}</strong>
-                  </p>
-                )}
-                <p className="text-sm text-[#333D4B]">
-                  Thank you, <strong>{authorName}</strong>. Your optional Research Visibility
-                  Assistance request (<strong>₹{orderResult.amountInr}</strong> for{' '}
-                  <strong>{orderResult.platformCount} platforms</strong>) has been recorded and an
-                  acknowledgement email has been dispatched to <strong>{email}</strong>. Our team at{' '}
-                  {BRAND.publisher} will verify your payment reference and begin metadata
-                  preparation.
+              </div>
+              {orderResult.manuscriptId && (
+                <p className="text-xs font-mono text-[#0B192C] bg-white border border-[#D8D0C1] px-3 py-2 inline-block">
+                  Manuscript Tracking ID: <strong>{orderResult.manuscriptId}</strong>
                 </p>
+              )}
+              <p className="text-sm text-[#333D4B]">
+                Thank you, <strong>{authorName}</strong>. Your optional Platform Assistance request
+                (<strong>{formatInr(orderResult.amountInr)}</strong> for{' '}
+                <strong>
+                  {orderResult.platformCount}{' '}
+                  {orderResult.platformCount === 1 ? 'platform' : 'platforms'}
+                </strong>
+                ) has been recorded and an acknowledgement email has been dispatched to{' '}
+                <strong>{email}</strong>. Our team at {BRAND.publisher} will verify your payment
+                reference and begin assistance.
+              </p>
+              {orderResult.selectedPlatforms.length > 0 && (
+                <div className="text-xs text-[#475569] bg-white border border-[#E5DFD3] p-3.5">
+                  <strong className="text-[#0B192C]">Selected Platforms:</strong>{' '}
+                  {orderResult.selectedPlatforms.join(', ')}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setOrderResult(null);
+                  setCheckoutStep(1);
+                  setPaperTitle('');
+                  setAbstract('');
+                  setManuscriptContent('');
+                  setKeywords('');
+                  setCoAuthors('');
+                  setPaymentReference('');
+                  setPaperFile(null);
+                  setReceiptFile(null);
+                  setConsentConfirmed(false);
+                }}
+                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+              >
+                Submit Another Request
+              </button>
+            </div>
+          ) : checkoutStep === 1 ? (
+            <div className="space-y-6">
+              {error && (
+                <div className="p-3.5 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
+                  {error}
+                </div>
+              )}
+
+              {/* Compact Selected Platforms Summary Bar */}
+              <div className="p-4 sm:p-5 bg-[#FAF8F3] border border-[#E5DFD3] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1 min-w-0">
+                  <div className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
+                    Selected Platforms ({pricing.platformCount}) · Total Payable:{' '}
+                    <span className="font-semibold text-[#0B192C] tabular-nums">
+                      {formatInr(pricing.totalAmountInr)}
+                    </span>
+                  </div>
+                  {pricing.items.length === 0 ? (
+                    <p className="text-xs text-[#5B6676]">
+                      No platforms selected yet. Please choose at least one platform above before
+                      continuing to payment.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-[#333D4B] leading-relaxed">
+                      {pricing.items
+                        .map((item) => `${item.name} (${formatInr(item.priceInr)})`)
+                        .join(' · ')}
+                    </p>
+                  )}
+                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setOrderResult(null);
-                    setCheckoutStep(1);
-                    setPaperTitle('');
-                    setAbstract('');
-                    setManuscriptContent('');
-                    setKeywords('');
-                    setCoAuthors('');
-                    setPaymentReference('');
-                    setPaperFile(null);
-                    setReceiptFile(null);
-                    setConsentConfirmed(false);
-                  }}
-                  className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+                  onClick={scrollToPlatforms}
+                  className="px-3.5 py-2 text-xs font-medium border border-[#0B192C]/30 text-[#0B192C] bg-white hover:border-[#0B192C] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Submit Another Request
+                  Edit Selection
                 </button>
               </div>
-            ) : checkoutStep === 1 ? (
-              <div className="space-y-6">
-                {error && (
-                  <div className="p-3.5 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
-                    {error}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                <div>
+                  <label htmlFor="vis-name" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                    Author Name *
+                  </label>
+                  <input
+                    id="vis-name"
+                    required
+                    value={authorName}
+                    onChange={(e) => setAuthorName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="vis-email" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                    Email Address *
+                  </label>
+                  <input
+                    id="vis-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="vis-phone" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                    Contact Number *
+                  </label>
+                  <input
+                    id="vis-phone"
+                    required
+                    value={contactNumber}
+                    onChange={(e) => setContactNumber(e.target.value)}
+                    placeholder="+91 ..."
+                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="vis-title" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                  Research Paper Title *
+                </label>
+                <input
+                  id="vis-title"
+                  required
+                  value={paperTitle}
+                  onChange={(e) => setPaperTitle(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="vis-abstract" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                  Abstract *
+                </label>
+                <textarea
+                  id="vis-abstract"
+                  required
+                  rows={4}
+                  value={abstract}
+                  onChange={(e) => setAbstract(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                />
+              </div>
+
+              {/* Submission Method: Manuscript Written (same editor as Free Version) or Optional Document Upload */}
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <span className="block text-xs font-semibold text-[#0B192C]">
+                    Manuscript Submission Option *
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label
+                      className={`p-3.5 border cursor-pointer transition-colors space-y-1 ${
+                        submissionMode === 'written'
+                          ? 'border-[#0B192C] bg-[#FAF8F3]'
+                          : 'border-[#E5DFD3] bg-white hover:border-[#C8A45D]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#0B192C]">
+                        <input
+                          type="radio"
+                          name="visSubmissionMode"
+                          checked={submissionMode === 'written'}
+                          onChange={() => {
+                            setSubmissionMode('written');
+                            setError('');
+                          }}
+                          className="accent-[#0B192C]"
+                        />
+                        <span>Manuscript Written (Online Editor)</span>
+                      </div>
+                      <p className="text-[11px] text-[#5B6676] pl-5 leading-relaxed">
+                        Type, paste, and format your complete manuscript directly — no PDF or DOC
+                        upload required.
+                      </p>
+                    </label>
+
+                    <label
+                      className={`p-3.5 border cursor-pointer transition-colors space-y-1 ${
+                        submissionMode === 'upload'
+                          ? 'border-[#0B192C] bg-[#FAF8F3]'
+                          : 'border-[#E5DFD3] bg-white hover:border-[#C8A45D]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#0B192C]">
+                        <input
+                          type="radio"
+                          name="visSubmissionMode"
+                          checked={submissionMode === 'upload'}
+                          onChange={() => {
+                            setSubmissionMode('upload');
+                            setError('');
+                          }}
+                          className="accent-[#0B192C]"
+                        />
+                        <span>Upload Document (PDF, DOC, DOCX)</span>
+                      </div>
+                      <p className="text-[11px] text-[#5B6676] pl-5 leading-relaxed">
+                        Attach an existing manuscript document file instead of writing online.
+                      </p>
+                    </label>
+                  </div>
+                </div>
+
+                {submissionMode === 'written' ? (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label
+                          htmlFor="vis-category"
+                          className="block text-xs font-medium text-[#0B192C] mb-1.5"
+                        >
+                          Legal Research Category *
+                        </label>
+                        <select
+                          id="vis-category"
+                          required
+                          value={category}
+                          onChange={(e) => setCategory(e.target.value as LegalCategory)}
+                          className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                        >
+                          {LEGAL_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="vis-institution"
+                          className="block text-xs font-medium text-[#0B192C] mb-1.5"
+                        >
+                          Institution / University / Law Firm *
+                        </label>
+                        <input
+                          id="vis-institution"
+                          required
+                          value={institution}
+                          onChange={(e) => setInstitution(e.target.value)}
+                          placeholder="University, Law School, Chamber, or Firm"
+                          className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label
+                          htmlFor="vis-keywords"
+                          className="block text-xs font-medium text-[#0B192C] mb-1.5"
+                        >
+                          Keywords (comma-separated) *
+                        </label>
+                        <input
+                          id="vis-keywords"
+                          required
+                          value={keywords}
+                          onChange={(e) => setKeywords(e.target.value)}
+                          placeholder="e.g. Constitutional Morality, Judicial Review, Federalism"
+                          className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="vis-coauthors"
+                          className="block text-xs font-medium text-[#0B192C] mb-1.5"
+                        >
+                          Co-Authors (comma-separated, optional)
+                        </label>
+                        <input
+                          id="vis-coauthors"
+                          value={coAuthors}
+                          onChange={(e) => setCoAuthors(e.target.value)}
+                          placeholder="e.g. A. Sharma, R. Nair"
+                          className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                        />
+                      </div>
+                    </div>
+
+                    <ManuscriptEditor
+                      id="vis-manuscript-editor"
+                      label="Full Manuscript Content *"
+                      value={manuscriptContent}
+                      onChange={setManuscriptContent}
+                      titleForPreview={paperTitle}
+                      authorForPreview={authorName}
+                      coAuthorsForPreview={coAuthors}
+                      institutionForPreview={institution}
+                      categoryForPreview={category}
+                      abstractForPreview={abstract}
+                      keywordsForPreview={keywords}
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label htmlFor="vis-file" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                      Research Paper Upload (PDF, DOC, DOCX)
+                    </label>
+                    <div className="border border-dashed border-[#B89242] bg-[#FAF8F3] p-4 flex items-center gap-3">
+                      <Upload size={18} className="text-[#9C7932] shrink-0" />
+                      <input
+                        id="vis-file"
+                        type="file"
+                        accept=".pdf,.doc,.docx"
+                        onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
+                        className="text-xs text-[#333D4B] w-full"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <label className="flex items-start gap-3 p-4 bg-[#FAF8F3] border border-[#E5DFD3] text-xs text-[#333D4B] leading-relaxed">
+                <input
+                  type="checkbox"
+                  checked={consentConfirmed}
+                  onChange={(e) => setConsentConfirmed(e.target.checked)}
+                  className="mt-0.5 accent-[#0B192C]"
+                />
+                <span>
+                  <strong>Author Consent &amp; Disclaimer Acknowledgement:</strong> I confirm that I
+                  hold copyright and co-author permission to submit this manuscript, understand that{' '}
+                  <strong>{formatInr(pricing.totalAmountInr)}</strong> ({pricing.platformCount}{' '}
+                  selected {pricing.platformCount === 1 ? 'platform' : 'platforms'}) represents{' '}
+                  {BRAND.shortName}’s optional service and assistance charges (not official
+                  third-party platform fees), and acknowledge that Google Scholar indexing and
+                  journal publication cannot be guaranteed.
+                </span>
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#E5DFD3]">
+                <span className="text-xs text-[#5B6676]">
+                  No payment is taken here. Review &amp; payment options appear at the final step.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleProceedToFinalStep}
+                  className="px-6 py-3.5 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] transition-colors cursor-pointer"
+                >
+                  Continue to Final Step →
+                </button>
+              </div>
+            </div>
+          ) : !user ? (
+            <div className="space-y-6">
+              <div className="p-5 bg-[#FAF8F3] border border-[#C8A45D] space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DFD3] pb-3">
+                  <div>
+                    <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#9C7932]">
+                      Author Authentication Required ({formatInr(pricing.totalAmountInr)})
+                    </p>
+                    <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
+                      Sign Up or Sign In with Email &amp; Password
+                    </h3>
+                  </div>
+                  <div className="flex gap-1 bg-white p-1 border border-[#E5DFD3] text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisAuthMode('register');
+                        setVisAuthError('');
+                      }}
+                      className={`px-3 py-1.5 cursor-pointer ${
+                        visAuthMode === 'register'
+                          ? 'bg-[#0B192C] text-[#FAF8F3]'
+                          : 'text-[#333D4B]'
+                      }`}
+                    >
+                      Sign Up
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisAuthMode('login');
+                        setVisAuthError('');
+                      }}
+                      className={`px-3 py-1.5 cursor-pointer ${
+                        visAuthMode === 'login'
+                          ? 'bg-[#0B192C] text-[#FAF8F3]'
+                          : 'text-[#333D4B]'
+                      }`}
+                    >
+                      Sign In
+                    </button>
+                  </div>
+                </div>
+
+                {visAuthError && (
+                  <div className="p-3 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
+                    {visAuthError}
                   </div>
                 )}
 
-                {/* Platform Selection */}
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="block text-xs font-semibold text-[#0B192C]">
-                      1. Select Target Academic Platforms ({selectedPlatforms.length} selected · ₹399 per every 7 platforms = ₹{pricing.amountInr}) *
-                    </span>
-                    <div className="flex flex-wrap gap-2 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => selectBatchPreset(7)}
-                        className="px-2.5 py-1 border border-[#D8D0C1] bg-[#FAF8F3] hover:border-[#0B192C] cursor-pointer"
-                      >
-                        7 Platforms (₹399)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => selectBatchPreset(9)}
-                        className="px-2.5 py-1 border border-[#D8D0C1] bg-[#FAF8F3] hover:border-[#0B192C] cursor-pointer"
-                      >
-                        All 9 Platforms (₹798)
-                      </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 p-4 bg-[#FAF8F3] border border-[#E5DFD3] text-xs">
-                    {ACADEMIC_PLATFORMS_21.map((p) => (
-                      <label key={p.id} className="flex items-center gap-2 text-[#333D4B] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedPlatforms.includes(p.name)}
-                          onChange={() => togglePlatform(p.name)}
-                          className="accent-[#0B192C]"
-                        />
-                        <span className="truncate">{p.name}</span>
+                <form onSubmit={handleVisCompleteAuth} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                        Email Address *
                       </label>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                  <div>
-                    <label htmlFor="vis-name" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                      Author Name *
-                    </label>
-                    <input
-                      id="vis-name"
-                      required
-                      value={authorName}
-                      onChange={(e) => setAuthorName(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="vis-email" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                      Email Address *
-                    </label>
-                    <input
-                      id="vis-email"
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="vis-phone" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                      Contact Number *
-                    </label>
-                    <input
-                      id="vis-phone"
-                      required
-                      value={contactNumber}
-                      onChange={(e) => setContactNumber(e.target.value)}
-                      placeholder="+91 ..."
-                      className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="vis-title" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                    Research Paper Title *
-                  </label>
-                  <input
-                    id="vis-title"
-                    required
-                    value={paperTitle}
-                    onChange={(e) => setPaperTitle(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="vis-abstract" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                    Abstract *
-                  </label>
-                  <textarea
-                    id="vis-abstract"
-                    required
-                    rows={4}
-                    value={abstract}
-                    onChange={(e) => setAbstract(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                  />
-                </div>
-
-                {/* Submission Method: Manuscript Written (same editor as Free Version) or Optional Document Upload */}
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <span className="block text-xs font-semibold text-[#0B192C]">
-                      Manuscript Submission Option *
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label
-                        className={`p-3.5 border cursor-pointer transition-colors space-y-1 ${
-                          submissionMode === 'written'
-                            ? 'border-[#0B192C] bg-[#FAF8F3]'
-                            : 'border-[#E5DFD3] bg-white hover:border-[#C8A45D]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 text-xs font-semibold text-[#0B192C]">
-                          <input
-                            type="radio"
-                            name="visSubmissionMode"
-                            checked={submissionMode === 'written'}
-                            onChange={() => {
-                              setSubmissionMode('written');
-                              setError('');
-                            }}
-                            className="accent-[#0B192C]"
-                          />
-                          <span>Manuscript Written (Online Editor)</span>
-                        </div>
-                        <p className="text-[11px] text-[#5B6676] pl-5 leading-relaxed">
-                          Type, paste, and format your complete manuscript directly — no PDF or DOC upload required.
-                        </p>
-                      </label>
-
-                      <label
-                        className={`p-3.5 border cursor-pointer transition-colors space-y-1 ${
-                          submissionMode === 'upload'
-                            ? 'border-[#0B192C] bg-[#FAF8F3]'
-                            : 'border-[#E5DFD3] bg-white hover:border-[#C8A45D]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 text-xs font-semibold text-[#0B192C]">
-                          <input
-                            type="radio"
-                            name="visSubmissionMode"
-                            checked={submissionMode === 'upload'}
-                            onChange={() => {
-                              setSubmissionMode('upload');
-                              setError('');
-                            }}
-                            className="accent-[#0B192C]"
-                          />
-                          <span>Upload Document (PDF, DOC, DOCX)</span>
-                        </div>
-                        <p className="text-[11px] text-[#5B6676] pl-5 leading-relaxed">
-                          Attach an existing manuscript document file instead of writing online.
-                        </p>
-                      </label>
-                    </div>
-                  </div>
-
-                  {submissionMode === 'written' ? (
-                    <div className="space-y-4">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                          <label htmlFor="vis-category" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                            Legal Research Category *
-                          </label>
-                          <select
-                            id="vis-category"
-                            required
-                            value={category}
-                            onChange={(e) => setCategory(e.target.value as LegalCategory)}
-                            className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                          >
-                            {LEGAL_CATEGORIES.map((cat) => (
-                              <option key={cat} value={cat}>
-                                {cat}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label htmlFor="vis-institution" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                            Institution / University / Law Firm *
-                          </label>
-                          <input
-                            id="vis-institution"
-                            required
-                            value={institution}
-                            onChange={(e) => setInstitution(e.target.value)}
-                            placeholder="University, Law School, Chamber, or Firm"
-                            className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                          <label htmlFor="vis-keywords" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                            Keywords (comma-separated) *
-                          </label>
-                          <input
-                            id="vis-keywords"
-                            required
-                            value={keywords}
-                            onChange={(e) => setKeywords(e.target.value)}
-                            placeholder="e.g. Constitutional Morality, Judicial Review, Federalism"
-                            className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                          />
-                        </div>
-                        <div>
-                          <label htmlFor="vis-coauthors" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                            Co-Authors (comma-separated, optional)
-                          </label>
-                          <input
-                            id="vis-coauthors"
-                            value={coAuthors}
-                            onChange={(e) => setCoAuthors(e.target.value)}
-                            placeholder="e.g. A. Sharma, R. Nair"
-                            className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                          />
-                        </div>
-                      </div>
-
-                      <ManuscriptEditor
-                        id="vis-manuscript-editor"
-                        label="Full Manuscript Content *"
-                        value={manuscriptContent}
-                        onChange={setManuscriptContent}
-                        titleForPreview={paperTitle}
-                        authorForPreview={authorName}
-                        coAuthorsForPreview={coAuthors}
-                        institutionForPreview={institution}
-                        categoryForPreview={category}
-                        abstractForPreview={abstract}
-                        keywordsForPreview={keywords}
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
                       />
                     </div>
-                  ) : (
                     <div>
-                      <label htmlFor="vis-file" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                        Research Paper Upload (PDF, DOC, DOCX)
+                      <label className="block text-xs font-medium text-[#0B192C] mb-1">
+                        {visAuthMode === 'register' ? 'Create Password * (min 6 chars)' : 'Password *'}
                       </label>
-                      <div className="border border-dashed border-[#B89242] bg-[#FAF8F3] p-4 flex items-center gap-3">
-                        <Upload size={18} className="text-[#9C7932] shrink-0" />
-                        <input
-                          id="vis-file"
-                          type="file"
-                          accept=".pdf,.doc,.docx"
-                          onChange={(e) => setPaperFile(e.target.files?.[0] || null)}
-                          className="text-xs text-[#333D4B] w-full"
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <label className="flex items-start gap-3 p-4 bg-[#FAF8F3] border border-[#E5DFD3] text-xs text-[#333D4B] leading-relaxed">
-                  <input
-                    type="checkbox"
-                    checked={consentConfirmed}
-                    onChange={(e) => setConsentConfirmed(e.target.checked)}
-                    className="mt-0.5 accent-[#0B192C]"
-                  />
-                  <span>
-                    <strong>Author Consent &amp; Disclaimer Acknowledgement:</strong> I confirm that
-                    I hold copyright and co-author permission to upload this manuscript, understand
-                    that ₹{pricing.amountInr} (₹399 per 7 academic platforms) is an optional
-                    assistance fee charged by {BRAND.publisher} (not by any third-party academic
-                    platform), and acknowledge that displaying platform visuals does not imply
-                    partnership or guarantee listing, indexing, or journal acceptance.
-                  </span>
-                </label>
-
-                <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#E5DFD3]">
-                  <span className="text-xs text-[#5B6676]">
-                    No payment is taken here. Review &amp; payment options appear at the final step.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleProceedToFinalStep}
-                    className="px-6 py-3.5 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] transition-colors cursor-pointer"
-                  >
-                    Continue to Final Step →
-                  </button>
-                </div>
-              </div>
-            ) : !user ? (
-              <div className="space-y-6">
-                <div className="p-5 bg-[#FAF8F3] border border-[#C8A45D] space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DFD3] pb-3">
-                    <div>
-                      <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#9C7932]">
-                        Author Authentication Required for Paid Visibility (₹{pricing.amountInr})
-                      </p>
-                      <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
-                        Sign Up or Sign In with Email &amp; Password
-                      </h3>
-                    </div>
-                    <div className="flex gap-1 bg-white p-1 border border-[#E5DFD3] text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVisAuthMode('register');
-                          setVisAuthError('');
-                        }}
-                        className={`px-3 py-1.5 cursor-pointer ${
-                          visAuthMode === 'register'
-                            ? 'bg-[#0B192C] text-[#FAF8F3]'
-                            : 'text-[#333D4B]'
-                        }`}
-                      >
-                        Sign Up
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVisAuthMode('login');
-                          setVisAuthError('');
-                        }}
-                        className={`px-3 py-1.5 cursor-pointer ${
-                          visAuthMode === 'login'
-                            ? 'bg-[#0B192C] text-[#FAF8F3]'
-                            : 'text-[#333D4B]'
-                        }`}
-                      >
-                        Sign In
-                      </button>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={visAuthPassword}
+                        onChange={(e) => setVisAuthPassword(e.target.value)}
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                      />
                     </div>
                   </div>
+                  <button
+                    type="submit"
+                    disabled={visAuthBusy}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
+                  >
+                    <Lock size={13} />
+                    <span>
+                      {visAuthBusy
+                        ? 'Authenticating...'
+                        : visAuthMode === 'register'
+                          ? 'Sign Up & Proceed to Payment'
+                          : 'Sign In & Proceed to Payment'}
+                    </span>
+                  </button>
+                </form>
+              </div>
 
-                  {visAuthError && (
-                    <div className="p-3 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
-                      {visAuthError}
-                    </div>
-                  )}
-
-                  <form onSubmit={handleVisCompleteAuth} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                          Email Address *
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-[#0B192C] mb-1">
-                          {visAuthMode === 'register' ? 'Create Password * (min 6 chars)' : 'Password *'}
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          minLength={6}
-                          value={visAuthPassword}
-                          onChange={(e) => setVisAuthPassword(e.target.value)}
-                          className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
-                        />
-                      </div>
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={visAuthBusy}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
-                    >
-                      <Lock size={13} />
-                      <span>
-                        {visAuthBusy
-                          ? 'Authenticating...'
-                          : visAuthMode === 'register'
-                            ? 'Sign Up & Proceed to Payment'
-                            : 'Sign In & Proceed to Payment'}
-                      </span>
-                    </button>
-                  </form>
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setCheckoutStep(1);
+                }}
+                className="px-4 py-2.5 text-xs font-medium border border-[#D8D0C1] text-[#333D4B] hover:border-[#0B192C] cursor-pointer"
+              >
+                ← Back to Edit Details
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-6">
+              {error && (
+                <div className="p-3.5 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
+                  {error}
                 </div>
+              )}
 
+              {/* Summary of Step 1 Details */}
+              <div className="p-5 bg-[#FAF8F3] border border-[#E5DFD3] flex flex-wrap items-start justify-between gap-4 text-xs">
+                <div className="space-y-1 max-w-2xl">
+                  <div className="font-mono uppercase tracking-wider text-[#9C7932]">
+                    Request Summary
+                  </div>
+                  <div className="font-serif text-lg font-semibold text-[#0B192C]">
+                    {paperTitle}
+                  </div>
+                  <p className="text-[#5B6676]">
+                    Author: <strong className="text-[#0B192C]">{authorName}</strong> ({email}) ·{' '}
+                    <strong>
+                      {pricing.platformCount}{' '}
+                      {pricing.platformCount === 1 ? 'platform' : 'platforms'}
+                    </strong>{' '}
+                    · Total:{' '}
+                    <strong className="text-[#0B192C] tabular-nums">
+                      {formatInr(pricing.totalAmountInr)}
+                    </strong>
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     setError('');
                     setCheckoutStep(1);
                   }}
-                  className="px-4 py-2.5 text-xs font-medium border border-[#D8D0C1] text-[#333D4B] hover:border-[#0B192C] cursor-pointer"
+                  className="px-3.5 py-2 text-xs font-medium border border-[#0B192C]/30 text-[#0B192C] bg-white hover:bg-[#FAF8F3] cursor-pointer"
                 >
-                  ← Back to Edit Details
+                  ← Edit Manuscript Details
                 </button>
               </div>
-            ) : (
-              <form onSubmit={handleSubmit} className="space-y-6">
-                {error && (
-                  <div className="p-3.5 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
-                    {error}
-                  </div>
-                )}
 
-                {/* Summary of Step 1 Details */}
-                <div className="p-5 bg-[#FAF8F3] border border-[#E5DFD3] flex flex-wrap items-start justify-between gap-4 text-xs">
-                  <div className="space-y-1 max-w-2xl">
-                    <div className="font-mono uppercase tracking-wider text-[#9C7932]">
-                      Request Summary
-                    </div>
-                    <div className="font-serif text-lg font-semibold text-[#0B192C]">
-                      {paperTitle}
-                    </div>
-                    <p className="text-[#5B6676]">
-                      Author: <strong className="text-[#0B192C]">{authorName}</strong> ({email}) ·{' '}
-                      <strong>{selectedPlatforms.length} selected platforms</strong> ({pricing.batchCount} × ₹399 ={' '}
-                      <strong className="text-[#0B192C]">₹{pricing.amountInr}</strong>)
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError('');
-                      setCheckoutStep(1);
-                    }}
-                    className="px-3.5 py-2 text-xs font-medium border border-[#0B192C]/30 text-[#0B192C] bg-white hover:bg-[#FAF8F3] cursor-pointer"
-                  >
-                    ← Edit Manuscript Details
-                  </button>
+              {/* Official UPI QR Code, Direct UPI App, & Bank Transfer Panel — ONLY ON FINAL STEP */}
+              <PaymentCheckoutPanel
+                selectedPlatforms={pricing.selectedPlatforms}
+                paymentInstructions={bootstrap?.settings.paymentInstructions}
+                paymentNote={`AILR ${pricing.platformCount} Platform${pricing.platformCount === 1 ? '' : 's'}`}
+              />
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div>
+                  <label htmlFor="vis-payref" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                    UPI / UTR / Bank Transaction Reference ({formatInr(pricing.totalAmountInr)}) *
+                  </label>
+                  <input
+                    id="vis-payref"
+                    required
+                    value={paymentReference}
+                    onChange={(e) => setPaymentReference(e.target.value)}
+                    placeholder="e.g. 12-digit UTR / UPI Ref Number"
+                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                  />
                 </div>
-
-                {/* Official UPI QR Code, Direct UPI App, & Bank Transfer Panel — ONLY ON FINAL STEP */}
-                <PaymentCheckoutPanel
-                  platformCount={selectedPlatforms.length}
-                  paymentInstructions={bootstrap?.settings.paymentInstructions}
-                  paymentNote={`AILR ${selectedPlatforms.length} Platforms`}
-                />
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div>
-                    <label htmlFor="vis-payref" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                      UPI / UTR / Bank Transaction Reference (₹{pricing.amountInr}) *
-                    </label>
+                <div>
+                  <label htmlFor="vis-receipt" className="block text-xs font-medium text-[#0B192C] mb-1.5">
+                    Payment Screenshot / Receipt (Optional — JPG, PNG, PDF)
+                  </label>
+                  <div className="border border-dashed border-[#0B192C]/40 bg-[#FAF8F3] p-3 flex items-center gap-3">
+                    <Upload size={16} className="text-[#0B192C] shrink-0" />
                     <input
-                      id="vis-payref"
-                      required
-                      value={paymentReference}
-                      onChange={(e) => setPaymentReference(e.target.value)}
-                      placeholder="e.g. 12-digit UTR / UPI Ref Number"
-                      className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+                      id="vis-receipt"
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp"
+                      onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                      className="text-xs text-[#333D4B] w-full"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="vis-receipt" className="block text-xs font-medium text-[#0B192C] mb-1.5">
-                      Payment Screenshot / Receipt (Optional — JPG, PNG, PDF)
-                    </label>
-                    <div className="border border-dashed border-[#0B192C]/40 bg-[#FAF8F3] p-3 flex items-center gap-3">
-                      <Upload size={16} className="text-[#0B192C] shrink-0" />
-                      <input
-                        id="vis-receipt"
-                        type="file"
-                        accept=".pdf,.jpg,.jpeg,.png,.webp"
-                        onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
-                        className="text-xs text-[#333D4B] w-full"
-                      />
-                    </div>
-                  </div>
                 </div>
+              </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#E5DFD3]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError('');
-                      setCheckoutStep(1);
-                    }}
-                    className="px-4 py-3 text-xs font-medium border border-[#D8D0C1] text-[#333D4B] hover:border-[#0B192C] cursor-pointer"
-                  >
-                    ← Back to Details
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="px-6 py-3.5 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 transition-colors cursor-pointer"
-                  >
-                    {submitting
-                      ? 'Submitting Request...'
-                      : `Confirm & Submit Visibility Request (₹${pricing.amountInr})`}
-                  </button>
-                </div>
-              </form>
-            )}
-          </section>
-        )}
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#E5DFD3]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setCheckoutStep(1);
+                  }}
+                  className="px-4 py-3 text-xs font-medium border border-[#D8D0C1] text-[#333D4B] hover:border-[#0B192C] cursor-pointer"
+                >
+                  ← Back to Details
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting || pricing.platformCount === 0}
+                  className="px-6 py-3.5 text-sm font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  {submitting
+                    ? 'Submitting Request...'
+                    : `Confirm & Submit Assistance Request (${formatInr(pricing.totalAmountInr)})`}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
       </div>
     </div>
   );

@@ -25,7 +25,7 @@ import {
   type UserRole,
 } from './src/lib/constants';
 import {
-  calculateVisibilityFee,
+  calculatePlatformSelectionFee,
   canAuthorEditSubmission,
   canEditorHandleContentType,
   canRoleSetStatus,
@@ -886,6 +886,7 @@ app.post(
       paperTitle,
       abstract,
       platforms,
+      expectedAmountInr,
       consentConfirmed,
       paymentReference,
       manuscriptContent,
@@ -898,10 +899,14 @@ app.post(
       return;
     }
 
-    const parsedPlatforms: string[] = Array.isArray(platforms)
+    const rawPlatforms: unknown = Array.isArray(platforms)
       ? platforms
-      : parseJsonSafe<string[]>(String(platforms || '[]'), []);
+      : parseJsonSafe<unknown>(String(platforms || '[]'), []);
+    const platformStrings = Array.isArray(rawPlatforms)
+      ? rawPlatforms.filter((item): item is string => typeof item === 'string')
+      : [];
 
+    const pricing = calculatePlatformSelectionFee(platformStrings);
     const validConsent = consentConfirmed === true || consentConfirmed === 'true' || consentConfirmed === '1';
 
     if (
@@ -910,15 +915,33 @@ app.post(
       !contactNumber?.trim() ||
       !paperTitle?.trim() ||
       !abstract?.trim() ||
-      parsedPlatforms.length === 0 ||
+      pricing.platformCount === 0 ||
       !validConsent ||
       !paymentReference?.trim()
     ) {
       res.status(400).json({
         error:
-          'Please complete all required fields, select at least one platform, confirm author consent, and provide your payment confirmation reference.',
+          'Please complete all required fields, select at least one valid platform, confirm author consent, and provide your payment confirmation reference.',
       });
       return;
+    }
+
+    if (pricing.unknownPlatforms.length > 0) {
+      res.status(400).json({
+        error: `Unrecognized platform selection: ${pricing.unknownPlatforms.join(', ')}. Please refresh and select from the listed platforms.`,
+      });
+      return;
+    }
+
+    // Never trust a client-calculated total — verify strictly against server catalog sum
+    if (expectedAmountInr !== undefined && expectedAmountInr !== null && String(expectedAmountInr).trim() !== '') {
+      const parsedExpected = Number(expectedAmountInr);
+      if (!Number.isFinite(parsedExpected) || Math.round(parsedExpected) !== pricing.totalAmountInr) {
+        res.status(400).json({
+          error: `Submitted total (₹${Number.isFinite(parsedExpected) ? Math.round(parsedExpected) : 0}) does not match the verified server price (₹${pricing.totalAmountInr}). Please review your selected platforms and try again.`,
+        });
+        return;
+      }
     }
 
     const cleanEmail = String(email).trim().toLowerCase();
@@ -944,7 +967,6 @@ app.post(
       receiptFileId = savedReceipt.id;
     }
 
-    const pricing = calculateVisibilityFee(parsedPlatforms.length);
     const referenceId = getNextReference('visibility_orders', 'VIS');
     db.prepare(
       `INSERT INTO visibility_orders (
@@ -962,30 +984,35 @@ app.post(
       fileId,
       fileName,
       cleanManuscriptContent,
-      JSON.stringify(parsedPlatforms),
+      JSON.stringify(pricing.selectedPlatforms),
       paymentReference.trim().slice(0, 120),
       receiptFileId,
-      pricing.amountInr
+      pricing.totalAmountInr
     );
+
+    const itemizedSummary = pricing.items
+      .map((item) => `${item.name} (₹${item.priceInr})`)
+      .join(', ');
 
     const emailLines = [
       `Dear ${authorName.trim()},`,
-      `We have received your optional Research Visibility Assistance request (₹${pricing.amountInr} for ${pricing.platformCount} platform${pricing.platformCount === 1 ? '' : 's'} · ${pricing.batchCount} × ₹399 per 7 platforms) from ${BRAND.publisher}.`,
+      `We have received your optional Platform Assistance request (₹${pricing.totalAmountInr} for ${pricing.platformCount} platform${pricing.platformCount === 1 ? '' : 's'}) from ${BRAND.publisher}.`,
       `Order Reference Number: ${referenceId}`,
       ...(cleanManuscriptId ? [`Manuscript Tracking ID: ${cleanManuscriptId}`] : []),
       `Research Paper Title: ${paperTitle.trim()}`,
       `Submission Mode: ${cleanManuscriptContent && !paperFile ? 'Manuscript Written (Direct Editor)' : paperFile ? 'Uploaded Document' : 'Standard Request'}`,
-      `Selected Platforms (${pricing.platformCount}): ${parsedPlatforms.join(', ')}`,
+      `Selected Platforms & Charges (${pricing.platformCount}): ${itemizedSummary}`,
+      `Total Amount Payable: ₹${pricing.totalAmountInr}`,
       `Payment Reference Provided: ${paymentReference.trim()}`,
-      'Please note: This optional administrative assistance service is separate from Aequivara International Law Review peer review and editorial decisions. All third-party platform submissions remain subject to the respective platforms’ independent policies and eligibility criteria.',
+      "All displayed prices represent Aequivara's service and assistance charges, not official third-party platform fees. Platform acceptance, publication, indexing, listing and visibility are subject to the respective platform's policies and independent decisions. Google Scholar indexing and journal publication cannot be guaranteed.",
     ];
 
     await sendJournalEmail({
       to: cleanEmail,
       recipientRole: 'author',
-      subject: `Research Visibility Assistance Order Confirmed (${referenceId}) — ${BRAND.publisher}`,
+      subject: `Platform Assistance Order Confirmed (${referenceId}) — ${BRAND.publisher}`,
       templateKey: 'visibility_order_acknowledgement',
-      heading: 'Research Visibility Assistance — Order Acknowledgement',
+      heading: 'Platform Assistance — Order Acknowledgement',
       lines: emailLines,
       ctaLabel: 'Return to Aequivara International Law Review',
       ctaPath: '/visibility-assistance',
@@ -993,11 +1020,12 @@ app.post(
 
     res.status(201).json({
       referenceId,
-      amountInr: pricing.amountInr,
-      batchCount: pricing.batchCount,
+      amountInr: pricing.totalAmountInr,
       platformCount: pricing.platformCount,
+      selectedPlatforms: pricing.selectedPlatforms,
+      breakdown: pricing.items.map((item) => ({ name: item.name, priceInr: item.priceInr })),
       message:
-        'Your Research Visibility Assistance order has been recorded and an acknowledgement email has been logged.',
+        'Your Platform Assistance order has been verified and recorded, and an acknowledgement email has been logged.',
     });
   }
 );
