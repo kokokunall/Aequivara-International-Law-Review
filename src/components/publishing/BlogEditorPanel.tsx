@@ -113,6 +113,8 @@ export function BlogEditorPanel({
         authorUid,
         authorEmail,
         existingId: editingBlog ? editingBlog.id : undefined,
+        existingSlug: editingBlog?.slug,
+        existingStatus: editingBlog?.status,
         existingCreatedAt: editingBlog?.createdAt,
         existingPublishedAt: editingBlog?.publishedAt,
         status: targetStatus,

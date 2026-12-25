@@ -16,11 +16,11 @@ import {
 test('buildSitemapXml emits valid XML 1.0 with canonical URLs, deduplication, and private-route exclusion', () => {
   const xml = buildSitemapXml([
     ...PUBLIC_STATIC_ROUTES,
-    { path: '/paper/free-test-paper', lastmod: '2026-12-10T12:00:00.000Z', changefreq: 'monthly', priority: '0.9' },
-    { path: '/paper/free-test-paper/', lastmod: '2026-12-20T09:00:00.000Z', changefreq: 'monthly', priority: '0.9' },
-    { path: '/paper/paid-test-paper', lastmod: '2026-12-19 08:30:00', changefreq: 'monthly', priority: '0.9' },
-    { path: '/blogs/test-legal-blog', lastmod: '2026-12-18T17:21:59.822Z', changefreq: 'monthly', priority: '0.7' },
-    { path: '/news/test-legal-news', lastmod: '2026-12-21', changefreq: 'weekly', priority: '0.7' },
+    { path: '/research/free-test-paper', lastmod: '2026-12-10T12:00:00.000Z', changefreq: 'monthly', priority: '0.9' },
+    { path: '/research/free-test-paper/', lastmod: '2026-12-20T09:00:00.000Z', changefreq: 'monthly', priority: '0.9' },
+    { path: '/research/paid-test-paper', lastmod: '2026-12-19 08:30:00', changefreq: 'monthly', priority: '0.9' },
+    { path: '/daily-blogs/test-legal-blog', lastmod: '2026-12-18T17:21:59.822Z', changefreq: 'monthly', priority: '0.7' },
+    { path: '/legal-news/test-legal-news', lastmod: '2026-12-21', changefreq: 'weekly', priority: '0.7' },
     // Private routes must NEVER appear even if mistakenly passed
     { path: '/auth', lastmod: '2026-12-20' },
     { path: '/login', lastmod: '2026-12-20' },
@@ -36,13 +36,13 @@ test('buildSitemapXml emits valid XML 1.0 with canonical URLs, deduplication, an
   assert.ok(xml.trim().endsWith('</urlset>'));
   assert.ok(xml.includes(`<loc>${CANONICAL_SITE_URL}/</loc>`));
   assert.ok(xml.includes(`<loc>${CANONICAL_SITE_URL}/research</loc>`));
-  assert.ok(xml.includes(`<loc>${CANONICAL_SITE_URL}/paper/free-test-paper</loc>`));
-  assert.ok(xml.includes(`<loc>${CANONICAL_SITE_URL}/paper/paid-test-paper</loc>`));
-  assert.ok(xml.includes(`<loc>${CANONICAL_SITE_URL}/blogs/test-legal-blog</loc>`));
-  assert.ok(xml.includes(`<loc>${CANONICAL_SITE_URL}/news/test-legal-news</loc>`));
+  assert.ok(xml.includes(`<loc>${CANONICAL_SITE_URL}/research/free-test-paper</loc>`));
+  assert.ok(xml.includes(`<loc>${CANONICAL_SITE_URL}/research/paid-test-paper</loc>`));
+  assert.ok(xml.includes(`<loc>${CANONICAL_SITE_URL}/daily-blogs/test-legal-blog</loc>`));
+  assert.ok(xml.includes(`<loc>${CANONICAL_SITE_URL}/legal-news/test-legal-news</loc>`));
 
   // Deduplicated and kept newest lastmod
-  const matches = xml.match(/<loc>https:\/\/aequivara-international-law-review\.vercel\.app\/paper\/free-test-paper<\/loc>/g) || [];
+  const matches = xml.match(/<loc>https:\/\/aequivara-international-law-review\.vercel\.app\/research\/free-test-paper<\/loc>/g) || [];
   assert.equal(matches.length, 1);
   assert.ok(xml.includes('<lastmod>2026-12-20</lastmod>'));
   assert.ok(xml.includes('<lastmod>2026-12-19</lastmod>'));
@@ -149,8 +149,8 @@ test('fetchPublishedFirestoreSitemapEntries excludes drafts/unpublished docs and
   });
 
   const paths = entries.map((e) => e.path);
-  assert.ok(paths.includes('/paper/free-published-paper'));
-  assert.ok(paths.includes('/paper/paid-published-paper'));
-  assert.ok(paths.includes('/blogs/published-blog'));
-  assert.ok(!paths.includes('/paper/secret-draft-paper'));
+  assert.ok(paths.includes('/research/free-published-paper'));
+  assert.ok(paths.includes('/research/paid-published-paper'));
+  assert.ok(paths.includes('/daily-blogs/published-blog'));
+  assert.ok(!paths.includes('/research/secret-draft-paper'));
 });

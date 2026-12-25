@@ -11,10 +11,16 @@ import {
 import { BRAND } from '../lib/constants';
 import { getPublishedNewsBySlug, listPublishedNews } from '../lib/publishingService';
 import { NEWS_CATEGORIES, type LegalNewsItem } from '../lib/publishingTypes';
-import { formatPublicationDate, sanitizeExternalUrl } from '../lib/publishingUtils';
+import {
+  buildNewsPublicPath,
+  buildPublicArticleUrl,
+  formatPublicationDate,
+  sanitizeExternalUrl,
+} from '../lib/publishingUtils';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
 import { FormattedManuscriptRenderer } from '../components/editorial/FormattedManuscriptRenderer';
+import { SocialShareBar } from '../components/publishing/SocialShareBar';
 
 export function LegalNewsPage() {
   const { navigate } = useApp();
@@ -28,7 +34,7 @@ export function LegalNewsPage() {
     applySeoMetadata({
       title: 'Legal News Portal',
       description: `Daily court updates, legislative briefings, and verified legal news reports from ${BRAND.fullName}.`,
-      path: '/news',
+      path: '/legal-news',
     });
     let active = true;
     setLoading(true);
@@ -160,7 +166,7 @@ export function LegalNewsPage() {
             {/* Lead Story + News Grid */}
             <div className="lg:col-span-8 space-y-7">
               <article
-                onClick={() => navigate(`/news/${encodeURIComponent(leadStory.slug)}`)}
+                onClick={() => navigate(buildNewsPublicPath(leadStory.slug))}
                 className="bg-white border border-[#D1D5DB] border-t-4 border-t-[#991B1B] overflow-hidden cursor-pointer group"
               >
                 {leadStory.featuredImageUrl && (
@@ -204,7 +210,7 @@ export function LegalNewsPage() {
                   {secondaryStories.map((item) => (
                     <article
                       key={item.id}
-                      onClick={() => navigate(`/news/${encodeURIComponent(item.slug)}`)}
+                      onClick={() => navigate(buildNewsPublicPath(item.slug))}
                       className="bg-white border border-[#D1D5DB] hover:border-[#991B1B] transition-colors flex flex-col cursor-pointer"
                     >
                       {item.featuredImageUrl && (
@@ -250,7 +256,7 @@ export function LegalNewsPage() {
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => navigate(`/news/${encodeURIComponent(item.slug)}`)}
+                      onClick={() => navigate(buildNewsPublicPath(item.slug))}
                       className="w-full text-left py-3 space-y-1 hover:bg-[#F9FAFB] transition-colors cursor-pointer"
                     >
                       <div className="text-[10px] font-mono text-[#6B7280]">
@@ -291,7 +297,7 @@ export function LegalNewsPage() {
 }
 
 export function LegalNewsDetailPage({ slug }: { slug: string }) {
-  const { navigate } = useApp();
+  const { navigate, showNotice } = useApp();
   const [item, setItem] = useState<LegalNewsItem | null>(null);
   const [related, setRelated] = useState<LegalNewsItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -301,16 +307,23 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
     let active = true;
     setLoading(true);
     setError('');
+    setItem(null);
     getPublishedNewsBySlug(slug)
       .then((found) => {
         if (!active) return;
         if (!found) {
           setError('This legal news story was not found or is not published.');
+          applySeoMetadata({
+            title: 'News Story Not Found',
+            description: 'The requested legal news article is unavailable or has not been published.',
+            path: buildNewsPublicPath(slug),
+            noIndex: true,
+          });
           return;
         }
         setItem(found);
-        const canonicalPath = `/news/${found.slug}`;
-        const canonicalUrl = `https://aequivara-international-law-review.vercel.app${canonicalPath}`;
+        const canonicalPath = buildNewsPublicPath(found.slug);
+        const canonicalUrl = buildPublicArticleUrl('news', found.slug);
         const newsJsonLd: Record<string, unknown> = {
           '@context': 'https://schema.org',
           '@type': 'NewsArticle',
@@ -334,7 +347,7 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
         }
         applySeoMetadata({
           title: found.headline,
-          description: found.summary.slice(0, 160),
+          description: (found.summary || found.headline).slice(0, 160),
           path: canonicalPath,
           type: 'article',
           ogImage: found.featuredImageUrl || undefined,
@@ -346,7 +359,14 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
         });
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Unable to load news story.');
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Unable to load news story.');
+        applySeoMetadata({
+          title: 'News Story Not Found',
+          description: 'This legal news dispatch is unavailable or not yet published.',
+          path: buildNewsPublicPath(slug),
+          noIndex: true,
+        });
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -371,7 +391,7 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
         <p className="text-sm text-[#4B5563]">{error || 'This story could not be located.'}</p>
         <button
           type="button"
-          onClick={() => navigate('/news')}
+          onClick={() => navigate('/legal-news')}
           className="px-5 py-2.5 text-xs font-semibold bg-[#991B1B] text-white cursor-pointer"
         >
           Back to Legal News
@@ -379,6 +399,8 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
       </div>
     );
   }
+
+  const shareUrl = buildPublicArticleUrl('news', item.slug);
 
   const safeLinks = item.sourceLinks
     .map((l) => {
@@ -392,7 +414,7 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
         <button
           type="button"
-          onClick={() => navigate('/news')}
+          onClick={() => navigate('/legal-news')}
           className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4B5563] hover:text-[#111827] cursor-pointer"
         >
           <ArrowLeft size={14} />
@@ -402,6 +424,9 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <article className="lg:col-span-8 bg-white border border-[#D1D5DB] border-t-4 border-t-[#991B1B] p-6 sm:p-10 space-y-6">
             <header className="space-y-4 border-b border-[#E5E7EB] pb-6">
+              <div className="text-[11px] font-mono uppercase tracking-[0.18em] text-[#6B7280]">
+                {BRAND.fullName} · Legal Newsroom
+              </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase tracking-[0.16em] text-[#991B1B]">
                 <span>{item.category}</span>
                 <span>·</span>
@@ -501,6 +526,16 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
                 ))}
               </div>
             )}
+
+            {/* Social Sharing Controls */}
+            <SocialShareBar
+              title={item.headline}
+              description={item.summary}
+              url={shareUrl}
+              label="Share Legal News"
+              accent="crimson"
+              onToast={showNotice}
+            />
           </article>
 
           {/* Related News Stories Sidebar */}
@@ -517,7 +552,7 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
                     <button
                       key={story.id}
                       type="button"
-                      onClick={() => navigate(`/news/${encodeURIComponent(story.slug)}`)}
+                      onClick={() => navigate(buildNewsPublicPath(story.slug))}
                       className="w-full text-left py-3 space-y-1 cursor-pointer hover:bg-[#F9FAFB]"
                     >
                       <div className="text-[10px] font-mono text-[#991B1B]">

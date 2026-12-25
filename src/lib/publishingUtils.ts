@@ -6,6 +6,7 @@ import type {
   NewsStatus,
 } from './publishingTypes';
 import { sanitizeStorageFileName } from './editorialUtils';
+import { CANONICAL_SITE_URL } from './seo';
 
 export const MAX_FEATURED_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const FEATURED_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';
@@ -78,21 +79,107 @@ export function buildNewsId(): string {
   return `AILR-NWS-${year}-${timeToken}${token}`;
 }
 
-export function buildContentSlug(title: string, id: string): string {
-  const base = title
+export function buildSeoSlug(title: string, fallback = 'article'): string {
+  const normalized = (title || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9\s-]/g, '')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
-    .slice(0, 72);
+    .slice(0, 80)
+    .replace(/-+$/g, '');
+  if (normalized) return normalized;
+  const safeFallback = (fallback || 'article')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  return safeFallback || 'article';
+}
+
+export function resolveUniqueSlug(
+  candidate: string,
+  takenSlugs: Iterable<string>,
+  fallbackSuffix = ''
+): string {
+  const base = buildSeoSlug(candidate);
+  const taken = new Set<string>();
+  for (const s of takenSlugs) {
+    if (s && typeof s === 'string') {
+      taken.add(s.trim().toLowerCase());
+    }
+  }
+  if (!taken.has(base)) return base;
+
+  for (let i = 2; i <= 100; i += 1) {
+    const suffix = `-${i}`;
+    const trimmedBase = base.slice(0, Math.max(1, 130 - suffix.length)).replace(/-+$/g, '');
+    const attempt = `${trimmedBase}${suffix}`;
+    if (!taken.has(attempt)) return attempt;
+  }
+
+  const cleanSuffix = fallbackSuffix
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(-10) || Math.random().toString(36).slice(2, 8);
+  return `${base.slice(0, Math.max(1, 130 - cleanSuffix.length - 1)).replace(/-+$/g, '')}-${cleanSuffix}`;
+}
+
+export function buildContentSlug(title: string, id: string): string {
+  const base = buildSeoSlug(title, 'post').slice(0, 72).replace(/-+$/g, '');
   const suffix = id
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(-10);
   return base ? `${base}-${suffix}` : `post-${suffix}`;
+}
+
+export function buildResearchPublicPath(slug: string): string {
+  return `/research/${encodeURIComponent(slug)}`;
+}
+
+export function buildBlogPublicPath(slug: string): string {
+  return `/daily-blogs/${encodeURIComponent(slug)}`;
+}
+
+export function buildNewsPublicPath(slug: string): string {
+  return `/legal-news/${encodeURIComponent(slug)}`;
+}
+
+export function buildPublicResearchUrl(slug: string): string {
+  return `${CANONICAL_SITE_URL}${buildResearchPublicPath(slug)}`;
+}
+
+export function buildPublicArticleUrl(kind: 'blog' | 'news' | 'research', slug: string): string {
+  const path =
+    kind === 'research'
+      ? buildResearchPublicPath(slug)
+      : kind === 'blog'
+        ? buildBlogPublicPath(slug)
+        : buildNewsPublicPath(slug);
+  return `${CANONICAL_SITE_URL}${path}`;
+}
+
+/**
+ * Generates a deterministic Certificate Verification ID derived from the manuscript's
+ * authoritative tracking ID without inventing or claiming any DOI registration.
+ */
+export function buildCertificateVerificationId(trackingOrManuscriptId: string): string {
+  const clean = String(trackingOrManuscriptId || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  if (!clean) return 'AILR-CERT-PENDING';
+  if (clean.startsWith('AILR-CERT-')) return clean;
+  if (clean.startsWith('AILR-')) return `AILR-CERT-${clean.slice('AILR-'.length)}`;
+  return `AILR-CERT-${clean}`;
 }
 
 export function buildBlogImageStoragePath(
@@ -371,5 +458,56 @@ export function getShareLinks(title: string, url: string) {
     linkedin: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`,
     twitter: `https://twitter.com/intent/tweet?text=${encodedTitle}&url=${encodedUrl}`,
     whatsapp: `https://wa.me/?text=${encodeURIComponent(`${title} — ${url}`)}`,
+    facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`,
   };
+}
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to legacy copy fallback
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function shareOrCopyArticleLink(params: {
+  title: string;
+  text?: string;
+  url: string;
+}): Promise<'shared' | 'copied' | 'cancelled' | 'failed'> {
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({
+        title: params.title,
+        text: params.text || params.title,
+        url: params.url,
+      });
+      return 'shared';
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return 'cancelled';
+      }
+      // Fall back to copying link if native sharing is blocked or unsupported for this payload
+    }
+  }
+  const copied = await copyTextToClipboard(params.url);
+  return copied ? 'copied' : 'failed';
 }

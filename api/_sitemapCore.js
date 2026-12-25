@@ -22,8 +22,8 @@ export const PUBLIC_STATIC_ROUTES = [
   { path: '/research', changefreq: 'daily', priority: '0.9' },
   { path: '/archive', changefreq: 'daily', priority: '0.9' },
   { path: '/articles', changefreq: 'daily', priority: '0.8' },
-  { path: '/blogs', changefreq: 'daily', priority: '0.8' },
-  { path: '/news', changefreq: 'daily', priority: '0.8' },
+  { path: '/daily-blogs', changefreq: 'daily', priority: '0.8' },
+  { path: '/legal-news', changefreq: 'daily', priority: '0.8' },
   { path: '/previous-issues', changefreq: 'monthly', priority: '0.8' },
   { path: '/about', changefreq: 'monthly', priority: '0.7' },
   { path: '/aims-and-scope', changefreq: 'monthly', priority: '0.7' },
@@ -64,7 +64,7 @@ export const DISALLOWED_PATHS = [
  * Built-in inaugural founding editorial note published on the journal archive.
  */
 export const FOUNDING_EDITORIAL_ENTRY = {
-  path: '/paper/founding-editorial-note-aequivara-international-law-review',
+  path: '/research/founding-editorial-note-aequivara-international-law-review',
   lastmod: '2026-01-15',
   changefreq: 'yearly',
   priority: '0.8',
@@ -264,10 +264,10 @@ export async function fetchPublishedFirestoreSitemapEntries(config = {}) {
   const fetchImpl = config.fetchImpl || fetch;
 
   const collections = [
-    { id: 'manuscripts', prefix: '/paper/', changefreq: 'monthly', priority: '0.9' },
-    { id: 'articles', prefix: '/paper/', changefreq: 'monthly', priority: '0.9' },
-    { id: 'blogs', prefix: '/blogs/', changefreq: 'monthly', priority: '0.7' },
-    { id: 'legalNews', prefix: '/news/', changefreq: 'weekly', priority: '0.7' },
+    { id: 'manuscripts', prefix: '/research/', changefreq: 'monthly', priority: '0.9' },
+    { id: 'articles', prefix: '/research/', changefreq: 'monthly', priority: '0.9' },
+    { id: 'blogs', prefix: '/daily-blogs/', changefreq: 'monthly', priority: '0.7' },
+    { id: 'legalNews', prefix: '/legal-news/', changefreq: 'weekly', priority: '0.7' },
   ];
 
   const settled = await Promise.all(

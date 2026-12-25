@@ -507,6 +507,7 @@ export function FounderDashboard() {
 
           {tab === 'manuscripts' && (
             <FounderManuscriptsPanel
+              onNavigate={navigate}
               onToast={showNotice}
               onUpdated={() => void loadOverview()}
             />

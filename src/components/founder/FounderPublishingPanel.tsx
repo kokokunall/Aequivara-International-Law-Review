@@ -9,7 +9,15 @@ import {
   updateNewsStatus,
 } from '../../lib/publishingService';
 import type { BlogPost, LegalNewsItem } from '../../lib/publishingTypes';
-import { formatPublicationDate, getPublishingStatusBadge } from '../../lib/publishingUtils';
+import {
+  buildBlogPublicPath,
+  buildNewsPublicPath,
+  buildPublicArticleUrl,
+  formatPublicationDate,
+  getPublishingStatusBadge,
+} from '../../lib/publishingUtils';
+import { PublishedLinkControls } from '../publishing/PublishedLinkControls';
+import { PublishSuccessBanner } from '../publishing/PublishSuccessBanner';
 
 interface FounderPublishingPanelProps {
   onNavigate: (path: string) => void;
@@ -24,6 +32,11 @@ export function FounderPublishingPanel({ onNavigate, onToast }: FounderPublishin
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [justPublished, setJustPublished] = useState<{
+    kind: 'blog' | 'news';
+    title: string;
+    slug: string;
+  } | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -50,14 +63,16 @@ export function FounderPublishingPanel({ onNavigate, onToast }: FounderPublishin
     const next = post.status === 'published' ? 'draft' : 'published';
     setBusyId(post.id);
     try {
-      await updateBlogStatus(post.id, next);
+      const result = await updateBlogStatus(post.id, next);
       await loadAll();
-      onToast(
-        'success',
-        next === 'published'
-          ? `Blog "${post.title}" published.`
-          : `Blog "${post.title}" moved to draft.`
-      );
+      if (next === 'published') {
+        const finalSlug = result?.slug || post.slug;
+        setJustPublished({ kind: 'blog', title: post.title, slug: finalSlug });
+        onToast('success', `Blog "${post.title}" published.`);
+      } else {
+        setJustPublished((prev) => (prev?.kind === 'blog' && prev.slug === post.slug ? null : prev));
+        onToast('success', `Blog "${post.title}" moved to draft.`);
+      }
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to update blog.');
     } finally {
@@ -83,14 +98,16 @@ export function FounderPublishingPanel({ onNavigate, onToast }: FounderPublishin
     const next = item.status === 'published' ? 'draft' : 'published';
     setBusyId(item.id);
     try {
-      await updateNewsStatus(item.id, next);
+      const result = await updateNewsStatus(item.id, next);
       await loadAll();
-      onToast(
-        'success',
-        next === 'published'
-          ? `News story "${item.headline}" published.`
-          : `News story "${item.headline}" moved to draft.`
-      );
+      if (next === 'published') {
+        const finalSlug = result?.slug || item.slug;
+        setJustPublished({ kind: 'news', title: item.headline, slug: finalSlug });
+        onToast('success', `News story "${item.headline}" published.`);
+      } else {
+        setJustPublished((prev) => (prev?.kind === 'news' && prev.slug === item.slug ? null : prev));
+        onToast('success', `News story "${item.headline}" moved to draft.`);
+      }
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to update news story.');
     } finally {
@@ -172,6 +189,23 @@ export function FounderPublishingPanel({ onNavigate, onToast }: FounderPublishin
         </button>
       </div>
 
+      {justPublished && (
+        <PublishSuccessBanner
+          title={justPublished.title}
+          url={buildPublicArticleUrl(justPublished.kind, justPublished.slug)}
+          contentLabel={justPublished.kind === 'blog' ? 'Daily Blog' : 'Legal News'}
+          onView={() =>
+            onNavigate(
+              justPublished.kind === 'blog'
+                ? buildBlogPublicPath(justPublished.slug)
+                : buildNewsPublicPath(justPublished.slug)
+            )
+          }
+          onDismiss={() => setJustPublished(null)}
+          onToast={onToast}
+        />
+      )}
+
       {error && (
         <div className="p-4 bg-[#FFFBEB] border border-[#F59E0B] text-xs text-[#92400E]">
           {error}
@@ -190,53 +224,148 @@ export function FounderPublishingPanel({ onNavigate, onToast }: FounderPublishin
         ) : (
           <div className="bg-white border border-[#E5DFD3] divide-y divide-[#E5DFD3]">
             {blogs.map((post) => (
-              <div key={post.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div key={post.id} className="p-5 space-y-3">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#5B6676]">
+                      <span className="font-semibold text-[#0B192C]">{post.blogId}</span>
+                      <span>·</span>
+                      <span>{post.category}</span>
+                      <span>·</span>
+                      <span>{formatPublicationDate(post.publishedAt || post.updatedAt)}</span>
+                    </div>
+                    <h3 className="font-serif text-lg font-semibold text-[#0B192C] truncate">
+                      {post.title}
+                    </h3>
+                    <div className="text-xs text-[#5B6676]">
+                      By <strong className="text-[#0B192C]">{post.authorName}</strong> ({post.authorEmail})
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2 py-1 text-[10px] font-semibold uppercase ${getPublishingStatusBadge(post.status)}`}
+                    >
+                      {post.status}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyId === post.id}
+                      onClick={() => void handleBlogToggle(post)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
+                    >
+                      <Globe size={12} />
+                      <span>{post.status === 'published' ? 'Unpublish' : 'Publish'}</span>
+                    </button>
+                    {post.status === 'published' && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(buildBlogPublicPath(post.slug))}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+                      >
+                        <ExternalLink size={12} />
+                        <span>Open</span>
+                      </button>
+                    )}
+                    {confirmDeleteId === post.id ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyId === post.id}
+                          onClick={() => void handleBlogDelete(post)}
+                          className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#991B1B] text-white cursor-pointer"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1.5 text-[11px] text-[#5B6676] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(post.id)}
+                        className="p-1.5 text-[#991B1B] hover:bg-[#FEF2F2] cursor-pointer"
+                        title="Delete blog post"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <PublishedLinkControls
+                  title={post.title}
+                  url={buildPublicArticleUrl('blog', post.slug)}
+                  isPublished={post.status === 'published'}
+                  accent="navy"
+                  onView={() => onNavigate(buildBlogPublicPath(post.slug))}
+                  onToast={onToast}
+                />
+              </div>
+            ))}
+          </div>
+        )
+      ) : newsItems.length === 0 ? (
+        <div className="bg-white border border-[#E5DFD3] p-10 text-center text-sm text-[#5B6676]">
+          No legal news stories recorded in Firestore yet.
+        </div>
+      ) : (
+        <div className="bg-white border border-[#E5DFD3] divide-y divide-[#E5DFD3]">
+          {newsItems.map((item) => (
+            <div key={item.id} className="p-5 space-y-3">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#5B6676]">
-                    <span className="font-semibold text-[#0B192C]">{post.blogId}</span>
+                    <span className="font-semibold text-[#991B1B]">{item.newsId}</span>
                     <span>·</span>
-                    <span>{post.category}</span>
+                    <span>{item.category}</span>
                     <span>·</span>
-                    <span>{formatPublicationDate(post.publishedAt || post.updatedAt)}</span>
+                    <span>
+                      {formatPublicationDate(item.originalPublicationDate || item.publishedAt)}
+                    </span>
                   </div>
                   <h3 className="font-serif text-lg font-semibold text-[#0B192C] truncate">
-                    {post.title}
+                    {item.headline}
                   </h3>
                   <div className="text-xs text-[#5B6676]">
-                    By <strong className="text-[#0B192C]">{post.authorName}</strong> ({post.authorEmail})
+                    By <strong className="text-[#0B192C]">{item.authorName}</strong>
+                    {item.sourceName ? ` · Source: ${item.sourceName}` : ''}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <span
-                    className={`px-2 py-1 text-[10px] font-semibold uppercase ${getPublishingStatusBadge(post.status)}`}
+                    className={`px-2 py-1 text-[10px] font-semibold uppercase ${getPublishingStatusBadge(item.status)}`}
                   >
-                    {post.status}
+                    {item.status}
                   </span>
                   <button
                     type="button"
-                    disabled={busyId === post.id}
-                    onClick={() => void handleBlogToggle(post)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] disabled:opacity-60 cursor-pointer"
+                    disabled={busyId === item.id}
+                    onClick={() => void handleNewsToggle(item)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-[#991B1B] text-[#991B1B] hover:bg-[#FEF2F2] disabled:opacity-60 cursor-pointer"
                   >
                     <Globe size={12} />
-                    <span>{post.status === 'published' ? 'Unpublish' : 'Publish'}</span>
+                    <span>{item.status === 'published' ? 'Unpublish' : 'Publish'}</span>
                   </button>
-                  {post.status === 'published' && (
+                  {item.status === 'published' && (
                     <button
                       type="button"
-                      onClick={() => onNavigate(`/blogs/${encodeURIComponent(post.slug)}`)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+                      onClick={() => onNavigate(buildNewsPublicPath(item.slug))}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#991B1B] text-white cursor-pointer"
                     >
                       <ExternalLink size={12} />
                       <span>Open</span>
                     </button>
                   )}
-                  {confirmDeleteId === post.id ? (
+                  {confirmDeleteId === item.id ? (
                     <>
                       <button
                         type="button"
-                        disabled={busyId === post.id}
-                        onClick={() => void handleBlogDelete(post)}
+                        disabled={busyId === item.id}
+                        onClick={() => void handleNewsDelete(item)}
                         className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#991B1B] text-white cursor-pointer"
                       >
                         Confirm
@@ -252,98 +381,23 @@ export function FounderPublishingPanel({ onNavigate, onToast }: FounderPublishin
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteId(post.id)}
+                      onClick={() => setConfirmDeleteId(item.id)}
                       className="p-1.5 text-[#991B1B] hover:bg-[#FEF2F2] cursor-pointer"
-                      title="Delete blog post"
+                      title="Delete legal news story"
                     >
                       <Trash2 size={14} />
                     </button>
                   )}
                 </div>
               </div>
-            ))}
-          </div>
-        )
-      ) : newsItems.length === 0 ? (
-        <div className="bg-white border border-[#E5DFD3] p-10 text-center text-sm text-[#5B6676]">
-          No legal news stories recorded in Firestore yet.
-        </div>
-      ) : (
-        <div className="bg-white border border-[#E5DFD3] divide-y divide-[#E5DFD3]">
-          {newsItems.map((item) => (
-            <div key={item.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1 min-w-0">
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#5B6676]">
-                  <span className="font-semibold text-[#991B1B]">{item.newsId}</span>
-                  <span>·</span>
-                  <span>{item.category}</span>
-                  <span>·</span>
-                  <span>
-                    {formatPublicationDate(item.originalPublicationDate || item.publishedAt)}
-                  </span>
-                </div>
-                <h3 className="font-serif text-lg font-semibold text-[#0B192C] truncate">
-                  {item.headline}
-                </h3>
-                <div className="text-xs text-[#5B6676]">
-                  By <strong className="text-[#0B192C]">{item.authorName}</strong>
-                  {item.sourceName ? ` · Source: ${item.sourceName}` : ''}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <span
-                  className={`px-2 py-1 text-[10px] font-semibold uppercase ${getPublishingStatusBadge(item.status)}`}
-                >
-                  {item.status}
-                </span>
-                <button
-                  type="button"
-                  disabled={busyId === item.id}
-                  onClick={() => void handleNewsToggle(item)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-[#991B1B] text-[#991B1B] hover:bg-[#FEF2F2] disabled:opacity-60 cursor-pointer"
-                >
-                  <Globe size={12} />
-                  <span>{item.status === 'published' ? 'Unpublish' : 'Publish'}</span>
-                </button>
-                {item.status === 'published' && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(`/news/${encodeURIComponent(item.slug)}`)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#991B1B] text-white cursor-pointer"
-                  >
-                    <ExternalLink size={12} />
-                    <span>Open</span>
-                  </button>
-                )}
-                {confirmDeleteId === item.id ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={busyId === item.id}
-                      onClick={() => void handleNewsDelete(item)}
-                      className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#991B1B] text-white cursor-pointer"
-                    >
-                      Confirm
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(null)}
-                      className="px-2 py-1.5 text-[11px] text-[#5B6676] cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteId(item.id)}
-                    className="p-1.5 text-[#991B1B] hover:bg-[#FEF2F2] cursor-pointer"
-                    title="Delete legal news story"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </div>
+              <PublishedLinkControls
+                title={item.headline}
+                url={buildPublicArticleUrl('news', item.slug)}
+                isPublished={item.status === 'published'}
+                accent="crimson"
+                onView={() => onNavigate(buildNewsPublicPath(item.slug))}
+                onToast={onToast}
+              />
             </div>
           ))}
         </div>

@@ -119,6 +119,15 @@ import { BlogEditorPanel } from '../components/publishing/BlogEditorPanel';
 import { NewsEditorPanel } from '../components/publishing/NewsEditorPanel';
 import { MyBlogsPanel } from '../components/publishing/MyBlogsPanel';
 import { MyNewsPanel } from '../components/publishing/MyNewsPanel';
+import { PublishSuccessBanner } from '../components/publishing/PublishSuccessBanner';
+import { PublishedLinkControls } from '../components/publishing/PublishedLinkControls';
+import {
+  buildBlogPublicPath,
+  buildNewsPublicPath,
+  buildPublicArticleUrl,
+  buildPublicResearchUrl,
+  buildResearchPublicPath,
+} from '../lib/publishingUtils';
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
   not_applicable: 'Free Website Publication (₹0)',
@@ -277,11 +286,13 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [authorBlogsLoading, setAuthorBlogsLoading] = useState(false);
   const [authorBlogsError, setAuthorBlogsError] = useState('');
   const [editingBlog, setEditingBlog] = useState<BlogPost | null>(null);
+  const [justPublishedBlog, setJustPublishedBlog] = useState<{ title: string; slug: string } | null>(null);
 
   const [authorNews, setAuthorNews] = useState<LegalNewsItem[]>([]);
   const [authorNewsLoading, setAuthorNewsLoading] = useState(false);
   const [authorNewsError, setAuthorNewsError] = useState('');
   const [editingNews, setEditingNews] = useState<LegalNewsItem | null>(null);
+  const [justPublishedNews, setJustPublishedNews] = useState<{ title: string; slug: string } | null>(null);
 
   const loadAuthorPublishing = useCallback(async () => {
     if (!firebaseUid) {
@@ -2688,6 +2699,17 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                           </div>
                         )}
 
+                        <PublishedLinkControls
+                          title={ms.title}
+                          url={buildPublicResearchUrl(ms.slug || ms.manuscriptId || ms.id)}
+                          isPublished={ms.status === 'published'}
+                          viewLabel="View Published Paper"
+                          shareLabel="Share Paper"
+                          draftNote="Permanent public URL will be generated automatically upon editorial approval and publication."
+                          onView={() => navigate(buildResearchPublicPath(ms.slug || ms.manuscriptId || ms.id))}
+                          onToast={showNotice}
+                        />
+
                         <div className="flex flex-wrap items-center gap-2.5 pt-1">
                           {canAuthorDeleteDraft(statusKey) && (
                             <>
@@ -2966,13 +2988,25 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                           {status === 'published' && (
                             <button
                               type="button"
-                              onClick={() => navigate(`/paper/${sub.slug}`)}
+                              onClick={() => navigate(buildResearchPublicPath(sub.slug))}
                               className="px-4 py-2 text-xs font-semibold bg-[#C8A45D] text-[#0B192C] cursor-pointer"
                             >
                               View Published Paper &amp; Formatted PDF
                             </button>
                           )}
                         </div>
+
+                        {status === 'published' && sub.slug && (
+                          <PublishedLinkControls
+                            title={sub.title}
+                            url={buildPublicResearchUrl(sub.slug)}
+                            isPublished
+                            viewLabel="View Published Paper"
+                            shareLabel="Share Paper"
+                            onView={() => navigate(buildResearchPublicPath(sub.slug))}
+                            onToast={showNotice}
+                          />
+                        )}
                       </div>
                     );
                   })}
@@ -2987,22 +3021,37 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           {/* TAB: MY DAILY BLOGS */}
           {tab === 'blogs' &&
             (firebaseUid ? (
-              <MyBlogsPanel
-                blogs={authorBlogs}
-                loading={authorBlogsLoading}
-                error={authorBlogsError}
-                onNewBlog={() => {
-                  setEditingBlog(null);
-                  selectSection('new_blog');
-                }}
-                onEditBlog={(post) => {
-                  setEditingBlog(post);
-                  selectSection('new_blog');
-                }}
-                onRefresh={loadAuthorPublishing}
-                onNavigateLive={(slug) => navigate(`/blogs/${encodeURIComponent(slug)}`)}
-                onToast={showNotice}
-              />
+              <div className="space-y-5">
+                {justPublishedBlog && (
+                  <PublishSuccessBanner
+                    title={justPublishedBlog.title}
+                    url={buildPublicArticleUrl('blog', justPublishedBlog.slug)}
+                    contentLabel="Daily Blog"
+                    onView={() => navigate(buildBlogPublicPath(justPublishedBlog.slug))}
+                    onDismiss={() => setJustPublishedBlog(null)}
+                    onToast={showNotice}
+                  />
+                )}
+                <MyBlogsPanel
+                  blogs={authorBlogs}
+                  loading={authorBlogsLoading}
+                  error={authorBlogsError}
+                  onNewBlog={() => {
+                    setEditingBlog(null);
+                    setJustPublishedBlog(null);
+                    selectSection('new_blog');
+                  }}
+                  onEditBlog={(post) => {
+                    setEditingBlog(post);
+                    setJustPublishedBlog(null);
+                    selectSection('new_blog');
+                  }}
+                  onRefresh={loadAuthorPublishing}
+                  onNavigateLive={(slug) => navigate(buildBlogPublicPath(slug))}
+                  onPublished={(published) => setJustPublishedBlog(published)}
+                  onToast={showNotice}
+                />
+              </div>
             ) : (
               renderFirebaseRequiredNotice('Daily Blogs')
             ))}
@@ -3021,8 +3070,13 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                   setEditingBlog(null);
                   selectSection('blogs');
                 }}
-                onSaved={async () => {
+                onSaved={async (saved, savedStatus) => {
                   setEditingBlog(null);
+                  if (savedStatus === 'published') {
+                    setJustPublishedBlog({ title: saved.title, slug: saved.slug });
+                  } else {
+                    setJustPublishedBlog(null);
+                  }
                   await loadAuthorPublishing();
                   selectSection('blogs');
                 }}
@@ -3035,22 +3089,37 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           {/* TAB: MY LEGAL NEWS */}
           {tab === 'news' &&
             (firebaseUid ? (
-              <MyNewsPanel
-                newsItems={authorNews}
-                loading={authorNewsLoading}
-                error={authorNewsError}
-                onNewNews={() => {
-                  setEditingNews(null);
-                  selectSection('new_news');
-                }}
-                onEditNews={(item) => {
-                  setEditingNews(item);
-                  selectSection('new_news');
-                }}
-                onRefresh={loadAuthorPublishing}
-                onNavigateLive={(slug) => navigate(`/news/${encodeURIComponent(slug)}`)}
-                onToast={showNotice}
-              />
+              <div className="space-y-5">
+                {justPublishedNews && (
+                  <PublishSuccessBanner
+                    title={justPublishedNews.title}
+                    url={buildPublicArticleUrl('news', justPublishedNews.slug)}
+                    contentLabel="Legal News"
+                    onView={() => navigate(buildNewsPublicPath(justPublishedNews.slug))}
+                    onDismiss={() => setJustPublishedNews(null)}
+                    onToast={showNotice}
+                  />
+                )}
+                <MyNewsPanel
+                  newsItems={authorNews}
+                  loading={authorNewsLoading}
+                  error={authorNewsError}
+                  onNewNews={() => {
+                    setEditingNews(null);
+                    setJustPublishedNews(null);
+                    selectSection('new_news');
+                  }}
+                  onEditNews={(item) => {
+                    setEditingNews(item);
+                    setJustPublishedNews(null);
+                    selectSection('new_news');
+                  }}
+                  onRefresh={loadAuthorPublishing}
+                  onNavigateLive={(slug) => navigate(buildNewsPublicPath(slug))}
+                  onPublished={(published) => setJustPublishedNews(published)}
+                  onToast={showNotice}
+                />
+              </div>
             ) : (
               renderFirebaseRequiredNotice('Legal News')
             ))}
@@ -3068,8 +3137,13 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                   setEditingNews(null);
                   selectSection('news');
                 }}
-                onSaved={async () => {
+                onSaved={async (saved, savedStatus) => {
                   setEditingNews(null);
+                  if (savedStatus === 'published') {
+                    setJustPublishedNews({ title: saved.headline, slug: saved.slug });
+                  } else {
+                    setJustPublishedNews(null);
+                  }
                   await loadAuthorPublishing();
                   selectSection('news');
                 }}

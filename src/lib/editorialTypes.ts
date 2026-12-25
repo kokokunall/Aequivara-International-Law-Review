@@ -33,6 +33,7 @@ export interface FirestoreManuscript {
   manuscriptId: string;
   trackingId?: string;
   slug?: string;
+  certificateVerificationId?: string;
   authorUid: string;
   authorName: string;
   authorEmail: string;

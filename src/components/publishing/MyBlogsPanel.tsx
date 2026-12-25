@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import { Clock, Edit3, ExternalLink, Globe, Plus, Trash2 } from 'lucide-react';
 import type { BlogPost } from '../../lib/publishingTypes';
 import { deleteBlogPost, updateBlogStatus } from '../../lib/publishingService';
-import { formatPublicationDate, getPublishingStatusBadge } from '../../lib/publishingUtils';
+import {
+  buildPublicArticleUrl,
+  formatPublicationDate,
+  getPublishingStatusBadge,
+} from '../../lib/publishingUtils';
+import { PublishedLinkControls } from './PublishedLinkControls';
 
 interface MyBlogsPanelProps {
   blogs: BlogPost[];
@@ -12,6 +17,7 @@ interface MyBlogsPanelProps {
   onEditBlog: (blog: BlogPost) => void;
   onRefresh: () => Promise<void>;
   onNavigateLive: (slug: string) => void;
+  onPublished?: (post: { title: string; slug: string }) => void;
   onToast: (type: 'success' | 'error', text: string) => void;
 }
 
@@ -23,6 +29,7 @@ export function MyBlogsPanel({
   onEditBlog,
   onRefresh,
   onNavigateLive,
+  onPublished,
   onToast,
 }: MyBlogsPanelProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -32,14 +39,15 @@ export function MyBlogsPanel({
     const nextStatus = post.status === 'published' ? 'draft' : 'published';
     setBusyId(post.id);
     try {
-      await updateBlogStatus(post.id, nextStatus);
+      const result = await updateBlogStatus(post.id, nextStatus);
       await onRefresh();
-      onToast(
-        'success',
-        nextStatus === 'published'
-          ? `"${post.title}" published to Daily Blogs.`
-          : `"${post.title}" moved back to drafts.`
-      );
+      if (nextStatus === 'published') {
+        const finalSlug = result?.slug || post.slug;
+        onPublished?.({ title: post.title, slug: finalSlug });
+        onToast('success', `"${post.title}" published to Daily Blogs.`);
+      } else {
+        onToast('success', `"${post.title}" moved back to drafts.`);
+      }
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Unable to update blog status.');
     } finally {
@@ -157,6 +165,15 @@ export function MyBlogsPanel({
                 {post.intro && (
                   <p className="text-xs text-[#333D4B] leading-relaxed line-clamp-2">{post.intro}</p>
                 )}
+
+                <PublishedLinkControls
+                  title={post.title}
+                  url={buildPublicArticleUrl('blog', post.slug)}
+                  isPublished={post.status === 'published'}
+                  accent="navy"
+                  onView={() => onNavigateLive(post.slug)}
+                  onToast={onToast}
+                />
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#EFECE2]">
                   <div className="text-[11px] font-mono text-[#5B6676]">

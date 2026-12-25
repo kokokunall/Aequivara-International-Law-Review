@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   History,
@@ -40,6 +41,12 @@ import {
   FirebaseDependencyBanner,
   WorkspaceSkeleton,
 } from '../dashboard/DashboardModal';
+import { PublishSuccessBanner } from '../publishing/PublishSuccessBanner';
+import { PublishedLinkControls } from '../publishing/PublishedLinkControls';
+import {
+  buildPublicResearchUrl,
+  buildResearchPublicPath,
+} from '../../lib/publishingUtils';
 import {
   formatFounderApiError,
   formatTimestamp,
@@ -86,15 +93,23 @@ function mapFirestoreToFounderRecord(ms: FirestoreManuscript): ManuscriptRecord 
     createdAt: ms.submittedAt || ms.updatedAt || '',
     updatedAt: ms.updatedAt || ms.submittedAt || '',
     decisionAt: ms.decisionAt ?? null,
+    slug: ms.slug || '',
+    certificateVerificationId: ms.certificateVerificationId || '',
+    publishedAt: ms.publishedAt ?? null,
   };
 }
 
 interface FounderManuscriptsPanelProps {
+  onNavigate?: (path: string) => void;
   onToast: (type: 'success' | 'error', text: string) => void;
   onUpdated?: () => void;
 }
 
-export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscriptsPanelProps) {
+export function FounderManuscriptsPanel({
+  onNavigate,
+  onToast,
+  onUpdated,
+}: FounderManuscriptsPanelProps) {
   const { user } = useApp();
   const [manuscripts, setManuscripts] = useState<ManuscriptRecord[]>([]);
   const [editors, setEditors] = useState<ActiveEditorOption[]>([]);
@@ -129,6 +144,9 @@ export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscrip
   const [internalNote, setInternalNote] = useState('');
   const [featureOnPublish, setFeatureOnPublish] = useState(false);
   const [decisionBusy, setDecisionBusy] = useState(false);
+  const [justPublishedMs, setJustPublishedMs] = useState<{ title: string; slug: string } | null>(
+    null
+  );
 
   // Document Preview Modal (legacy attachments) & Text Reader Modal
   const [previewDoc, setPreviewDoc] = useState<{
@@ -340,22 +358,28 @@ export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscrip
     setDecisionBusy(true);
     const chosenEditor = editorAssignOptions.find((ed) => ed.uid === selectedEditorUid);
     try {
-      const res = await apiRequest<{ message: string; status: string }>(
-        `/api/founder/admin/manuscripts/${encodeURIComponent(activeMs.id)}`,
-        {
-          method: 'PATCH',
-          body: {
-            action,
-            assignedEditorUid: chosenEditor?.uid || activeMs.assignedEditorUid || '',
-            assignedEditorName: chosenEditor?.name || activeMs.assignedEditorName || '',
-            authorFeedback,
-            internalNote,
-            featured: featureOnPublish,
-          },
-        }
-      );
+      const res = await apiRequest<{
+        message: string;
+        status: string;
+        slug?: string;
+        certificateVerificationId?: string;
+      }>(`/api/founder/admin/manuscripts/${encodeURIComponent(activeMs.id)}`, {
+        method: 'PATCH',
+        body: {
+          action,
+          assignedEditorUid: chosenEditor?.uid || activeMs.assignedEditorUid || '',
+          assignedEditorName: chosenEditor?.name || activeMs.assignedEditorName || '',
+          authorFeedback,
+          internalNote,
+          featured: featureOnPublish,
+        },
+      });
       onToast('success', res.message);
-      if (action === 'add_note' || action === 'assign_editor') {
+      if (action === 'publish') {
+        const publishedSlug = res.slug || activeMs.slug || activeMs.manuscriptId || activeMs.id;
+        setJustPublishedMs({ title: activeMs.title, slug: publishedSlug });
+        setActiveMs(null);
+      } else if (action === 'add_note' || action === 'assign_editor') {
         setInternalNote('');
         await openReviewModal({ ...activeMs, status: res.status as ManuscriptRecord['status'] });
       } else {
@@ -379,7 +403,12 @@ export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscrip
             actorEmail: user.email,
           });
           onToast('success', `Manuscript updated (${fsRes.status.replace(/_/g, ' ')}).`);
-          if (action === 'add_note' || action === 'assign_editor') {
+          if (action === 'publish') {
+            const publishedSlug =
+              fsRes.slug || activeMs.slug || activeMs.manuscriptId || activeMs.id;
+            setJustPublishedMs({ title: activeMs.title, slug: publishedSlug });
+            setActiveMs(null);
+          } else if (action === 'add_note' || action === 'assign_editor') {
             setInternalNote('');
             await openReviewModal({
               ...activeMs,
@@ -469,6 +498,21 @@ export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscrip
         </div>
       </div>
 
+      {justPublishedMs && (
+        <PublishSuccessBanner
+          title={justPublishedMs.title}
+          url={buildPublicResearchUrl(justPublishedMs.slug)}
+          contentLabel="Research Paper"
+          onView={() => {
+            const target = buildResearchPublicPath(justPublishedMs.slug);
+            if (onNavigate) onNavigate(target);
+            else window.location.assign(target);
+          }}
+          onDismiss={() => setJustPublishedMs(null)}
+          onToast={onToast}
+        />
+      )}
+
       {error && (
         <FirebaseDependencyBanner
           message={
@@ -542,6 +586,23 @@ export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscrip
                     </td>
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        {ms.status === 'published' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = buildResearchPublicPath(
+                                ms.slug || ms.manuscriptId || ms.id
+                              );
+                              if (onNavigate) onNavigate(target);
+                              else window.location.assign(target);
+                            }}
+                            aria-label={`View published research paper for ${ms.title}`}
+                            title="View Published Research Paper"
+                            className="p-2 border border-[#10B981]/50 text-[#065F46] hover:bg-[#ECFDF5] cursor-pointer"
+                          >
+                            <ExternalLink size={13} />
+                          </button>
+                        )}
                         {(ms.manuscriptContent || ms.bodyText) && (
                           <button
                             type="button"
@@ -759,6 +820,29 @@ export function FounderManuscriptsPanel({ onToast, onUpdated }: FounderManuscrip
               <div className="pt-1 border-t border-[#E5DFD3] text-[#333D4B] leading-relaxed">
                 <strong className="text-[#0B192C]">Abstract:</strong> {activeMs.abstract}
               </div>
+
+              {activeMs.status === 'published' && (
+                <div className="pt-2">
+                  <PublishedLinkControls
+                    title={activeMs.title}
+                    url={buildPublicResearchUrl(
+                      activeMs.slug || activeMs.manuscriptId || activeMs.id
+                    )}
+                    isPublished
+                    viewLabel="View Published Paper"
+                    shareLabel="Share Paper"
+                    onView={() => {
+                      const target = buildResearchPublicPath(
+                        activeMs.slug || activeMs.manuscriptId || activeMs.id
+                      );
+                      setActiveMs(null);
+                      if (onNavigate) onNavigate(target);
+                      else window.location.assign(target);
+                    }}
+                    onToast={onToast}
+                  />
+                </div>
+              )}
 
               {(activeMs.manuscriptContent || activeMs.bodyText) && (
                 <div className="pt-3 border-t border-[#E5DFD3] space-y-2">

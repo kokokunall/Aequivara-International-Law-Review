@@ -282,10 +282,10 @@ export function HomePage() {
 
                 <h3 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0B192C] leading-[1.15]">
                   <a
-                    href={`/paper/${leadFeature.slug}`}
+                    href={`/research/${encodeURIComponent(leadFeature.slug)}`}
                     onClick={(e) => {
                       e.preventDefault();
-                      navigate(`/paper/${leadFeature.slug}`);
+                      navigate(`/research/${encodeURIComponent(leadFeature.slug)}`);
                     }}
                     className="hover:text-[#9C7932] editorial-transition"
                   >
@@ -307,7 +307,7 @@ export function HomePage() {
                 <div className="pt-4 flex flex-wrap items-center gap-5 text-xs font-semibold">
                   <button
                     type="button"
-                    onClick={() => navigate(`/paper/${leadFeature.slug}`)}
+                    onClick={() => navigate(`/research/${encodeURIComponent(leadFeature.slug)}`)}
                     className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] editorial-transition cursor-pointer"
                   >
                     <span>Read Full Paper</span>
@@ -370,10 +370,10 @@ export function HomePage() {
                       </div>
                       <h4 className="font-serif text-xl sm:text-2xl font-semibold text-[#0B192C]">
                         <a
-                          href={`/paper/${paper.slug}`}
+                          href={`/research/${encodeURIComponent(paper.slug)}`}
                           onClick={(e) => {
                             e.preventDefault();
-                            navigate(`/paper/${paper.slug}`);
+                            navigate(`/research/${encodeURIComponent(paper.slug)}`);
                           }}
                           className="hover:text-[#9C7932] editorial-transition"
                         >
@@ -418,10 +418,10 @@ export function HomePage() {
                     </div>
                     <h4 className="font-serif text-xl font-semibold text-[#0B192C]">
                       <a
-                        href={`/paper/${item.slug}`}
+                        href={`/research/${encodeURIComponent(item.slug)}`}
                         onClick={(e) => {
                           e.preventDefault();
-                          navigate(`/paper/${item.slug}`);
+                          navigate(`/research/${encodeURIComponent(item.slug)}`);
                         }}
                         className="hover:text-[#9C7932] editorial-transition"
                       >

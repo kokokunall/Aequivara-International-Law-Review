@@ -30,6 +30,7 @@ import {
   type ManuscriptAction,
 } from './founderPolicy';
 import { BRAND, type ContentType } from '../src/lib/constants';
+import { buildCertificateVerificationId, buildSeoSlug } from '../src/lib/publishingUtils';
 import { getSetting, setSetting } from './db';
 import { generateAndPersistManuscriptPdf } from './pdf';
 
@@ -967,17 +968,70 @@ export function createFounderRouter(): express.Router {
         generatedPdfError: string;
       } | null = null;
 
+      let publishedSlug: string | undefined =
+        typeof msData.slug === 'string' && msData.slug ? msData.slug : undefined;
+      let publishedCertId: string | undefined =
+        typeof msData.certificateVerificationId === 'string' && msData.certificateVerificationId
+          ? msData.certificateVerificationId
+          : undefined;
+
       if (actionRaw === 'publish') {
-        const slugBase = String(msData.title || 'manuscript')
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '')
-          .slice(0, 72);
-        const resolvedSlug = String(
-          msData.slug || `${slugBase || 'manuscript'}-${id.toLowerCase().slice(-8)}`
-        );
-        updatePayload.publishedAt = FieldValue.serverTimestamp();
+        const wasEverPublished = Boolean(msData.publishedAt);
+        const existingSlug = typeof msData.slug === 'string' ? msData.slug.trim() : '';
+        let resolvedSlug = existingSlug;
+
+        if (!wasEverPublished || !existingSlug) {
+          const baseSlug = buildSeoSlug(String(msData.title || 'research-paper'), 'research-paper');
+          const isSlugTaken = async (candidate: string): Promise<boolean> => {
+            const [msMatch, artMatch] = await Promise.all([
+              adminDb
+                .collection('manuscripts')
+                .where('status', '==', 'published')
+                .where('slug', '==', candidate)
+                .limit(5)
+                .get(),
+              adminDb
+                .collection('articles')
+                .where('status', '==', 'published')
+                .where('slug', '==', candidate)
+                .limit(5)
+                .get(),
+            ]);
+            if (msMatch.docs.some((d) => d.id !== id)) return true;
+            if (artMatch.docs.some((d) => d.id !== id && d.data().manuscriptId !== id)) return true;
+            return false;
+          };
+
+          if (!(await isSlugTaken(baseSlug))) {
+            resolvedSlug = baseSlug;
+          } else {
+            let uniqueFound = '';
+            for (let i = 2; i <= 25; i += 1) {
+              const suffix = `-${i}`;
+              const attempt = `${baseSlug.slice(0, Math.max(1, 130 - suffix.length)).replace(/-+$/g, '')}${suffix}`;
+              if (!(await isSlugTaken(attempt))) {
+                uniqueFound = attempt;
+                break;
+              }
+            }
+            resolvedSlug = uniqueFound || `${baseSlug}-${id.toLowerCase().slice(-8)}`;
+          }
+        }
+
+        const trackingIdForCert = String(msData.trackingId || msData.manuscriptId || id);
+        const certId =
+          typeof msData.certificateVerificationId === 'string' && msData.certificateVerificationId
+            ? msData.certificateVerificationId
+            : buildCertificateVerificationId(trackingIdForCert);
+
+        publishedSlug = resolvedSlug;
+        publishedCertId = certId;
+
+        if (!wasEverPublished) {
+          updatePayload.publishedAt = FieldValue.serverTimestamp();
+        }
         updatePayload.slug = resolvedSlug;
+        updatePayload.certificateVerificationId = certId;
 
         const writtenContent = String(msData.manuscriptContent || msData.bodyText || '').trim();
         if (writtenContent) {
@@ -1118,6 +1172,7 @@ export function createFounderRouter(): express.Router {
             manuscriptId: id,
             trackingId: String(msData.trackingId || msData.manuscriptId || id),
             slug: String(updatePayload.slug || msData.slug || id),
+            certificateVerificationId: publishedCertId || '',
             title: String(msData.title || ''),
             type:
               msData.contentType === 'legal_blog'
@@ -1128,6 +1183,7 @@ export function createFounderRouter(): express.Router {
             category: String(msData.category || 'Constitutional Law'),
             authorName: String(msData.authorName || ''),
             authorEmail: String(msData.authorEmail || ''),
+            coAuthors: String(msData.coAuthors || ''),
             institution: String(msData.institution || ''),
             keywords: String(msData.keywords || ''),
             abstract: String(msData.abstract || ''),
@@ -1151,7 +1207,10 @@ export function createFounderRouter(): express.Router {
           });
         } else {
           await existingArt.docs[0].ref.update({
+            slug: String(updatePayload.slug || msData.slug || id),
+            certificateVerificationId: publishedCertId || '',
             title: String(msData.title || ''),
+            coAuthors: String(msData.coAuthors || ''),
             abstract: String(msData.abstract || ''),
             keywords: String(msData.keywords || ''),
             manuscriptContent: String(msData.manuscriptContent || msData.bodyText || ''),
@@ -1167,7 +1226,7 @@ export function createFounderRouter(): express.Router {
                 }
               : {}),
             status: 'published',
-            publishedAt: FieldValue.serverTimestamp(),
+            ...(!msData.publishedAt ? { publishedAt: FieldValue.serverTimestamp() } : {}),
             updatedAt: FieldValue.serverTimestamp(),
           });
         }
@@ -1201,6 +1260,8 @@ export function createFounderRouter(): express.Router {
       res.json({
         message: `Manuscript updated (${transition.nextStatus}).`,
         status: transition.nextStatus,
+        ...(publishedSlug ? { slug: publishedSlug } : {}),
+        ...(publishedCertId ? { certificateVerificationId: publishedCertId } : {}),
       });
     } catch (err) {
       const formatted = formatAdminSdkError(err, 'updating manuscript');

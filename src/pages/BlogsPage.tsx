@@ -2,21 +2,23 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
-  Check,
   Clock,
-  Copy,
   PenSquare,
   Search,
-  Share2,
   User,
 } from 'lucide-react';
 import { BRAND } from '../lib/constants';
 import { getPublishedBlogBySlug, listPublishedBlogs } from '../lib/publishingService';
 import { BLOG_CATEGORIES, type BlogPost } from '../lib/publishingTypes';
-import { formatPublicationDate, getShareLinks } from '../lib/publishingUtils';
+import {
+  buildBlogPublicPath,
+  buildPublicArticleUrl,
+  formatPublicationDate,
+} from '../lib/publishingUtils';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
 import { FormattedManuscriptRenderer } from '../components/editorial/FormattedManuscriptRenderer';
+import { SocialShareBar } from '../components/publishing/SocialShareBar';
 
 export function BlogsPage() {
   const { navigate } = useApp();
@@ -30,7 +32,7 @@ export function BlogsPage() {
     applySeoMetadata({
       title: 'Daily Blogs & Legal Commentary',
       description: `Read daily legal commentary, policy essays, and analytical blogs published on ${BRAND.fullName}.`,
-      path: '/blogs',
+      path: '/daily-blogs',
     });
     let active = true;
     setLoading(true);
@@ -160,7 +162,7 @@ export function BlogsPage() {
           <div className="space-y-12">
             {/* Featured Hero Blog Card */}
             <article
-              onClick={() => navigate(`/blogs/${encodeURIComponent(featured.slug)}`)}
+              onClick={() => navigate(buildBlogPublicPath(featured.slug))}
               className="bg-white border border-[#E5DFD3] hover:border-[#0B192C] transition-colors grid grid-cols-1 lg:grid-cols-12 overflow-hidden cursor-pointer group"
             >
               <div className="lg:col-span-7 aspect-[16/10] lg:aspect-auto bg-[#0B192C] overflow-hidden">
@@ -221,7 +223,7 @@ export function BlogsPage() {
                 {rest.map((post) => (
                   <article
                     key={post.id}
-                    onClick={() => navigate(`/blogs/${encodeURIComponent(post.slug)}`)}
+                    onClick={() => navigate(buildBlogPublicPath(post.slug))}
                     className="bg-white border border-[#E5DFD3] hover:border-[#0B192C] transition-colors flex flex-col cursor-pointer group"
                   >
                     <div className="aspect-[16/10] bg-[#0B192C] overflow-hidden border-b border-[#E5DFD3]">
@@ -279,22 +281,28 @@ export function BlogDetailPage({ slug }: { slug: string }) {
   const [related, setRelated] = useState<BlogPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
+    setPost(null);
     getPublishedBlogBySlug(slug)
       .then((item) => {
         if (!active) return;
         if (!item) {
           setError('This daily blog post was not found or is not published.');
+          applySeoMetadata({
+            title: 'Blog Post Not Found',
+            description: 'The requested daily blog post is unavailable or has not been published.',
+            path: buildBlogPublicPath(slug),
+            noIndex: true,
+          });
           return;
         }
         setPost(item);
-        const canonicalPath = `/blogs/${item.slug}`;
-        const canonicalUrl = `https://aequivara-international-law-review.vercel.app${canonicalPath}`;
+        const canonicalPath = buildBlogPublicPath(item.slug);
+        const canonicalUrl = buildPublicArticleUrl('blog', item.slug);
         const blogJsonLd: Record<string, unknown> = {
           '@context': 'https://schema.org',
           '@type': 'BlogPosting',
@@ -318,7 +326,7 @@ export function BlogDetailPage({ slug }: { slug: string }) {
         }
         applySeoMetadata({
           title: item.title,
-          description: item.intro.slice(0, 160),
+          description: (item.intro || item.subtitle || item.title).slice(0, 160),
           path: canonicalPath,
           type: 'article',
           ogImage: item.featuredImageUrl || undefined,
@@ -330,7 +338,14 @@ export function BlogDetailPage({ slug }: { slug: string }) {
         });
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Unable to load blog post.');
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Unable to load blog post.');
+        applySeoMetadata({
+          title: 'Blog Post Not Found',
+          description: 'This daily blog post is unavailable or not yet published.',
+          path: buildBlogPublicPath(slug),
+          noIndex: true,
+        });
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -355,7 +370,7 @@ export function BlogDetailPage({ slug }: { slug: string }) {
         <p className="text-sm text-[#5B6676]">{error || 'This post could not be located.'}</p>
         <button
           type="button"
-          onClick={() => navigate('/blogs')}
+          onClick={() => navigate('/daily-blogs')}
           className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
         >
           Back to Daily Blogs
@@ -364,22 +379,14 @@ export function BlogDetailPage({ slug }: { slug: string }) {
     );
   }
 
-  const shareUrl = `${window.location.origin}/#/blogs/${encodeURIComponent(post.slug)}`;
-  const shareLinks = getShareLinks(post.title, shareUrl);
-
-  const handleCopyLink = () => {
-    navigator.clipboard?.writeText(shareUrl);
-    setCopied(true);
-    showNotice('success', 'Blog link copied to clipboard.');
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const shareUrl = buildPublicArticleUrl('blog', post.slug);
 
   return (
     <div className="bg-[#FAF8F3]">
       <article className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
         <button
           type="button"
-          onClick={() => navigate('/blogs')}
+          onClick={() => navigate('/daily-blogs')}
           className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5B6676] hover:text-[#0B192C] cursor-pointer"
         >
           <ArrowLeft size={14} />
@@ -388,6 +395,9 @@ export function BlogDetailPage({ slug }: { slug: string }) {
 
         {/* Headline Block */}
         <header className="space-y-4 text-center max-w-3xl mx-auto">
+          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#5B6676]">
+            {BRAND.fullName} · Daily Blogs
+          </div>
           <div className="inline-flex flex-wrap items-center justify-center gap-2 text-xs font-mono uppercase tracking-[0.18em] text-[#8C6D2E]">
             <span>{post.category}</span>
             <span>·</span>
@@ -450,46 +460,14 @@ export function BlogDetailPage({ slug }: { slug: string }) {
           )}
 
           {/* Share Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-6 border-t border-[#E5DFD3]">
-            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-[0.14em] text-[#5B6676]">
-              <Share2 size={14} className="text-[#8C6D2E]" />
-              <span>Share this Essay</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
-              >
-                {copied ? <Check size={12} /> : <Copy size={12} />}
-                <span>{copied ? 'Copied' : 'Copy Link'}</span>
-              </button>
-              <a
-                href={shareLinks.linkedin}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-1.5 text-xs font-medium border border-[#D8D0C1] text-[#0B192C] hover:bg-[#FAF8F3]"
-              >
-                LinkedIn
-              </a>
-              <a
-                href={shareLinks.twitter}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-1.5 text-xs font-medium border border-[#D8D0C1] text-[#0B192C] hover:bg-[#FAF8F3]"
-              >
-                X / Twitter
-              </a>
-              <a
-                href={shareLinks.whatsapp}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-1.5 text-xs font-medium border border-[#D8D0C1] text-[#0B192C] hover:bg-[#FAF8F3]"
-              >
-                WhatsApp
-              </a>
-            </div>
-          </div>
+          <SocialShareBar
+            title={post.title}
+            description={post.intro}
+            url={shareUrl}
+            label="Share this Essay"
+            accent="navy"
+            onToast={showNotice}
+          />
 
           {/* Author Profile Card */}
           <div className="bg-[#FAF8F3] border border-[#E5DFD3] p-6 flex items-start gap-4">
@@ -519,7 +497,7 @@ export function BlogDetailPage({ slug }: { slug: string }) {
             <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">Related Daily Blogs</h2>
             <button
               type="button"
-              onClick={() => navigate('/blogs')}
+              onClick={() => navigate('/daily-blogs')}
               className="text-xs font-semibold text-[#0B192C] underline underline-offset-4 cursor-pointer"
             >
               View All
@@ -529,7 +507,7 @@ export function BlogDetailPage({ slug }: { slug: string }) {
             {related.map((item) => (
               <article
                 key={item.id}
-                onClick={() => navigate(`/blogs/${encodeURIComponent(item.slug)}`)}
+                onClick={() => navigate(buildBlogPublicPath(item.slug))}
                 className="bg-white border border-[#E5DFD3] hover:border-[#0B192C] p-5 space-y-2.5 cursor-pointer"
               >
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#8C6D2E]">

@@ -36,6 +36,7 @@ export interface PaperSummary {
   id: number;
   tracking_id: string;
   slug: string;
+  certificate_verification_id?: string;
   author_name: string;
   author_affiliation: string;
   author_bio?: string;

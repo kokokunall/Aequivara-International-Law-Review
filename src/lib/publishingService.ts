@@ -36,12 +36,55 @@ import {
   buildContentSlug,
   buildNewsId,
   buildNewsImageStoragePath,
+  buildSeoSlug,
   sanitizeExternalUrl,
   sanitizeHttpsImageUrl,
   validateBlogInput,
   validateFeaturedImageFile,
   validateLegalNewsInput,
 } from './publishingUtils';
+
+/**
+ * Checks Firestore for an existing published document using the candidate slug
+ * (excluding the current document ID) and appends -2, -3, ... to prevent duplicates.
+ */
+async function ensureUniquePublishedSlug(
+  collectionName: 'blogs' | 'legalNews',
+  title: string,
+  excludeId: string
+): Promise<string> {
+  const base = buildSeoSlug(title, collectionName === 'blogs' ? 'blog' : 'legal-news');
+  const colRef = collection(db, collectionName);
+
+  const isTaken = async (candidate: string): Promise<boolean> => {
+    try {
+      const q = query(
+        colRef,
+        where('status', '==', 'published'),
+        where('slug', '==', candidate),
+        limit(5)
+      );
+      const snap = await getDocs(q);
+      return snap.docs.some((d) => d.id !== excludeId);
+    } catch {
+      return false;
+    }
+  };
+
+  if (!(await isTaken(base))) {
+    return base;
+  }
+
+  for (let i = 2; i <= 25; i += 1) {
+    const suffix = `-${i}`;
+    const attempt = `${base.slice(0, Math.max(1, 130 - suffix.length)).replace(/-+$/g, '')}${suffix}`;
+    if (!(await isTaken(attempt))) {
+      return attempt;
+    }
+  }
+
+  return buildContentSlug(title, excludeId);
+}
 
 function toIso(val: unknown): string {
   if (!val) return '';
@@ -270,6 +313,8 @@ export async function saveBlogPost(params: {
   authorUid: string;
   authorEmail: string;
   existingId?: string;
+  existingSlug?: string;
+  existingStatus?: BlogStatus;
   existingCreatedAt?: string;
   existingPublishedAt?: string | null;
   status: BlogStatus;
@@ -280,7 +325,20 @@ export async function saveBlogPost(params: {
 
   const blogId = params.existingId || buildBlogId();
   const title = params.input.title.trim() || 'Untitled Blog Draft';
-  const slug = buildContentSlug(title, blogId);
+  const wasEverPublished =
+    Boolean(params.existingPublishedAt) || params.existingStatus === 'published';
+
+  // Preserve the permanent URL whenever an already-published blog is edited or saved.
+  // Only assign the final unique SEO slug when publishing for the first time.
+  let slug: string;
+  if (wasEverPublished && params.existingSlug) {
+    slug = params.existingSlug;
+  } else if (params.status === 'published') {
+    slug = await ensureUniquePublishedSlug('blogs', title, blogId);
+  } else {
+    slug = params.existingSlug || buildContentSlug(title, blogId);
+  }
+
   const docRef = doc(db, 'blogs', blogId);
 
   try {
@@ -415,10 +473,17 @@ export async function getPublishedBlogBySlug(slug: string): Promise<BlogPost | n
     if (!snap.empty) {
       return mapBlogDoc(snap.docs[0].id, snap.docs[0].data());
     }
-    // Fallback by direct document ID
-    const direct = await getDoc(doc(db, 'blogs', slug));
-    if (direct.exists() && direct.data().status === 'published') {
-      return mapBlogDoc(direct.id, direct.data());
+    // Fallback by direct document ID only when slug matches document ID format.
+    // Non-existent or draft IDs return permission-denied under Firestore security rules; treat as not found.
+    if (/^AILR-BLG-/i.test(slug)) {
+      try {
+        const direct = await getDoc(doc(db, 'blogs', slug));
+        if (direct.exists() && direct.data().status === 'published') {
+          return mapBlogDoc(direct.id, direct.data());
+        }
+      } catch {
+        return null;
+      }
     }
     return null;
   } catch (err) {
@@ -436,16 +501,40 @@ export async function listAllBlogsForFounder(maxCount = 100): Promise<BlogPost[]
   }
 }
 
-export async function updateBlogStatus(blogId: string, status: BlogStatus): Promise<void> {
+export async function updateBlogStatus(
+  blogId: string,
+  status: BlogStatus
+): Promise<{ slug: string }> {
   try {
+    const docRef = doc(db, 'blogs', blogId);
+    const snap = await getDoc(docRef);
+    const existingData = snap.exists() ? snap.data() : null;
+    const existingSlug =
+      typeof existingData?.slug === 'string' ? existingData.slug : '';
+    const existingPublishedAt = existingData?.publishedAt || null;
+    const existingTitle =
+      typeof existingData?.title === 'string' ? existingData.title : 'blog';
+
     const payload: Record<string, unknown> = {
       status,
       updatedAt: serverTimestamp(),
     };
+    let resolvedSlug = existingSlug;
+
     if (status === 'published') {
-      payload.publishedAt = serverTimestamp();
+      // Preserve original permanent URL and original publication timestamp if republished.
+      if (!existingPublishedAt) {
+        resolvedSlug = await ensureUniquePublishedSlug('blogs', existingTitle, blogId);
+        payload.slug = resolvedSlug;
+        payload.publishedAt = serverTimestamp();
+      } else {
+        resolvedSlug = existingSlug || (await ensureUniquePublishedSlug('blogs', existingTitle, blogId));
+        if (!existingSlug) payload.slug = resolvedSlug;
+      }
     }
-    await updateDoc(doc(db, 'blogs', blogId), payload);
+
+    await updateDoc(docRef, payload);
+    return { slug: resolvedSlug };
   } catch (err) {
     throw logAndFormatFirestoreError(
       err,
@@ -476,6 +565,8 @@ export async function saveLegalNewsItem(params: {
   authorUid: string;
   authorEmail: string;
   existingId?: string;
+  existingSlug?: string;
+  existingStatus?: NewsStatus;
   existingCreatedAt?: string;
   existingPublishedAt?: string | null;
   status: NewsStatus;
@@ -486,7 +577,20 @@ export async function saveLegalNewsItem(params: {
 
   const newsId = params.existingId || buildNewsId();
   const headline = params.input.headline.trim() || 'Untitled Legal News Draft';
-  const slug = buildContentSlug(headline, newsId);
+  const wasEverPublished =
+    Boolean(params.existingPublishedAt) || params.existingStatus === 'published';
+
+  // Preserve the permanent URL whenever an already-published news story is edited or saved.
+  // Only assign the final unique SEO slug when publishing for the first time.
+  let slug: string;
+  if (wasEverPublished && params.existingSlug) {
+    slug = params.existingSlug;
+  } else if (params.status === 'published') {
+    slug = await ensureUniquePublishedSlug('legalNews', headline, newsId);
+  } else {
+    slug = params.existingSlug || buildContentSlug(headline, newsId);
+  }
+
   const docRef = doc(db, 'legalNews', newsId);
 
   try {
@@ -634,9 +738,17 @@ export async function getPublishedNewsBySlug(slug: string): Promise<LegalNewsIte
     if (!snap.empty) {
       return mapNewsDoc(snap.docs[0].id, snap.docs[0].data());
     }
-    const direct = await getDoc(doc(db, 'legalNews', slug));
-    if (direct.exists() && direct.data().status === 'published') {
-      return mapNewsDoc(direct.id, direct.data());
+    // Fallback by direct document ID only when slug matches document ID format.
+    // Non-existent or draft IDs return permission-denied under Firestore security rules; treat as not found.
+    if (/^AILR-NWS-/i.test(slug)) {
+      try {
+        const direct = await getDoc(doc(db, 'legalNews', slug));
+        if (direct.exists() && direct.data().status === 'published') {
+          return mapNewsDoc(direct.id, direct.data());
+        }
+      } catch {
+        return null;
+      }
     }
     return null;
   } catch (err) {
@@ -659,16 +771,40 @@ export async function listAllNewsForFounder(maxCount = 100): Promise<LegalNewsIt
   }
 }
 
-export async function updateNewsStatus(newsId: string, status: NewsStatus): Promise<void> {
+export async function updateNewsStatus(
+  newsId: string,
+  status: NewsStatus
+): Promise<{ slug: string }> {
   try {
+    const docRef = doc(db, 'legalNews', newsId);
+    const snap = await getDoc(docRef);
+    const existingData = snap.exists() ? snap.data() : null;
+    const existingSlug =
+      typeof existingData?.slug === 'string' ? existingData.slug : '';
+    const existingPublishedAt = existingData?.publishedAt || null;
+    const existingHeadline =
+      typeof existingData?.headline === 'string' ? existingData.headline : 'legal-news';
+
     const payload: Record<string, unknown> = {
       status,
       updatedAt: serverTimestamp(),
     };
+    let resolvedSlug = existingSlug;
+
     if (status === 'published') {
-      payload.publishedAt = serverTimestamp();
+      // Preserve original permanent URL and original publication timestamp if republished.
+      if (!existingPublishedAt) {
+        resolvedSlug = await ensureUniquePublishedSlug('legalNews', existingHeadline, newsId);
+        payload.slug = resolvedSlug;
+        payload.publishedAt = serverTimestamp();
+      } else {
+        resolvedSlug = existingSlug || (await ensureUniquePublishedSlug('legalNews', existingHeadline, newsId));
+        if (!existingSlug) payload.slug = resolvedSlug;
+      }
     }
-    await updateDoc(doc(db, 'legalNews', newsId), payload);
+
+    await updateDoc(docRef, payload);
+    return { slug: resolvedSlug };
   } catch (err) {
     throw logAndFormatFirestoreError(
       err,

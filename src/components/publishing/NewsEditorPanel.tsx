@@ -126,6 +126,8 @@ export function NewsEditorPanel({
         authorUid,
         authorEmail,
         existingId: editingNews ? editingNews.id : undefined,
+        existingSlug: editingNews?.slug,
+        existingStatus: editingNews?.status,
         existingCreatedAt: editingNews?.createdAt,
         existingPublishedAt: editingNews?.publishedAt,
         status: targetStatus,

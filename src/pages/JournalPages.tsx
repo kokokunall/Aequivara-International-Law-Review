@@ -27,6 +27,12 @@ import {
   type AcademicPdfInput,
 } from '../lib/academicPdf';
 import { ManuscriptPdfViewer } from '../components/editorial/ManuscriptPdfViewer';
+import { SocialShareBar } from '../components/publishing/SocialShareBar';
+import {
+  buildCertificateVerificationId,
+  buildPublicResearchUrl,
+  buildResearchPublicPath,
+} from '../lib/publishingUtils';
 
 export function CurrentIssuePage() {
   const { bootstrap, navigate } = useApp();
@@ -128,10 +134,10 @@ export function CurrentIssuePage() {
                     </div>
                     <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
                       <a
-                        href={`/paper/${paper.slug}`}
+                        href={buildResearchPublicPath(paper.slug)}
                         onClick={(e) => {
                           e.preventDefault();
-                          navigate(`/paper/${paper.slug}`);
+                          navigate(buildResearchPublicPath(paper.slug));
                         }}
                         className="hover:text-[#9C7932] transition-colors"
                       >
@@ -146,7 +152,7 @@ export function CurrentIssuePage() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => navigate(`/paper/${paper.slug}`)}
+                        onClick={() => navigate(buildResearchPublicPath(paper.slug))}
                         className="font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
                       >
                         Read Full Paper &amp; Download PDF
@@ -668,10 +674,10 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
               </div>
               <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C]">
                 <a
-                  href={`/paper/${paper.slug}`}
+                  href={buildResearchPublicPath(paper.slug)}
                   onClick={(e) => {
                     e.preventDefault();
-                    navigate(`/paper/${paper.slug}`);
+                    navigate(buildResearchPublicPath(paper.slug));
                   }}
                   className="hover:text-[#9C7932] transition-colors"
                 >
@@ -687,7 +693,7 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
                 </div>
                 <button
                   type="button"
-                  onClick={() => navigate(`/paper/${paper.slug}`)}
+                  onClick={() => navigate(buildResearchPublicPath(paper.slug))}
                   className="font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
                 >
                   Read Paper &amp; PDF
@@ -724,8 +730,8 @@ export function PaperDetailPage({ slug }: { slug: string }) {
     const applyPaper = (resolved: PaperSummary) => {
       setPaper(resolved);
       const pubDate = resolved.published_at ? resolved.published_at.slice(0, 10) : '';
-      const canonicalPath = `/paper/${resolved.slug}`;
-      const canonicalUrl = `https://aequivara-international-law-review.vercel.app${canonicalPath}`;
+      const canonicalPath = buildResearchPublicPath(resolved.slug);
+      const canonicalUrl = buildPublicResearchUrl(resolved.slug);
       const authors = [resolved.author_name, ...(resolved.co_authors || [])].filter(Boolean);
       const schemaType =
         resolved.content_type === 'legal_blog' ? 'BlogPosting' : 'ScholarlyArticle';
@@ -785,39 +791,58 @@ export function PaperDetailPage({ slug }: { slug: string }) {
       });
     };
 
+    const applyMissingPaperSeo = () => {
+      applySeoMetadata({
+        title: 'Publication Not Found',
+        description: `The requested research paper is unavailable or has not been published on ${BRAND.fullName}.`,
+        path: '/research',
+        noIndex: true,
+      });
+    };
+
     const localMatch = bootstrap?.publishedPapers.find(
       (p) => p.slug === slug || p.tracking_id === slug
     );
 
-    if (bootstrap?.isStaticFallback) {
-      if (localMatch) {
-        applyPaper(localMatch);
+    const resolveFromFirestoreThenLegacy = async () => {
+      try {
+        const ms = await fetchPublishedManuscriptBySlugOrId(slug);
+        if (!active) return;
+        if (ms) {
+          const currentIssue =
+            bootstrap?.issues.find((i) => i.is_current === 1) || bootstrap?.issues[0] || null;
+          applyPaper(mapPublishedManuscriptToPaperSummary(ms, currentIssue));
+          setLoading(false);
+          return;
+        }
+      } catch {
+        // Fall through cleanly to legacy check / not-found handling
+      }
+
+      if (!active) return;
+      if (!bootstrap || bootstrap.isStaticFallback) {
+        applyMissingPaperSeo();
+        setError('Published paper not found.');
         setLoading(false);
         return;
       }
-      fetchPublishedManuscriptBySlugOrId(slug)
-        .then((ms) => {
-          if (!active) return;
-          if (ms) {
-            const currentIssue =
-              bootstrap.issues.find((i) => i.is_current === 1) || bootstrap.issues[0] || null;
-            applyPaper(mapPublishedManuscriptToPaperSummary(ms, currentIssue));
-          } else {
-            setError('Published paper not found.');
-          }
-        })
-        .catch(() => {
-          if (active) setError('Published paper not found.');
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-      return () => {
-        active = false;
-      };
-    }
 
-    if (localMatch && localMatch.source === 'firestore') {
+      try {
+        const res = await apiRequest<{ paper: PaperSummary }>(
+          `/api/public/papers/${encodeURIComponent(slug)}`
+        );
+        if (!active) return;
+        applyPaper(res.paper);
+      } catch (err) {
+        if (!active) return;
+        applyMissingPaperSeo();
+        setError(err instanceof Error ? err.message : 'Published paper not found.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    if (localMatch) {
       applyPaper(localMatch);
       setLoading(false);
       return () => {
@@ -825,37 +850,14 @@ export function PaperDetailPage({ slug }: { slug: string }) {
       };
     }
 
-    apiRequest<{ paper: PaperSummary }>(`/api/public/papers/${encodeURIComponent(slug)}`)
-      .then((res) => {
-        if (!active) return;
-        applyPaper(res.paper);
-        setLoading(false);
-      })
-      .catch(async (err) => {
-        if (!active) return;
-        if (localMatch) {
-          applyPaper(localMatch);
-          setLoading(false);
-          return;
-        }
-        try {
-          const ms = await fetchPublishedManuscriptBySlugOrId(slug);
-          if (!active) return;
-          if (ms) {
-            const currentIssue =
-              bootstrap?.issues.find((i) => i.is_current === 1) || bootstrap?.issues[0] || null;
-            applyPaper(mapPublishedManuscriptToPaperSummary(ms, currentIssue));
-          } else {
-            setError(err instanceof Error ? err.message : 'Published paper not found.');
-          }
-        } catch {
-          if (active) {
-            setError(err instanceof Error ? err.message : 'Published paper not found.');
-          }
-        } finally {
-          if (active) setLoading(false);
-        }
-      });
+    if (!bootstrap) {
+      // Wait for bootstrap to populate localMatch/isStaticFallback so we don't fire duplicate requests
+      return () => {
+        active = false;
+      };
+    }
+
+    void resolveFromFirestoreThenLegacy();
     return () => {
       active = false;
     };
@@ -901,7 +903,7 @@ export function PaperDetailPage({ slug }: { slug: string }) {
     const expectedHash = computeManuscriptPdfHash(pdfInput);
     const serverCandidateUrl =
       paper.source === 'firestore'
-        ? paper.generated_pdf_url || `/api/public/manuscripts/${encodeURIComponent(paper.tracking_id)}/pdf`
+        ? paper.generated_pdf_url || null
         : `/api/public/papers/${encodeURIComponent(paper.slug)}/formatted-pdf?inline=1`;
 
     // If publishing previously recorded a PDF generation error and user hasn't retried yet, surface the error cleanly
@@ -997,6 +999,11 @@ export function PaperDetailPage({ slug }: { slug: string }) {
   }
 
   const pubYear = paper.published_at ? new Date(paper.published_at).getFullYear() : 2026;
+  const pubDateFormatted = paper.published_at ? paper.published_at.slice(0, 10) : '';
+  const publicPaperUrl = buildPublicResearchUrl(paper.slug);
+  const certificateVerificationId =
+    paper.certificate_verification_id ||
+    buildCertificateVerificationId(paper.tracking_id || paper.slug);
   const citations = generateAcademicCitations({
     authorName: paper.author_name,
     coAuthors: paper.co_authors,
@@ -1005,7 +1012,7 @@ export function PaperDetailPage({ slug }: { slug: string }) {
     issueNumber: paper.issue_number,
     year: pubYear,
     contentType: paper.content_type,
-    url: `${window.location.origin}/paper/${paper.slug}`,
+    url: publicPaperUrl,
   });
 
   const copyCitation = (label: string, text: string) => {
@@ -1050,13 +1057,15 @@ export function PaperDetailPage({ slug }: { slug: string }) {
               </div>
             </div>
           </div>
-          <div className="text-right text-xs font-mono text-[#5B6676] tabular-nums">
+          <div className="text-right text-xs font-mono text-[#5B6676] tabular-nums space-y-0.5">
             <div>
               {paper.volume && paper.issue_number
                 ? `Volume ${paper.volume}, Issue ${paper.issue_number}`
                 : 'Online Publication'}
             </div>
+            {pubDateFormatted && <div>Published: {pubDateFormatted}</div>}
             <div>Tracking ID: {paper.tracking_id}</div>
+            <div>Verification ID: {certificateVerificationId}</div>
           </div>
         </div>
 
@@ -1290,6 +1299,16 @@ export function PaperDetailPage({ slug }: { slug: string }) {
               </button>
             </div>
           </aside>
+        </div>
+
+        <div className="no-print">
+          <SocialShareBar
+            title={paper.title}
+            description={paper.abstract}
+            url={publicPaperUrl}
+            label="Share Research Paper"
+            onToast={showNotice}
+          />
         </div>
         </div>
       </div>

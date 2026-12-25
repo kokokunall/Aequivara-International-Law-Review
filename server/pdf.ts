@@ -237,7 +237,7 @@ export async function buildFormattedJournalPdf(input: FormattedPdfInput): Promis
     input.volume && input.issueNumber
       ? `Volume ${input.volume}, Issue ${input.issueNumber}`
       : 'Online Academic Publication';
-  const paperUrl = `${input.baseUrl.replace(/\/+$/, '')}/paper/${input.slug}`;
+  const paperUrl = `${input.baseUrl.replace(/\/+$/, '')}/research/${encodeURIComponent(input.slug)}`;
   const citations = generateAcademicCitations({
     authorName: input.authorName,
     coAuthors: input.coAuthors,

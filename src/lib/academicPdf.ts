@@ -565,7 +565,7 @@ export async function generateManuscriptPdfBytes(
   const contentHash = computeManuscriptPdfHash(input);
   const editorialEmail = input.editorialEmail || BRAND.defaultEditorialEmail;
   const baseUrl = (input.baseUrl || 'https://aequivara.org').replace(/\/+$/, '');
-  const paperUrl = `${baseUrl}/paper/${encodeURIComponent(input.slug || input.trackingId)}`;
+  const paperUrl = `${baseUrl}/research/${encodeURIComponent(input.slug || input.trackingId)}`;
 
   pdfDoc.setTitle(sanitizeSingleLine(`${input.title} - ${BRAND.fullName}`));
   pdfDoc.setAuthor(sanitizeSingleLine([input.authorName, ...(input.coAuthors || [])].join(', ')));

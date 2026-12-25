@@ -3,6 +3,7 @@ import { Download, Printer, X } from 'lucide-react';
 import { BRAND } from '../lib/constants';
 import type { JournalIssue, PaperSummary } from '../lib/api';
 import { downloadCertificatePdf, formatCertificateDate } from '../lib/certificatePdf';
+import { buildCertificateVerificationId } from '../lib/publishingUtils';
 
 const LOGO_BASE = (() => {
   const base = import.meta.env.BASE_URL || './';
@@ -287,13 +288,22 @@ export function PublicationCertificateModal({
               </div>
 
               {/* Publication Credentials Strip (NO ISSN) */}
-              <div className="bg-[#FAF8F3] border-y border-[#C8A45D] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E5DFD3] py-3.5 px-2">
+              <div className="bg-[#FAF8F3] border-y border-[#C8A45D] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E5DFD3] py-3.5 px-2">
                 <div className="py-2 sm:py-0 px-3">
                   <div className="text-[10px] font-sans uppercase tracking-[0.16em] text-[#9C7932] font-semibold">
                     Tracking ID
                   </div>
                   <div className="font-mono text-xs sm:text-sm font-semibold text-[#0B192C] mt-1 tabular-nums break-all">
                     {paper.tracking_id || 'Published Record'}
+                  </div>
+                </div>
+                <div className="py-2 sm:py-0 px-3">
+                  <div className="text-[10px] font-sans uppercase tracking-[0.16em] text-[#9C7932] font-semibold">
+                    Verification ID
+                  </div>
+                  <div className="font-mono text-[11px] sm:text-xs font-semibold text-[#0B192C] mt-1 tabular-nums break-all">
+                    {paper.certificate_verification_id ||
+                      buildCertificateVerificationId(paper.tracking_id || paper.slug)}
                   </div>
                 </div>
                 <div className="py-2 sm:py-0 px-3">

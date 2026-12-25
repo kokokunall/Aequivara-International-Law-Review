@@ -45,6 +45,18 @@
       "destination": "/google98c0fae0398c66e4.html"
     },
     {
+      "source": "/research/:slug",
+      "destination": "/api/article-meta?type=research&slug=:slug"
+    },
+    {
+      "source": "/daily-blogs/:slug",
+      "destination": "/api/article-meta?type=blog&slug=:slug"
+    },
+    {
+      "source": "/legal-news/:slug",
+      "destination": "/api/article-meta?type=news&slug=:slug"
+    },
+    {
       "source": "/((?!api/|sitemap\\.xml$|robots\\.txt$|google98c0fae0398c66e4\\.html$|assets/).*)",
       "destination": "/index.html"
     }

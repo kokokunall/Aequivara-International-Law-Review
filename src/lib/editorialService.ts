@@ -67,6 +67,7 @@ import {
   validateStructuredCvApplicationInput,
   validateTextManuscriptInput,
 } from './editorialUtils';
+import { buildCertificateVerificationId, buildSeoSlug } from './publishingUtils';
 import { auth, db, storage } from './firebase';
 import {
   formatWorkspaceFirebaseError,
@@ -117,6 +118,10 @@ function mapManuscriptDoc(id: string, data: DocumentData): FirestoreManuscript {
       typeof data.slug === 'string' && data.slug
         ? data.slug
         : buildManuscriptSlug(title, manuscriptId),
+    certificateVerificationId:
+      typeof data.certificateVerificationId === 'string' && data.certificateVerificationId
+        ? data.certificateVerificationId
+        : undefined,
     authorUid: typeof data.authorUid === 'string' ? data.authorUid : '',
     authorName: typeof data.authorName === 'string' ? data.authorName : '',
     authorEmail: typeof data.authorEmail === 'string' ? data.authorEmail : '',
@@ -845,11 +850,14 @@ export function mapPublishedManuscriptToPaperSummary(
   const publishedAt = ms.publishedAt || ms.decisionAt || ms.updatedAt || ms.submittedAt || null;
   const trackingId = ms.trackingId || ms.manuscriptId || ms.id;
   const slug = ms.slug || buildManuscriptSlug(ms.title, trackingId);
+  const certificateVerificationId =
+    ms.certificateVerificationId || buildCertificateVerificationId(trackingId);
 
   return {
     id: numericId,
     tracking_id: trackingId,
     slug,
+    certificate_verification_id: certificateVerificationId,
     author_name: ms.authorName || 'Author',
     author_affiliation: ms.institution || '',
     author_bio: ms.authorBio || '',
@@ -915,16 +923,83 @@ export function subscribePublishedManuscripts(
   );
 }
 
+/**
+ * Checks published manuscripts and published articles for slug collisions and appends
+ * -2, -3, ... so every published research paper receives a unique permanent SEO URL.
+ */
+async function ensureUniquePublishedManuscriptSlug(
+  title: string,
+  excludeId: string
+): Promise<string> {
+  const base = buildSeoSlug(title, 'research-paper');
+  const isTaken = async (candidate: string): Promise<boolean> => {
+    for (const colName of ['manuscripts', 'articles'] as const) {
+      try {
+        const q = query(
+          collection(db, colName),
+          where('status', '==', 'published'),
+          where('slug', '==', candidate),
+          limit(5)
+        );
+        const snap = await getDocs(q);
+        if (
+          snap.docs.some((d) => {
+            const data = d.data();
+            return d.id !== excludeId && data.manuscriptId !== excludeId;
+          })
+        ) {
+          return true;
+        }
+      } catch {
+        // Continue cleanly if a query cannot run
+      }
+    }
+    return false;
+  };
+
+  if (!(await isTaken(base))) return base;
+
+  for (let i = 2; i <= 25; i += 1) {
+    const suffix = `-${i}`;
+    const attempt = `${base.slice(0, Math.max(1, 130 - suffix.length)).replace(/-+$/g, '')}${suffix}`;
+    if (!(await isTaken(attempt))) return attempt;
+  }
+
+  return buildManuscriptSlug(title, excludeId);
+}
+
 export async function fetchPublishedManuscriptBySlugOrId(
   slugOrId: string
 ): Promise<FirestoreManuscript | null> {
   const target = slugOrId.trim();
   if (!target) return null;
   try {
-    const directSnap = await getDoc(doc(db, 'manuscripts', target)).catch(() => null);
-    if (directSnap && directSnap.exists() && directSnap.data().status === 'published') {
-      return mapManuscriptDoc(directSnap.id, directSnap.data());
+    // 1) Fast indexed slug query strictly scoped to status == 'published'
+    const slugQuery = query(
+      collection(db, 'manuscripts'),
+      where('status', '==', 'published'),
+      where('slug', '==', target),
+      limit(1)
+    );
+    const slugSnap = await getDocs(slugQuery);
+    if (!slugSnap.empty) {
+      return mapManuscriptDoc(slugSnap.docs[0].id, slugSnap.docs[0].data());
     }
+
+    // 2) Fallback by direct document ID only when target resembles an AILR manuscript ID
+    // (avoids Firestore permission-denied console errors on nonexistent or draft SEO slugs)
+    if (/^AILR-/i.test(target)) {
+      try {
+        const directSnap = await getDoc(doc(db, 'manuscripts', target));
+        if (directSnap.exists() && directSnap.data().status === 'published') {
+          return mapManuscriptDoc(directSnap.id, directSnap.data());
+        }
+      } catch {
+        // Ignore permission-denied on missing/unpublished IDs
+      }
+    }
+
+    // 3) Fallback scan across published records for trackingId/manuscriptId matches
     const q = query(collection(db, 'manuscripts'), where('status', '==', 'published'), limit(100));
     const snap = await getDocs(q);
     for (const d of snap.docs) {
@@ -973,7 +1048,7 @@ export async function updateFounderManuscriptViaFirestore(params: {
   internalNote?: string;
   actorUid: string;
   actorEmail: string;
-}): Promise<{ status: string }> {
+}): Promise<{ status: string; slug?: string; certificateVerificationId?: string }> {
   const statusMap: Record<string, string | null> = {
     review: 'under_review',
     assign_editor: 'under_review',
@@ -1018,12 +1093,39 @@ export async function updateFounderManuscriptViaFirestore(params: {
       generatedPdfError: string;
     } | null = null;
 
+    let resolvedSlugForReturn: string | undefined =
+      typeof prevData.slug === 'string' && prevData.slug ? prevData.slug : undefined;
+    let resolvedCertIdForReturn: string | undefined =
+      typeof prevData.certificateVerificationId === 'string' && prevData.certificateVerificationId
+        ? prevData.certificateVerificationId
+        : undefined;
+
     if (params.action === 'publish') {
-      const resolvedSlug = String(
-        prevData.slug || buildManuscriptSlug(params.title, params.manuscriptId)
-      );
-      patch.publishedAt = serverTimestamp();
+      const wasEverPublished = Boolean(prevData.publishedAt);
+      const existingSlug = typeof prevData.slug === 'string' ? prevData.slug.trim() : '';
+      // Preserve the exact permanent URL if this manuscript was already published before;
+      // otherwise generate a clean unique SEO slug from the title on first publication.
+      const resolvedSlug =
+        wasEverPublished && existingSlug
+          ? existingSlug
+          : await ensureUniquePublishedManuscriptSlug(
+              String(prevData.title || params.title || 'research-paper'),
+              params.manuscriptId
+            );
+      const trackingIdForCert = String(prevData.trackingId || prevData.manuscriptId || params.manuscriptId);
+      const certificateVerificationId =
+        typeof prevData.certificateVerificationId === 'string' && prevData.certificateVerificationId
+          ? prevData.certificateVerificationId
+          : buildCertificateVerificationId(trackingIdForCert);
+
+      resolvedSlugForReturn = resolvedSlug;
+      resolvedCertIdForReturn = certificateVerificationId;
+
+      if (!wasEverPublished) {
+        patch.publishedAt = serverTimestamp();
+      }
       patch.slug = resolvedSlug;
+      patch.certificateVerificationId = certificateVerificationId;
 
       const writtenContent = String(prevData.manuscriptContent || prevData.bodyText || '').trim();
       if (writtenContent) {
@@ -1116,6 +1218,7 @@ export async function updateFounderManuscriptViaFirestore(params: {
           manuscriptId: params.manuscriptId,
           trackingId: String(prevData.trackingId || params.manuscriptId),
           slug: String(patch.slug || prevData.slug || buildManuscriptSlug(params.title, params.manuscriptId)),
+          certificateVerificationId: resolvedCertIdForReturn || '',
           title: String(prevData.title || params.title || 'Published Manuscript'),
           type:
             prevData.contentType === 'legal_blog'
@@ -1126,6 +1229,7 @@ export async function updateFounderManuscriptViaFirestore(params: {
           category: String(prevData.category || 'Constitutional Law'),
           authorName: String(prevData.authorName || 'Author'),
           authorEmail: String(prevData.authorEmail || ''),
+          coAuthors: String(prevData.coAuthors || ''),
           institution: String(prevData.institution || ''),
           abstract: String(prevData.abstract || ''),
           keywords: String(prevData.keywords || ''),
@@ -1143,7 +1247,7 @@ export async function updateFounderManuscriptViaFirestore(params: {
             : {}),
           featured: Boolean(prevData.publicationTier === 'paid_visibility'),
           status: 'published',
-          publishedAt: serverTimestamp(),
+          ...(!prevData.publishedAt ? { publishedAt: serverTimestamp() } : {}),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
@@ -1217,7 +1321,11 @@ export async function updateFounderManuscriptViaFirestore(params: {
       });
     }
 
-    return { status: nextStatus };
+    return {
+      status: nextStatus,
+      slug: resolvedSlugForReturn,
+      certificateVerificationId: resolvedCertIdForReturn,
+    };
   } catch (err) {
     throw logAndFormatFirestoreError(
       err,

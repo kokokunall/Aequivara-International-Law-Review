@@ -16,6 +16,10 @@ import {
   sanitizePublicSlug,
 } from './api/_sitemapCore.js';
 import {
+  fetchPublishedArticleMeta,
+  injectArticleMetaHtml,
+} from './api/_articleMetaCore.js';
+import {
   BRAND,
   DEFAULT_NOTIFICATION_PREFS,
   type ContentType,
@@ -3183,7 +3187,7 @@ app.post('/api/founder/submissions/:id/action', requireRoles('founder'), async (
         founderNotes ? `Publisher's Note: ${String(founderNotes)}` : '',
       ].filter(Boolean),
       ctaLabel: 'View Published Paper',
-      ctaPath: `/paper/${sub.slug}`,
+      ctaPath: `/research/${sub.slug}`,
     });
   } else if (action === 'request_revision') {
     await sendJournalEmail({
@@ -3895,7 +3899,7 @@ async function startServer() {
         const slug = sanitizePublicSlug(row.slug);
         if (!slug) continue;
         sqliteEntries.push({
-          path: `/paper/${encodeURIComponent(slug)}`,
+          path: `/research/${encodeURIComponent(slug)}`,
           lastmod: normalizeLastMod(row.updated_at) || normalizeLastMod(row.published_at),
           changefreq: 'monthly',
           priority: '0.9',
@@ -3951,6 +3955,33 @@ async function startServer() {
       app.use('/assets', express.static(assetsDir, { fallthrough: false }));
     }
     app.use(express.static(distDir));
+    app.get(['/research/:slug', '/daily-blogs/:slug', '/legal-news/:slug'], async (req, res) => {
+      const type = req.path.startsWith('/research/')
+        ? 'research'
+        : req.path.startsWith('/legal-news/')
+          ? 'news'
+          : 'blog';
+      const slug = sanitizePublicSlug(String(req.params.slug || '')) || '';
+      const indexPath = path.join(distDir, 'index.html');
+      const baseHtml = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : '';
+      const article = slug
+        ? await fetchPublishedArticleMeta({
+            type,
+            slug,
+            projectId: process.env.FIREBASE_PROJECT_ID || undefined,
+            apiKey: process.env.VITE_FIREBASE_API_KEY || undefined,
+            firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID || undefined,
+          }).catch(() => null)
+        : null;
+      const html = injectArticleMetaHtml(baseHtml, {
+        type,
+        slug,
+        article,
+        siteUrl: CANONICAL_SITE_URL,
+      });
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.status(article ? 200 : 404).send(html);
+    });
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });

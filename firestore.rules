@@ -693,7 +693,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
         && (
-          (isFounder() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'publishedAt', 'updatedAt']))
+          (isFounder() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['slug', 'status', 'publishedAt', 'updatedAt']))
           || (
             resource.data.authorUid == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -751,7 +751,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
         && (
-          (isFounder() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'publishedAt', 'updatedAt']))
+          (isFounder() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['slug', 'status', 'publishedAt', 'updatedAt']))
           || (
             resource.data.authorUid == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([

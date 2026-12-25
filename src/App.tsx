@@ -55,12 +55,24 @@ function RouterView() {
   if (cleanPath === '/apply-editor') return <ApplyEditorPage />;
   if (cleanPath === '/visibility-assistance') return <VisibilityPage />;
   if (cleanPath === '/research') return <ResearchPage />;
-  if (cleanPath === '/blogs') return <BlogsPage />;
+  if (cleanPath.startsWith('/research/')) {
+    const slug = decodeURIComponent(cleanPath.slice('/research/'.length));
+    return <PaperDetailPage slug={slug} />;
+  }
+  if (cleanPath === '/daily-blogs' || cleanPath === '/blogs') return <BlogsPage />;
+  if (cleanPath.startsWith('/daily-blogs/')) {
+    const slug = decodeURIComponent(cleanPath.slice('/daily-blogs/'.length));
+    return <BlogDetailPage slug={slug} />;
+  }
   if (cleanPath.startsWith('/blogs/')) {
     const slug = decodeURIComponent(cleanPath.slice('/blogs/'.length));
     return <BlogDetailPage slug={slug} />;
   }
-  if (cleanPath === '/news') return <LegalNewsPage />;
+  if (cleanPath === '/legal-news' || cleanPath === '/news') return <LegalNewsPage />;
+  if (cleanPath.startsWith('/legal-news/')) {
+    const slug = decodeURIComponent(cleanPath.slice('/legal-news/'.length));
+    return <LegalNewsDetailPage slug={slug} />;
+  }
   if (cleanPath.startsWith('/news/')) {
     const slug = decodeURIComponent(cleanPath.slice('/news/'.length));
     return <LegalNewsDetailPage slug={slug} />;

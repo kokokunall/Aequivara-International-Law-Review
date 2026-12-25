@@ -181,10 +181,10 @@ export function ResearchPage() {
                 <div className="lg:col-span-10 space-y-3">
                   <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C] leading-snug">
                     <a
-                      href={`/paper/${encodeURIComponent(paper.slug)}`}
+                      href={`/research/${encodeURIComponent(paper.slug)}`}
                       onClick={(e) => {
                         e.preventDefault();
-                        navigate(`/paper/${encodeURIComponent(paper.slug)}`);
+                        navigate(`/research/${encodeURIComponent(paper.slug)}`);
                       }}
                       className="hover:text-[#8C6D2E] transition-colors"
                     >
@@ -211,7 +211,7 @@ export function ResearchPage() {
                   <div className="flex flex-wrap items-center gap-4 pt-2">
                     <button
                       type="button"
-                      onClick={() => navigate(`/paper/${encodeURIComponent(paper.slug)}`)}
+                      onClick={() => navigate(`/research/${encodeURIComponent(paper.slug)}`)}
                       className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
                     >
                       Read Full Paper &amp; Citations

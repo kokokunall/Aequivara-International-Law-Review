@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import { Calendar, Edit3, ExternalLink, Globe, Plus, Trash2 } from 'lucide-react';
 import type { LegalNewsItem } from '../../lib/publishingTypes';
 import { deleteLegalNewsItem, updateNewsStatus } from '../../lib/publishingService';
-import { formatPublicationDate, getPublishingStatusBadge } from '../../lib/publishingUtils';
+import {
+  buildPublicArticleUrl,
+  formatPublicationDate,
+  getPublishingStatusBadge,
+} from '../../lib/publishingUtils';
+import { PublishedLinkControls } from './PublishedLinkControls';
 
 interface MyNewsPanelProps {
   newsItems: LegalNewsItem[];
@@ -12,6 +17,7 @@ interface MyNewsPanelProps {
   onEditNews: (item: LegalNewsItem) => void;
   onRefresh: () => Promise<void>;
   onNavigateLive: (slug: string) => void;
+  onPublished?: (item: { title: string; slug: string }) => void;
   onToast: (type: 'success' | 'error', text: string) => void;
 }
 
@@ -23,6 +29,7 @@ export function MyNewsPanel({
   onEditNews,
   onRefresh,
   onNavigateLive,
+  onPublished,
   onToast,
 }: MyNewsPanelProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -32,14 +39,15 @@ export function MyNewsPanel({
     const nextStatus = item.status === 'published' ? 'draft' : 'published';
     setBusyId(item.id);
     try {
-      await updateNewsStatus(item.id, nextStatus);
+      const result = await updateNewsStatus(item.id, nextStatus);
       await onRefresh();
-      onToast(
-        'success',
-        nextStatus === 'published'
-          ? `"${item.headline}" published to Legal News.`
-          : `"${item.headline}" moved back to drafts.`
-      );
+      if (nextStatus === 'published') {
+        const finalSlug = result?.slug || item.slug;
+        onPublished?.({ title: item.headline, slug: finalSlug });
+        onToast('success', `"${item.headline}" published to Legal News.`);
+      } else {
+        onToast('success', `"${item.headline}" moved back to drafts.`);
+      }
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Unable to update news status.');
     } finally {
@@ -165,6 +173,15 @@ export function MyNewsPanel({
                     {item.summary}
                   </p>
                 )}
+
+                <PublishedLinkControls
+                  title={item.headline}
+                  url={buildPublicArticleUrl('news', item.slug)}
+                  isPublished={item.status === 'published'}
+                  accent="crimson"
+                  onView={() => onNavigateLive(item.slug)}
+                  onToast={onToast}
+                />
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#EFECE2]">
                   <div className="text-[11px] font-mono text-[#5B6676]">

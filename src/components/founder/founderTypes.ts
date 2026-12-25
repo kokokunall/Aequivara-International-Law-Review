@@ -99,6 +99,8 @@ export interface ManuscriptRecord {
   id: string;
   manuscriptId?: string;
   trackingId: string;
+  slug?: string;
+  certificateVerificationId?: string;
   title: string;
   authorUid: string;
   authorName: string;
@@ -136,6 +138,7 @@ export interface ManuscriptRecord {
   reviewNotes: string;
   history: ManuscriptHistoryItem[];
   submittedAt?: string;
+  publishedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   decisionAt?: string | null;

@@ -3,11 +3,20 @@ import test from 'node:test';
 import {
   buildBlogId,
   buildBlogImageStoragePath,
+  buildBlogPublicPath,
+  buildCertificateVerificationId,
   buildContentSlug,
   buildNewsId,
   buildNewsImageStoragePath,
+  buildNewsPublicPath,
+  buildPublicArticleUrl,
+  buildPublicResearchUrl,
+  buildResearchPublicPath,
+  buildSeoSlug,
   calculateReadingTimeMinutes,
+  getShareLinks,
   parseTagsInput,
+  resolveUniqueSlug,
   sanitizeExternalUrl,
   sanitizeHttpsImageUrl,
   sanitizeNewsSourceLinks,
@@ -199,3 +208,66 @@ test('validateLegalNewsInput enforces valid source links, date, summary, and art
   );
   assert.equal(valid.ok, true);
 });
+
+test('SEO slug generation, collision prevention, canonical article URLs, and share links work cleanly', () => {
+  assert.equal(
+    buildSeoSlug('Supreme Court: New Rules for AI & Privacy (2026)!'),
+    'supreme-court-new-rules-for-ai-privacy-2026'
+  );
+  assert.equal(buildSeoSlug('Café Constitutional Review'), 'cafe-constitutional-review');
+  assert.equal(buildSeoSlug('!!!', 'legal-update'), 'legal-update');
+
+  // Unique collision handling
+  assert.equal(
+    resolveUniqueSlug('Supreme Court Guidelines', ['other-slug']),
+    'supreme-court-guidelines'
+  );
+  assert.equal(
+    resolveUniqueSlug('Supreme Court Guidelines', ['supreme-court-guidelines']),
+    'supreme-court-guidelines-2'
+  );
+  assert.equal(
+    resolveUniqueSlug('Supreme Court Guidelines', [
+      'supreme-court-guidelines',
+      'supreme-court-guidelines-2',
+    ]),
+    'supreme-court-guidelines-3'
+  );
+
+  // Permanent canonical URL structure
+  assert.equal(
+    buildResearchPublicPath('constitutional-validity-of-personal-laws'),
+    '/research/constitutional-validity-of-personal-laws'
+  );
+  assert.equal(
+    buildPublicResearchUrl('constitutional-validity-of-personal-laws'),
+    'https://aequivara-international-law-review.vercel.app/research/constitutional-validity-of-personal-laws'
+  );
+  assert.equal(
+    buildPublicArticleUrl('research', 'constitutional-validity-of-personal-laws'),
+    'https://aequivara-international-law-review.vercel.app/research/constitutional-validity-of-personal-laws'
+  );
+  assert.equal(buildCertificateVerificationId('AILR-MS-2026-AB12CD'), 'AILR-CERT-MS-2026-AB12CD');
+  assert.equal(buildCertificateVerificationId('AILR-2026-0001'), 'AILR-CERT-2026-0001');
+  assert.equal(buildCertificateVerificationId('AILR-CERT-2026-0001'), 'AILR-CERT-2026-0001');
+  assert.equal(buildBlogPublicPath('digital-privacy-law'), '/daily-blogs/digital-privacy-law');
+  assert.equal(buildNewsPublicPath('supreme-court-ruling'), '/legal-news/supreme-court-ruling');
+  assert.equal(
+    buildPublicArticleUrl('blog', 'digital-privacy-law'),
+    'https://aequivara-international-law-review.vercel.app/daily-blogs/digital-privacy-law'
+  );
+  assert.equal(
+    buildPublicArticleUrl('news', 'supreme-court-ruling'),
+    'https://aequivara-international-law-review.vercel.app/legal-news/supreme-court-ruling'
+  );
+
+  // Clean social share links without hash routing
+  const url = buildPublicArticleUrl('news', 'supreme-court-ruling');
+  const links = getShareLinks('SC Ruling', url);
+  assert.ok(!links.linkedin.includes('%23'));
+  assert.ok(links.linkedin.includes(encodeURIComponent('/legal-news/supreme-court-ruling')));
+  assert.ok(links.twitter.includes('SC%20Ruling'));
+  assert.ok(links.whatsapp.includes('wa.me'));
+  assert.ok(links.facebook.includes('facebook.com/sharer'));
+});
+

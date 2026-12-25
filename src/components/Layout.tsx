@@ -8,8 +8,8 @@ const SITE_PAGES_INDEX = [
   { label: 'Home — Aequivara International Law Review', to: '/', keywords: 'home main journal aequivara ailr' },
   { label: 'Submit Your Research Manuscript', to: '/submit', keywords: 'submit upload paper blog free paid' },
   { label: 'Research & Manuscripts', to: '/research', keywords: 'research manuscripts papers peer reviewed' },
-  { label: 'Daily Blogs', to: '/blogs', keywords: 'daily blogs commentary essays' },
-  { label: 'Legal News Portal', to: '/news', keywords: 'legal news supreme court updates headlines' },
+  { label: 'Daily Blogs', to: '/daily-blogs', keywords: 'daily blogs commentary essays' },
+  { label: 'Legal News Portal', to: '/legal-news', keywords: 'legal news supreme court updates headlines' },
   { label: 'Current Issue (Volume 1, Issue 1)', to: '/current-issue', keywords: 'current issue volume latest' },
   { label: 'Research Archive & Papers', to: '/archive', keywords: 'archive research papers download pdf' },
   { label: 'Research Visibility Assistance (9 Platforms)', to: '/visibility-assistance', keywords: 'visibility 399 7 platforms google scholar academia zenodo' },
@@ -103,8 +103,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const navItems = [
     { label: 'Research', to: '/research' },
-    { label: 'Daily Blogs', to: '/blogs' },
-    { label: 'Legal News', to: '/news' },
+    { label: 'Daily Blogs', to: '/daily-blogs' },
+    { label: 'Legal News', to: '/legal-news' },
     { label: 'Current Issue', to: '/current-issue' },
     { label: 'Visibility', to: '/visibility-assistance' },
   ];
@@ -405,8 +405,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     {searchResults.papers.map((paper) => (
                       <a
                         key={paper.id}
-                        href={resolveHref(`/paper/${paper.slug}`)}
-                        onClick={(e) => handleLink(e, `/paper/${paper.slug}`)}
+                        href={resolveHref(`/research/${encodeURIComponent(paper.slug)}`)}
+                        onClick={(e) => handleLink(e, `/research/${encodeURIComponent(paper.slug)}`)}
                         className="flex items-start justify-between gap-3 p-3 bg-[#FAF8F3] border border-[#E5DEC9] hover:border-[#0B192C] transition-colors"
                       >
                         <div className="min-w-0">
@@ -551,8 +551,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   ['About Aequivara', '/about'],
                   ['Aims & Scope', '/aims-and-scope'],
                   ['Research & Manuscripts', '/research'],
-                  ['Daily Blogs', '/blogs'],
-                  ['Legal News', '/news'],
+                  ['Daily Blogs', '/daily-blogs'],
+                  ['Legal News', '/legal-news'],
                   ['Current Issue', '/current-issue'],
                   ['Previous Issues', '/previous-issues'],
                   ['Research Archive', '/archive'],
