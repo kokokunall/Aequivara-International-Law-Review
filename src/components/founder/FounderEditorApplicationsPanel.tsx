@@ -13,7 +13,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  EDITORIAL_BOARD_POSITIONS,
   EDITORIAL_PERMISSION_LABELS,
+  EDITORIAL_POSITION_DEFAULT_ROLE,
+  type EditorialBoardPosition,
   type EditorialPermission,
 } from '../../lib/constants';
 import { apiRequest } from '../../lib/api';
@@ -28,6 +31,7 @@ import type { FirestoreEditorApplication } from '../../lib/editorialTypes';
 import {
   EDITOR_APPLICATION_STATUS_LABELS,
   getEditorialStatusBadgeClasses,
+  normalizeEditorialBoardPosition,
 } from '../../lib/editorialUtils';
 import { DocumentPreviewModal } from '../DocumentPreviewModal';
 import { StructuredCvPreview } from '../editorial/StructuredCvPreview';
@@ -36,6 +40,7 @@ import {
   FirebaseDependencyBanner,
   WorkspaceSkeleton,
 } from '../dashboard/DashboardModal';
+import { FounderEditorialBoardManager } from './FounderEditorialBoardManager';
 import {
   formatFounderApiError,
   formatTimestamp,
@@ -67,6 +72,11 @@ function mapFirestoreApplicationToRecord(
     achievements: app.achievements,
     orcid: app.orcid,
     linkedin: app.linkedin,
+    googleScholar: app.googleScholar,
+    appliedPosition: app.appliedPosition,
+    photoUrl: app.photoUrl,
+    publicProfileConsent: app.publicProfileConsent,
+    photoConsent: app.photoConsent,
     biography: app.biography,
     cvPath: app.cvPath,
     cvFileName: app.cvFileName,
@@ -113,12 +123,15 @@ export function FounderEditorApplicationsPanel({
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [query, setQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'applications' | 'board_profiles'>('applications');
 
   // Active Application Modal
   const [activeApp, setActiveApp] = useState<EditorApplicationRecord | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [reviewHistory, setReviewHistory] = useState<ReviewHistoryRecord[]>([]);
   const [internalNotes, setInternalNotes] = useState<ConfidentialInternalNote[]>([]);
+  const [editorialDesignation, setEditorialDesignation] =
+    useState<EditorialBoardPosition>('Editorial Board Member');
   const [assignedRole, setAssignedRole] = useState<'editor' | 'managing_editor' | 'reviewer'>(
     'editor'
   );
@@ -197,10 +210,15 @@ export function FounderEditorApplicationsPanel({
 
   const openApplicationModal = async (app: EditorApplicationRecord) => {
     setActiveApp(app);
+    const normalizedDesignation = normalizeEditorialBoardPosition(
+      app.appliedPosition || '',
+      app.assignedRole
+    );
+    setEditorialDesignation(normalizedDesignation);
     setAssignedRole(
       app.assignedRole === 'managing_editor' || app.assignedRole === 'reviewer'
         ? app.assignedRole
-        : 'editor'
+        : EDITORIAL_POSITION_DEFAULT_ROLE[normalizedDesignation]
     );
     setAssignedPermissions(
       Array.isArray(app.assignedPermissions) && app.assignedPermissions.length > 0
@@ -255,7 +273,13 @@ export function FounderEditorApplicationsPanel({
 
     setDecisionBusy(true);
     try {
-      const res = await apiRequest<{ message: string; status: string }>(
+      const res = await apiRequest<{
+        message: string;
+        status: string;
+        publishedBoardProfile?: boolean;
+        emailSent?: boolean;
+        emailDeliveryStatus?: string;
+      }>(
         `/api/founder/admin/editor-applications/${encodeURIComponent(activeApp.id)}/decide`,
         {
           method: 'POST',
@@ -263,12 +287,25 @@ export function FounderEditorApplicationsPanel({
             action,
             assignedRole,
             assignedPermissions,
+            editorialDesignation,
             applicantNote,
             internalComment,
           },
         }
       );
-      onToast('success', res.message);
+      const emailSuffix =
+        res.emailSent === true
+          ? ' Notification email sent.'
+          : res.emailDeliveryStatus === 'queued_no_smtp'
+            ? ' (Email notification not sent: SMTP is not configured.)'
+            : '';
+      const publishSuffix =
+        action === 'accept'
+          ? res.publishedBoardProfile
+            ? ' Public Editorial Board profile published.'
+            : ' Profile saved as draft (awaiting public profile consent).'
+          : '';
+      onToast('success', `${res.message}${publishSuffix}${emailSuffix}`);
       if (action === 'comment') {
         setInternalComment('');
         await openApplicationModal(activeApp);
@@ -286,6 +323,7 @@ export function FounderEditorApplicationsPanel({
             action: action === 'comment' ? 'add_note' : action,
             assignedRole,
             assignedPermissions,
+            editorialDesignation,
             applicantNote,
             internalNote: internalComment,
             actorUid: user.firebaseUid,
@@ -294,7 +332,9 @@ export function FounderEditorApplicationsPanel({
           onToast(
             'success',
             fsRes.claimSyncPending
-              ? 'Application approved and editorial profile saved in Firestore. Firebase custom claims sync when the Cloud Run backend is active.'
+              ? fsRes.publishedBoardProfile
+                ? `Application approved (${editorialDesignation}) and published to the public Editorial Board.`
+                : `Application approved (${editorialDesignation}). Profile saved as draft awaiting public consent.`
               : `Application updated (${fsRes.status.replace(/_/g, ' ')}).`
           );
           if (action === 'comment') {
@@ -342,34 +382,65 @@ export function FounderEditorApplicationsPanel({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-8 relative">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#5B6676]" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by Application ID, applicant name, email, institution, or specialization..."
-              className="w-full pl-9 pr-3 py-2 text-xs border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-            />
-          </div>
-          <div className="md:col-span-4">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filter application status"
-              className="w-full px-3 py-2 text-xs border border-[#D8D0C1] bg-[#FAF8F3]"
-            >
-              <option value="all">All Applications</option>
-              <option value="pending">Pending Review</option>
-              <option value="additional_info_required">Additional Info Requested</option>
-              <option value="accepted">Accepted — Editorial Board</option>
-              <option value="rejected">Not Selected (Retained)</option>
-            </select>
-          </div>
+        <div className="flex flex-wrap gap-2 border-b border-[#E5DFD3] pb-4">
+          <button
+            type="button"
+            onClick={() => setViewMode('applications')}
+            className={`px-4 py-2 text-xs font-semibold cursor-pointer ${
+              viewMode === 'applications'
+                ? 'bg-[#0B192C] text-[#FAF8F3]'
+                : 'border border-[#D8D0C1] text-[#0B192C] hover:bg-[#FAF8F3]'
+            }`}
+          >
+            Applications ({applications.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('board_profiles')}
+            className={`px-4 py-2 text-xs font-semibold cursor-pointer ${
+              viewMode === 'board_profiles'
+                ? 'bg-[#0B192C] text-[#FAF8F3]'
+                : 'border border-[#D8D0C1] text-[#0B192C] hover:bg-[#FAF8F3]'
+            }`}
+          >
+            Public Editorial Board Profiles
+          </button>
         </div>
+
+        {viewMode === 'applications' && (
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div className="md:col-span-8 relative">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#5B6676]" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search by Application ID, applicant name, email, institution, or specialization..."
+                className="w-full pl-9 pr-3 py-2 text-xs border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+              />
+            </div>
+            <div className="md:col-span-4">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                aria-label="Filter application status"
+                className="w-full px-3 py-2 text-xs border border-[#D8D0C1] bg-[#FAF8F3]"
+              >
+                <option value="all">All Applications</option>
+                <option value="pending">Pending Review</option>
+                <option value="additional_info_required">Additional Info Requested</option>
+                <option value="accepted">Accepted — Editorial Board</option>
+                <option value="rejected">Not Selected (Retained)</option>
+              </select>
+            </div>
+          </div>
+        )}
       </div>
 
+      {viewMode === 'board_profiles' ? (
+        <FounderEditorialBoardManager onToast={onToast} />
+      ) : (
+      <>
       {error && (
         <FirebaseDependencyBanner
           message={
@@ -393,6 +464,7 @@ export function FounderEditorApplicationsPanel({
               <tr className="border-b border-[#E5DFD3] bg-[#FAF8F3] text-[10px] font-mono uppercase tracking-[0.14em] text-[#5B6676]">
                 <th className="py-3 px-3.5">Application ID</th>
                 <th className="py-3 px-3.5">Applicant Name</th>
+                <th className="py-3 px-3.5">Applied Position</th>
                 <th className="py-3 px-3.5">Email</th>
                 <th className="py-3 px-3.5">Qualification</th>
                 <th className="py-3 px-3.5">Institution</th>
@@ -413,6 +485,9 @@ export function FounderEditorApplicationsPanel({
                   <td className="py-3 px-3.5">
                     <div className="font-semibold text-[#0B192C]">{app.applicantName}</div>
                     <div className="text-[11px] text-[#5B6676]">{app.designation}</div>
+                  </td>
+                  <td className="py-3 px-3.5 font-medium text-[#0B192C] whitespace-nowrap">
+                    {app.appliedPosition || 'Editorial Board Member'}
                   </td>
                   <td className="py-3 px-3.5 text-[#333D4B] whitespace-nowrap">{app.email}</td>
                   <td className="py-3 px-3.5 text-[#333D4B]">{app.qualification}</td>
@@ -486,6 +561,8 @@ export function FounderEditorApplicationsPanel({
           </table>
         </div>
       )}
+      </>
+      )}
 
       {/* Evaluation & Onboarding Decision Modal */}
       <DashboardModal
@@ -552,7 +629,27 @@ export function FounderEditorApplicationsPanel({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-[#0B192C] mb-1">
-                    Assigned Editorial Role
+                    Public Editorial Board Designation
+                  </label>
+                  <select
+                    value={editorialDesignation}
+                    onChange={(e) => {
+                      const next = e.target.value as EditorialBoardPosition;
+                      setEditorialDesignation(next);
+                      setAssignedRole(EDITORIAL_POSITION_DEFAULT_ROLE[next]);
+                    }}
+                    className="w-full px-3 py-2 border border-[#D8D0C1] bg-[#FAF8F3]"
+                  >
+                    {EDITORIAL_BOARD_POSITIONS.map((pos) => (
+                      <option key={pos} value={pos}>
+                        {pos}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-[#0B192C] mb-1">
+                    Assigned Editorial Role (Access Level)
                   </label>
                   <select
                     value={assignedRole}
@@ -568,7 +665,7 @@ export function FounderEditorApplicationsPanel({
                     <option value="reviewer">Peer Reviewer (reviewer)</option>
                   </select>
                 </div>
-                <div>
+                <div className="sm:col-span-2">
                   <span className="block font-medium text-[#0B192C] mb-1">
                     Editorial Permissions
                   </span>

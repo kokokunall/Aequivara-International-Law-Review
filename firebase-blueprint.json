@@ -215,6 +215,14 @@
         "achievements": { "type": "string" },
         "orcid": { "type": "string" },
         "linkedin": { "type": "string" },
+        "googleScholar": { "type": "string" },
+        "appliedPosition": {
+          "type": "string",
+          "enum": ["Editor-in-Chief", "Managing Editor", "Associate Editor", "Assistant Editor", "Editorial Board Member", "Legal Research Editor", "Academic Reviewer"]
+        },
+        "photoUrl": { "type": "string" },
+        "publicProfileConsent": { "type": "boolean" },
+        "photoConsent": { "type": "boolean" },
         "biography": { "type": "string" },
         "cvPath": { "type": "string" },
         "cvFileName": { "type": "string" },
@@ -245,6 +253,54 @@
         "joinedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "name", "email", "designation", "specialization", "status", "joinedAt"]
+    },
+    "EditorialBoardProfile": {
+      "title": "EditorialBoardProfile",
+      "description": "Public Editorial Board member display profile strictly separated from private CV files and personal contact information.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string" },
+        "sourceApplicationId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "editorialDesignation": {
+          "type": "string",
+          "enum": ["Editor-in-Chief", "Managing Editor", "Associate Editor", "Assistant Editor", "Editorial Board Member", "Legal Research Editor", "Academic Reviewer"]
+        },
+        "academicQualifications": { "type": "string" },
+        "institution": { "type": "string" },
+        "specialization": { "type": "string" },
+        "biography": { "type": "string" },
+        "researchInterests": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "linkedinUrl": { "type": "string" },
+        "googleScholarUrl": { "type": "string" },
+        "orcidId": { "type": "string" },
+        "publicProfileConsent": { "type": "boolean" },
+        "photoConsent": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "published", "unpublished"] },
+        "displayOrder": { "type": "integer" },
+        "appointedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "memberId",
+        "fullName",
+        "editorialDesignation",
+        "academicQualifications",
+        "institution",
+        "specialization",
+        "biography",
+        "researchInterests",
+        "photoUrl",
+        "linkedinUrl",
+        "googleScholarUrl",
+        "orcidId",
+        "publicProfileConsent",
+        "photoConsent",
+        "status",
+        "displayOrder",
+        "updatedAt"
+      ]
     },
     "Notification": {
       "title": "Notification",
@@ -440,6 +496,10 @@
     "/editors/{editorId}": {
       "schema": { "$ref": "#/entities/EditorProfile" },
       "description": "Active editorial board directory."
+    },
+    "/editorialBoardProfiles/{memberId}": {
+      "schema": { "$ref": "#/entities/EditorialBoardProfile" },
+      "description": "Publicly visible, consent-gated Editorial Board profiles strictly isolated from private CV files and contact details."
     },
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/Notification" },

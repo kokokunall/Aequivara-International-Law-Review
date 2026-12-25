@@ -29,9 +29,16 @@ import {
   type GovernanceManuscriptStatus,
   type ManuscriptAction,
 } from './founderPolicy';
-import { BRAND, type ContentType } from '../src/lib/constants';
+import { BRAND, EDITORIAL_BOARD_POSITIONS, type ContentType } from '../src/lib/constants';
+import {
+  buildPublicEditorialProfileMemberId,
+  normalizeEditorialBoardPosition,
+  toPublicEditorialBoardProfilePayload,
+  validateEditorialBoardProfileInput,
+} from '../src/lib/editorialUtils';
 import { buildCertificateVerificationId, buildSeoSlug } from '../src/lib/publishingUtils';
 import { getSetting, setSetting } from './db';
+import { sendJournalEmail } from './email';
 import { generateAndPersistManuscriptPdf } from './pdf';
 
 export interface FounderAuthRequest extends Request {
@@ -1543,6 +1550,53 @@ export function createFounderRouter(): express.Router {
         });
       }
 
+      let publishedBoardProfile = false;
+      let assignedDesignation = '';
+      if (decision.grantEditorRole) {
+        const publicMemberId = buildPublicEditorialProfileMemberId(
+          applicantUid,
+          String(appData.applicationId || id)
+        );
+        const chosenDesignation = normalizeEditorialBoardPosition(
+          typeof req.body?.editorialDesignation === 'string'
+            ? req.body.editorialDesignation
+            : String(appData.appliedPosition || ''),
+          decision.grantEditorRole
+        );
+        assignedDesignation = chosenDesignation;
+        const publicPayload = toPublicEditorialBoardProfilePayload({
+          memberId: publicMemberId,
+          sourceApplicationId: String(appData.applicationId || id),
+          applicantName: String(appData.applicantName || ''),
+          editorialDesignation: chosenDesignation,
+          qualification: String(appData.qualification || ''),
+          institution: String(appData.institution || ''),
+          specialization: String(appData.specialization || ''),
+          biography: String(appData.biography || ''),
+          researchInterests: String(appData.researchInterests || ''),
+          photoUrl: String(appData.photoUrl || ''),
+          linkedin: String(appData.linkedin || ''),
+          googleScholar: String(appData.googleScholar || ''),
+          orcid: String(appData.orcid || ''),
+          publicProfileConsent: appData.publicProfileConsent === true,
+          photoConsent: appData.photoConsent === true,
+          fallbackRole: decision.grantEditorRole,
+          publishIfConsented: true,
+        });
+        await adminDb
+          .collection('editorialBoardProfiles')
+          .doc(publicMemberId)
+          .set(
+            {
+              ...publicPayload,
+              appointedAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        publishedBoardProfile = publicPayload.status === 'published';
+      }
+
       await writeAuditLog({
         actorUid: req.founderAuth!.uid,
         actorEmail: req.founderAuth!.email,
@@ -1553,16 +1607,210 @@ export function createFounderRouter(): express.Router {
           applicantEmail,
           nextStatus: decision.nextStatus,
           grantEditorRole: decision.grantEditorRole,
+          editorialDesignation: assignedDesignation || undefined,
+          publishedBoardProfile,
         },
       });
+
+      let emailDeliveryStatus: 'sent' | 'queued_no_smtp' | 'failed' | 'skipped' = 'skipped';
+      if (decision.notifyApplicant && applicantEmail) {
+        const subjectMap: Record<string, string> = {
+          accepted: 'Editorial Board Appointment — Aequivara International Law Review',
+          rejected: 'Editorial Board Application Update — Aequivara International Law Review',
+          additional_info_required:
+            'Additional Information Requested — Aequivara International Law Review',
+        };
+        const headingMap: Record<string, string> = {
+          accepted: 'Editorial Board Application Approved',
+          rejected: 'Editorial Board Application Decision',
+          additional_info_required: 'Additional Information Requested',
+        };
+        const defaultBodyMap: Record<string, string> = {
+          accepted: `Congratulations! You have been appointed as ${assignedDesignation || decision.grantEditorRole?.replace('_', ' ')}.`,
+          rejected:
+            'Thank you for your interest in serving on the Aequivara International Law Review Editorial Board. At this time, we are unable to offer an appointment.',
+          additional_info_required:
+            'Please sign in to your applicant portal to provide the additional information requested by the Founder.',
+        };
+        const mailResult = await sendJournalEmail({
+          to: applicantEmail,
+          recipientRole: 'applicant',
+          subject: subjectMap[decision.nextStatus] || 'Editorial Board Application Update',
+          templateKey: `editor_app_${decision.nextStatus}`,
+          heading: headingMap[decision.nextStatus] || 'Editorial Application Update',
+          lines: [
+            `Dear ${String(appData.applicantName || 'Scholar')},`,
+            decision.applicantNote || defaultBodyMap[decision.nextStatus] || '',
+            `Application Reference: ${String(appData.applicationId || id)}`,
+          ].filter(Boolean),
+          ctaLabel: decision.nextStatus === 'accepted' ? 'View Editorial Board' : 'View Application Portal',
+          ctaPath: decision.nextStatus === 'accepted' ? '/editorial-board' : '/apply-editor',
+        });
+        emailDeliveryStatus = mailResult.deliveryStatus;
+      }
 
       res.json({
         message: decision.historySummary,
         status: decision.nextStatus,
         assignedRole: decision.grantEditorRole,
+        editorialDesignation: assignedDesignation || undefined,
+        publishedBoardProfile,
+        emailDeliveryStatus,
+        emailSent: emailDeliveryStatus === 'sent',
       });
     } catch (err) {
       const formatted = formatAdminSdkError(err, 'processing editorial board application decision');
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  // C2. Public Editorial Board Profile Management (strictly separated from CVs/emails/phones)
+  router.get('/editorial-board-profiles', async (_req: FounderAuthRequest, res) => {
+    try {
+      const snap = await adminDb.collection('editorialBoardProfiles').limit(200).get();
+      const profiles = snap.docs
+        .map((d) => {
+          const data = d.data();
+          const designation = normalizeEditorialBoardPosition(
+            typeof data.editorialDesignation === 'string' ? data.editorialDesignation : ''
+          );
+          return {
+            id: d.id,
+            memberId: typeof data.memberId === 'string' && data.memberId ? data.memberId : d.id,
+            sourceApplicationId:
+              typeof data.sourceApplicationId === 'string' ? data.sourceApplicationId : '',
+            fullName: typeof data.fullName === 'string' ? data.fullName : '',
+            editorialDesignation: designation,
+            academicQualifications:
+              typeof data.academicQualifications === 'string' ? data.academicQualifications : '',
+            institution: typeof data.institution === 'string' ? data.institution : '',
+            specialization: typeof data.specialization === 'string' ? data.specialization : '',
+            biography: typeof data.biography === 'string' ? data.biography : '',
+            researchInterests:
+              typeof data.researchInterests === 'string' ? data.researchInterests : '',
+            photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : '',
+            linkedinUrl: typeof data.linkedinUrl === 'string' ? data.linkedinUrl : '',
+            googleScholarUrl:
+              typeof data.googleScholarUrl === 'string' ? data.googleScholarUrl : '',
+            orcidId: typeof data.orcidId === 'string' ? data.orcidId : '',
+            publicProfileConsent: data.publicProfileConsent === true,
+            photoConsent: data.photoConsent === true,
+            status:
+              data.status === 'published' || data.status === 'unpublished'
+                ? data.status
+                : 'draft',
+            displayOrder:
+              typeof data.displayOrder === 'number'
+                ? data.displayOrder
+                : EDITORIAL_BOARD_POSITIONS.indexOf(designation),
+            appointedAt: toIsoString(data.appointedAt || data.updatedAt),
+            updatedAt: toIsoString(data.updatedAt),
+          };
+        })
+        .sort((a, b) => a.displayOrder - b.displayOrder || a.fullName.localeCompare(b.fullName));
+      res.json({ profiles });
+    } catch (err) {
+      const formatted = formatAdminSdkError(err, 'loading editorial board profiles');
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  router.put('/editorial-board-profiles/:memberId', async (req: FounderAuthRequest, res) => {
+    const rawMemberId = String(req.params.memberId || '').trim();
+    const memberId = buildPublicEditorialProfileMemberId(rawMemberId, rawMemberId);
+    const body = req.body || {};
+    const validation = validateEditorialBoardProfileInput({
+      fullName: String(body.fullName || ''),
+      editorialDesignation: String(body.editorialDesignation || ''),
+      academicQualifications: String(body.academicQualifications || ''),
+      institution: String(body.institution || ''),
+      specialization: String(body.specialization || ''),
+      biography: String(body.biography || ''),
+      researchInterests: String(body.researchInterests || ''),
+      photoUrl: String(body.photoUrl || ''),
+      linkedinUrl: String(body.linkedinUrl || ''),
+      googleScholarUrl: String(body.googleScholarUrl || ''),
+      orcidId: String(body.orcidId || ''),
+    });
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const publicConsent = body.publicProfileConsent === true;
+    const photoConsent = body.photoConsent === true && publicConsent;
+    const requestedStatus =
+      body.status === 'published' || body.status === 'unpublished' ? body.status : 'draft';
+    const finalStatus = requestedStatus === 'published' && !publicConsent ? 'draft' : requestedStatus;
+    const designation = normalizeEditorialBoardPosition(String(body.editorialDesignation || ''));
+
+    try {
+      await adminDb
+        .collection('editorialBoardProfiles')
+        .doc(memberId)
+        .set(
+          {
+            memberId,
+            sourceApplicationId: String(body.sourceApplicationId || '').trim().slice(0, 128),
+            fullName: String(body.fullName || '').trim().slice(0, 120),
+            editorialDesignation: designation,
+            academicQualifications: String(body.academicQualifications || '').trim().slice(0, 400),
+            institution: String(body.institution || '').trim().slice(0, 240),
+            specialization: String(body.specialization || '').trim().slice(0, 400),
+            biography: String(body.biography || '').trim().slice(0, 2500),
+            researchInterests: String(body.researchInterests || '').trim().slice(0, 800),
+            photoUrl: photoConsent ? String(body.photoUrl || '').trim().slice(0, 1000) : '',
+            linkedinUrl: String(body.linkedinUrl || '').trim().slice(0, 400),
+            googleScholarUrl: String(body.googleScholarUrl || '').trim().slice(0, 400),
+            orcidId: String(body.orcidId || '')
+              .trim()
+              .replace(/^https?:\/\/orcid\.org\//i, '')
+              .slice(0, 64),
+            publicProfileConsent: publicConsent,
+            photoConsent,
+            status: finalStatus,
+            displayOrder: EDITORIAL_BOARD_POSITIONS.indexOf(designation),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+
+      await writeAuditLog({
+        actorUid: req.founderAuth!.uid,
+        actorEmail: req.founderAuth!.email,
+        action: 'editorial_board_profile_updated',
+        targetType: 'editorialBoardProfile',
+        targetRecord: memberId,
+        metadata: { editorialDesignation: designation, status: finalStatus },
+      });
+
+      res.json({ message: 'Editorial Board profile updated.', status: finalStatus });
+    } catch (err) {
+      const formatted = formatAdminSdkError(err, 'updating editorial board profile');
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  router.delete('/editorial-board-profiles/:memberId', async (req: FounderAuthRequest, res) => {
+    const memberId = String(req.params.memberId || '').trim();
+    if (!memberId) {
+      res.status(400).json({ error: 'Member ID is required.' });
+      return;
+    }
+    try {
+      await adminDb.collection('editorialBoardProfiles').doc(memberId).delete();
+      await writeAuditLog({
+        actorUid: req.founderAuth!.uid,
+        actorEmail: req.founderAuth!.email,
+        action: 'editorial_board_profile_removed',
+        targetType: 'editorialBoardProfile',
+        targetRecord: memberId,
+      });
+      res.json({
+        message: 'Member removed from the public Editorial Board. Application history was preserved.',
+      });
+    } catch (err) {
+      const formatted = formatAdminSdkError(err, 'removing editorial board member');
       res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
     }
   });

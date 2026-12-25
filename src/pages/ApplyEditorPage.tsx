@@ -7,6 +7,7 @@ import {
   FileText,
   History,
   Lock,
+  Mail,
   Save,
   Search,
   Send,
@@ -33,6 +34,10 @@ import {
   getEditorialStatusBadgeClasses,
 } from '../lib/editorialUtils';
 import { applySeoMetadata } from '../lib/seo';
+import {
+  buildEditorialApplicationEmailLinks,
+  EDITORIAL_BOARD_EMAIL_SUBJECT,
+} from '../lib/submissionHelpers';
 import { useApp } from '../context/AppContext';
 import { DocumentPreviewModal } from '../components/DocumentPreviewModal';
 import { DashboardModal } from '../components/dashboard/DashboardModal';
@@ -44,8 +49,9 @@ import {
 import { StructuredCvPreview } from '../components/editorial/StructuredCvPreview';
 
 export function ApplyEditorPage() {
-  const { user, authReady, navigate, setSession, showNotice } = useApp();
+  const { bootstrap, user, authReady, navigate, setSession, showNotice } = useApp();
   const firebaseUid = user?.firebaseUid || auth.currentUser?.uid || null;
+  const editorialEmail = bootstrap?.settings.editorialEmail || BRAND.defaultEditorialEmail;
 
   // Structured CV Builder state
   const [cvForm, setCvForm] = useState<StructuredCvFormState>(() => createEmptyCvFormState());
@@ -237,6 +243,7 @@ export function ApplyEditorPage() {
       email: app.email || user?.email || '',
       phone: app.phone || '',
       location: app.location || '',
+      appliedPosition: app.appliedPosition || 'Associate Editor',
       designation: app.designation || '',
       institution: app.institution || '',
       specialization: app.specialization || '',
@@ -264,6 +271,10 @@ export function ApplyEditorPage() {
       achievements: app.achievements || '',
       orcid: app.orcid || '',
       linkedin: app.linkedin || '',
+      googleScholar: app.googleScholar || '',
+      photoUrl: app.photoUrl || '',
+      publicProfileConsent: app.publicProfileConsent === true,
+      photoConsent: app.photoConsent === true,
       biography: app.biography || '',
       motivation: app.motivation || '',
     });
@@ -639,6 +650,74 @@ export function ApplyEditorPage() {
 
         {/* Applicant Portal & Live Status Sidebar */}
         <aside className="lg:col-span-4 space-y-6">
+          {/* Submit Your CV via Email */}
+          {(() => {
+            const emailQuals = cvForm.qualifications
+              .map((q) => q.degree)
+              .filter(Boolean)
+              .join(', ');
+            const cvEmailLinks = buildEditorialApplicationEmailLinks({
+              editorialEmail,
+              applicantName: cvForm.applicantName,
+              qualifications: emailQuals,
+              specialization: cvForm.specialization,
+              desiredPosition: cvForm.appliedPosition || '',
+              institution: cvForm.institution,
+              contactEmail: cvForm.email,
+            });
+            return (
+              <div className="bg-white border border-[#C8A45D] p-6 space-y-4">
+                <div className="border-b border-[#E5DFD3] pb-3 flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#9C7932]">
+                      Direct Email Option
+                    </p>
+                    <h2 className="font-serif text-xl font-semibold text-[#0B192C] mt-0.5">
+                      Submit Your CV via Email
+                    </h2>
+                  </div>
+                  <Mail size={18} className="text-[#9C7932] shrink-0 mt-1" />
+                </div>
+                <p className="text-xs text-[#333D4B] leading-relaxed">
+                  Prefer direct submission? Send your professional CV and editorial board
+                  application directly to the Aequivara editorial team.
+                </p>
+                <div className="bg-[#FAF8F3] border border-[#E5DFD3] p-3 text-[11px] space-y-1 text-[#333D4B]">
+                  <div>
+                    <strong className="text-[#0B192C]">Recipient:</strong>{' '}
+                    <span className="font-mono break-all">{editorialEmail}</span>
+                  </div>
+                  <div>
+                    <strong className="text-[#0B192C]">Subject:</strong>{' '}
+                    <span>{EDITORIAL_BOARD_EMAIL_SUBJECT}</span>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <a
+                    href={cvEmailLinks.gmailUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845]"
+                  >
+                    <Mail size={14} />
+                    <span>Open Gmail &amp; Submit CV</span>
+                  </a>
+                  <a
+                    href={cvEmailLinks.mailtoUrl}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium border border-[#D8D0C1] text-[#0B192C] hover:bg-[#FAF8F3]"
+                  >
+                    <span>Use Default Email App Instead</span>
+                  </a>
+                </div>
+                <p className="text-[11px] text-[#5B6676] leading-relaxed">
+                  Your email client will open with a prepared application draft. Please attach
+                  your CV in PDF format and click Send manually—opening Gmail does not submit an
+                  application automatically.
+                </p>
+              </div>
+            );
+          })()}
+
           {firebaseUid && (
             <div className="bg-white border border-[#E5DFD3] p-6 space-y-4">
               <div className="border-b border-[#E5DFD3] pb-3 flex items-center justify-between gap-2">

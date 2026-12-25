@@ -10,6 +10,13 @@ import { apiRequest } from '../lib/api';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
 import { AequivaraMonogram } from '../components/BrandMark';
+import {
+  buildContactEmailLinks,
+  validateContactForm,
+} from '../lib/submissionHelpers';
+import { subscribePublishedEditorialBoardProfiles } from '../lib/editorialService';
+import type { EditorialBoardProfile } from '../lib/editorialTypes';
+import { groupEditorialBoardByHierarchy } from '../lib/editorialUtils';
 
 function PageFrame({
   kicker,
@@ -173,7 +180,8 @@ export function AimsScopePage() {
 
 export function EditorialBoardPage() {
   const { bootstrap, navigate } = useApp();
-  const members = bootstrap?.editorialBoard || [];
+  const [boardProfiles, setBoardProfiles] = useState<EditorialBoardProfile[]>([]);
+  const [boardLoaded, setBoardLoaded] = useState(false);
 
   useEffect(() => {
     applySeoMetadata({
@@ -182,6 +190,28 @@ export function EditorialBoardPage() {
       path: '/editorial-board',
     });
   }, []);
+
+  useEffect(() => {
+    const unsub = subscribePublishedEditorialBoardProfiles(
+      (items) => {
+        setBoardProfiles(items);
+        setBoardLoaded(true);
+      },
+      () => {
+        setBoardLoaded(true);
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  const hierarchyGroups = groupEditorialBoardByHierarchy(boardProfiles);
+  const legacyMembers = (bootstrap?.editorialBoard || []).filter(
+    (legacy) =>
+      !boardProfiles.some(
+        (p) => p.fullName.trim().toLowerCase() === legacy.fullName.trim().toLowerCase()
+      )
+  );
+  const totalCount = boardProfiles.length + legacyMembers.length;
 
   return (
     <PageFrame
@@ -221,11 +251,17 @@ export function EditorialBoardPage() {
         </div>
       </div>
 
-      <div className="bg-white border border-[#E5DFD3] p-8 space-y-6">
+      <div className="bg-white border border-[#E5DFD3] p-8 space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E5DFD3] pb-4">
-          <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
-            Appointed Editorial Board &amp; Peer Reviewers
-          </h2>
+          <div>
+            <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
+              Appointed Editorial Board &amp; Academic Reviewers
+            </h2>
+            <p className="text-xs text-[#5B6676] mt-1">
+              All listed members are formally appointed and verified by the Founder and have
+              consented to public profile display.
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => navigate('/apply-editor')}
@@ -235,14 +271,15 @@ export function EditorialBoardPage() {
           </button>
         </div>
 
-        {members.length === 0 ? (
+        {!boardLoaded && totalCount === 0 ? (
+          <p className="text-xs text-[#5B6676] py-4">Loading Editorial Board directory...</p>
+        ) : totalCount === 0 ? (
           <div className="space-y-3 py-4">
             <p className="text-sm text-[#333D4B]">
               {BRAND.fullName} is actively reviewing applications from qualified legal scholars,
-              practitioners, and researchers to serve as Managing Editors, Section Editors, and Peer
-              Reviewers. All board members listed here are formally appointed and verified by the
-              Founder—and once appointed, their portrait photograph and biography appear here
-              automatically.
+              practitioners, and researchers to serve across our editorial hierarchy — from
+              Associate Editors and Legal Research Editors to Academic Reviewers. Approved members
+              appear here automatically in order of editorial designation.
             </p>
             <button
               type="button"
@@ -253,51 +290,173 @@ export function EditorialBoardPage() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {members.map((m) => (
-              <div
-                key={m.id}
-                className="p-6 border border-[#E5DFD3] bg-[#FAF8F3] flex flex-col sm:flex-row gap-5 items-start"
-              >
-                <div className="w-20 h-24 bg-[#0B192C] border border-[#C8A45D]/50 flex flex-col items-center justify-center shrink-0 overflow-hidden">
-                  {m.photoFileId ? (
-                    <img
-                      src={`/api/files/${m.photoFileId}`}
-                      alt={m.fullName}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span className="font-serif text-xl font-semibold text-[#E8D9B5]">
-                      {m.fullName
-                        .split(/\s+/)
-                        .slice(0, 2)
-                        .map((part) => part.charAt(0).toUpperCase())
-                        .join('')}
-                    </span>
-                  )}
+          <div className="space-y-10">
+            {hierarchyGroups.map((group) => (
+              <section key={group.position} className="space-y-4">
+                <div className="border-b border-[#C8A45D]/50 pb-2 flex items-baseline justify-between gap-2">
+                  <h3 className="font-serif text-xl sm:text-2xl font-semibold text-[#0B192C]">
+                    {group.heading}
+                  </h3>
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#9C7932]">
+                    {group.members.length}
+                  </span>
                 </div>
-                <div className="space-y-1.5 min-w-0">
-                  <div className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
-                    {m.role.replace('_', ' ')}
-                  </div>
-                  <h3 className="font-serif text-xl font-semibold text-[#0B192C]">{m.fullName}</h3>
-                  {m.affiliation && <p className="text-xs text-[#5B6676]">{m.affiliation}</p>}
-                  {m.permissions.length > 0 && (
-                    <p className="text-[11px] font-mono text-[#5B6676]">
-                      {m.permissions
-                        .map((p) => EDITORIAL_PERMISSION_LABELS[p as EditorialPermission] || p)
-                        .join(' · ')}
-                    </p>
-                  )}
-                  {m.bio && (
-                    <p className="text-xs sm:text-sm text-[#333D4B] leading-relaxed pt-1.5 whitespace-pre-line">
-                      {m.bio}
-                    </p>
-                  )}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {group.members.map((member) => (
+                    <article
+                      key={member.memberId}
+                      className="p-6 border border-[#E5DFD3] bg-[#FAF8F3] flex flex-col sm:flex-row gap-5 items-start"
+                    >
+                      <div className="w-20 h-24 bg-[#0B192C] border border-[#C8A45D]/50 flex items-center justify-center shrink-0 overflow-hidden">
+                        {member.photoUrl && member.photoConsent ? (
+                          <img
+                            src={member.photoUrl}
+                            alt={member.fullName}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span className="font-serif text-xl font-semibold text-[#E8D9B5]">
+                            {member.fullName
+                              .split(/\s+/)
+                              .slice(0, 2)
+                              .map((part) => part.charAt(0).toUpperCase())
+                              .join('')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="text-[11px] font-mono uppercase tracking-wider text-[#9C7932]">
+                          {member.editorialDesignation}
+                        </div>
+                        <h4 className="font-serif text-xl font-semibold text-[#0B192C]">
+                          {member.fullName}
+                        </h4>
+                        {member.academicQualifications && (
+                          <p className="text-xs font-medium text-[#0B192C]">
+                            {member.academicQualifications}
+                          </p>
+                        )}
+                        {member.institution && (
+                          <p className="text-xs text-[#5B6676]">{member.institution}</p>
+                        )}
+                        {member.specialization && (
+                          <p className="text-[11px] font-mono text-[#333D4B] pt-0.5">
+                            {member.specialization}
+                          </p>
+                        )}
+                        {member.biography && (
+                          <p className="text-xs sm:text-sm text-[#333D4B] leading-relaxed pt-1.5 whitespace-pre-line">
+                            {member.biography}
+                          </p>
+                        )}
+                        {member.researchInterests && (
+                          <p className="text-[11px] text-[#5B6676] pt-1">
+                            <strong className="text-[#0B192C]">Research Interests:</strong>{' '}
+                            {member.researchInterests}
+                          </p>
+                        )}
+                        {(member.linkedinUrl || member.googleScholarUrl || member.orcidId) && (
+                          <div className="flex flex-wrap gap-3 pt-2 text-[11px] font-medium">
+                            {member.linkedinUrl && (
+                              <a
+                                href={member.linkedinUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#0B192C] underline underline-offset-2 hover:text-[#9C7932]"
+                              >
+                                LinkedIn
+                              </a>
+                            )}
+                            {member.googleScholarUrl && (
+                              <a
+                                href={member.googleScholarUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#0B192C] underline underline-offset-2 hover:text-[#9C7932]"
+                              >
+                                Google Scholar
+                              </a>
+                            )}
+                            {member.orcidId && (
+                              <a
+                                href={`https://orcid.org/${encodeURIComponent(member.orcidId)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-mono text-[#0B192C] underline underline-offset-2 hover:text-[#9C7932]"
+                              >
+                                ORCID: {member.orcidId}
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  ))}
                 </div>
-              </div>
+              </section>
             ))}
+
+            {legacyMembers.length > 0 && (
+              <section className="space-y-4">
+                <div className="border-b border-[#C8A45D]/50 pb-2 flex items-baseline justify-between gap-2">
+                  <h3 className="font-serif text-xl sm:text-2xl font-semibold text-[#0B192C]">
+                    Editorial Board Members
+                  </h3>
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#9C7932]">
+                    {legacyMembers.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {legacyMembers.map((m) => (
+                    <div
+                      key={m.id}
+                      className="p-6 border border-[#E5DFD3] bg-[#FAF8F3] flex flex-col sm:flex-row gap-5 items-start"
+                    >
+                      <div className="w-20 h-24 bg-[#0B192C] border border-[#C8A45D]/50 flex flex-col items-center justify-center shrink-0 overflow-hidden">
+                        {m.photoFileId ? (
+                          <img
+                            src={`/api/files/${m.photoFileId}`}
+                            alt={m.fullName}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span className="font-serif text-xl font-semibold text-[#E8D9B5]">
+                            {m.fullName
+                              .split(/\s+/)
+                              .slice(0, 2)
+                              .map((part) => part.charAt(0).toUpperCase())
+                              .join('')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
+                          {m.role.replace('_', ' ')}
+                        </div>
+                        <h4 className="font-serif text-xl font-semibold text-[#0B192C]">
+                          {m.fullName}
+                        </h4>
+                        {m.affiliation && <p className="text-xs text-[#5B6676]">{m.affiliation}</p>}
+                        {m.permissions.length > 0 && (
+                          <p className="text-[11px] font-mono text-[#5B6676]">
+                            {m.permissions
+                              .map((p) => EDITORIAL_PERMISSION_LABELS[p as EditorialPermission] || p)
+                              .join(' · ')}
+                          </p>
+                        )}
+                        {m.bio && (
+                          <p className="text-xs sm:text-sm text-[#333D4B] leading-relaxed pt-1.5 whitespace-pre-line">
+                            {m.bio}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </div>
@@ -741,14 +900,17 @@ export function PolicyDocumentPage({
 }
 
 export function ContactPage() {
-  const { bootstrap, showNotice } = useApp();
+  const { bootstrap } = useApp();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  const [prepared, setPrepared] = useState<{
+    gmailUrl: string;
+    mailtoUrl: string;
+    subject: string;
+  } | null>(null);
 
   const editorialEmail = bootstrap?.settings.editorialEmail || BRAND.defaultEditorialEmail;
 
@@ -760,26 +922,50 @@ export function ContactPage() {
     });
   }, []);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      await apiRequest('/api/public/contact', {
-        method: 'POST',
-        body: { name, email, subject, message },
-      });
-      setSent(true);
-      setName('');
-      setEmail('');
-      setSubject('');
-      setMessage('');
-      showNotice('success', 'Your message has been delivered to the Editorial Office.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send message.');
-    } finally {
-      setSubmitting(false);
+  const prepareValidatedLinks = () => {
+    const check = validateContactForm({ name, email, subject, message });
+    if (!check.ok) {
+      setError(check.error);
+      setPrepared(null);
+      return null;
     }
+    setError('');
+    const links = buildContactEmailLinks({
+      recipientEmail: editorialEmail,
+      ...check.data,
+    });
+    setPrepared({
+      gmailUrl: links.gmailUrl,
+      mailtoUrl: links.mailtoUrl,
+      subject: links.subject,
+    });
+    return links;
+  };
+
+  const openAnchorLink = (href: string, newTab: boolean) => {
+    const link = document.createElement('a');
+    link.href = href;
+    if (newTab) {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const links = prepareValidatedLinks();
+    if (!links) return;
+    openAnchorLink(links.gmailUrl, true);
+  };
+
+  const handleMailtoFallback = () => {
+    const links = prepareValidatedLinks();
+    if (!links) return;
+    openAnchorLink(links.mailtoUrl, false);
   };
 
   return (
@@ -822,91 +1008,136 @@ export function ContactPage() {
         </div>
 
         <div className="lg:col-span-7 bg-white border border-[#E5DFD3] p-7">
-          {sent ? (
-            <div className="space-y-4 py-6">
-              <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
-                Inquiry Received
-              </h2>
-              <p className="text-sm text-[#333D4B]">
-                Thank you for writing to {BRAND.fullName}. Your inquiry has been logged and the
-                Founder &amp; Editorial Office have been notified.
-              </p>
-              <button
-                type="button"
-                onClick={() => setSent(false)}
-                className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            {error && (
+              <div
+                role="alert"
+                className="p-3 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]"
               >
-                Send Another Inquiry
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {error && (
-                <div className="p-3 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
-                  {error}
-                </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="c-name" className="block text-xs font-medium text-[#0B192C] mb-1">
-                    Full Name *
-                  </label>
-                  <input
-                    id="c-name"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="c-email" className="block text-xs font-medium text-[#0B192C] mb-1">
-                    Email Address *
-                  </label>
-                  <input
-                    id="c-email"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-                  />
-                </div>
+                {error}
               </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="c-subj" className="block text-xs font-medium text-[#0B192C] mb-1">
-                  Subject *
+                <label htmlFor="c-name" className="block text-xs font-medium text-[#0B192C] mb-1">
+                  Full Name *
                 </label>
                 <input
-                  id="c-subj"
+                  id="c-name"
                   required
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (prepared) setPrepared(null);
+                  }}
                   className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
                 />
               </div>
               <div>
-                <label htmlFor="c-msg" className="block text-xs font-medium text-[#0B192C] mb-1">
-                  Message *
+                <label htmlFor="c-email" className="block text-xs font-medium text-[#0B192C] mb-1">
+                  Email Address *
                 </label>
-                <textarea
-                  id="c-msg"
+                <input
+                  id="c-email"
+                  type="email"
                   required
-                  rows={5}
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (prepared) setPrepared(null);
+                  }}
                   className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
                 />
               </div>
+            </div>
+            <div>
+              <label htmlFor="c-subj" className="block text-xs font-medium text-[#0B192C] mb-1">
+                Subject *
+              </label>
+              <input
+                id="c-subj"
+                required
+                value={subject}
+                onChange={(e) => {
+                  setSubject(e.target.value);
+                  if (prepared) setPrepared(null);
+                }}
+                className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+              />
+            </div>
+            <div>
+              <label htmlFor="c-msg" className="block text-xs font-medium text-[#0B192C] mb-1">
+                Message *
+              </label>
+              <textarea
+                id="c-msg"
+                required
+                rows={5}
+                value={message}
+                onChange={(e) => {
+                  setMessage(e.target.value);
+                  if (prepared) setPrepared(null);
+                }}
+                className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+              />
+            </div>
+
+            <p className="text-xs text-[#5B6676] leading-relaxed">
+              Your email application will open with your message prepared. Please review and send
+              it.
+            </p>
+
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-1">
               <button
                 type="submit"
-                disabled={submitting}
-                className="px-6 py-3 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
               >
-                {submitting ? 'Sending...' : 'Send Message to Editorial Office'}
+                <Mail size={14} className="shrink-0" />
+                <span>Send Message via Email</span>
+                <ExternalLink size={12} className="shrink-0" />
               </button>
-            </form>
-          )}
+              <button
+                type="button"
+                onClick={handleMailtoFallback}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-3 text-xs font-medium border border-[#0B192C]/30 bg-white text-[#0B192C] hover:border-[#0B192C] cursor-pointer"
+              >
+                <span>Use Default Email App Instead</span>
+              </button>
+            </div>
+
+            {prepared && (
+              <div
+                role="status"
+                className="mt-2 p-4 bg-[#FAF6EC] border border-[#E5D7B5] text-xs text-[#333D4B] space-y-2.5"
+              >
+                <p className="font-medium text-[#0B192C]">
+                  Email draft prepared for{' '}
+                  <span className="font-mono break-all">{editorialEmail}</span> — not sent yet.
+                </p>
+                <p className="text-[#5B6676] leading-relaxed">
+                  If Gmail did not open automatically, choose an option below to review and send
+                  your message:
+                </p>
+                <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                  <a
+                    href={prepared.gmailUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932]"
+                  >
+                    <span>Open Gmail Compose</span>
+                    <ExternalLink size={11} />
+                  </a>
+                  <a
+                    href={prepared.mailtoUrl}
+                    className="inline-flex items-center gap-1.5 font-medium text-[#333D4B] underline underline-offset-4 hover:text-[#0B192C]"
+                  >
+                    <span>Open Default Email App (mailto)</span>
+                  </a>
+                </div>
+              </div>
+            )}
+          </form>
         </div>
       </div>
     </PageFrame>

@@ -1,4 +1,9 @@
-import type { EditorialPermission, PublicationTier, SubmissionStatus } from './constants';
+import type {
+  EditorialBoardPosition,
+  EditorialPermission,
+  PublicationTier,
+  SubmissionStatus,
+} from './constants';
 
 export type EditorApplicationStatus =
   | 'draft'
@@ -95,6 +100,11 @@ export interface FirestoreEditorApplication {
   achievements: string;
   orcid: string;
   linkedin: string;
+  googleScholar?: string;
+  appliedPosition?: EditorialBoardPosition | '';
+  photoUrl?: string;
+  publicProfileConsent?: boolean;
+  photoConsent?: boolean;
   biography: string;
   motivation: string;
   cvPath?: string;
@@ -156,4 +166,33 @@ export interface FirestoreNotification {
   relatedRecordId: string;
   read: boolean;
   createdAt: string;
+}
+
+export type EditorialBoardProfileStatus = 'draft' | 'published' | 'unpublished';
+
+/**
+ * Strictly public Editorial Board profile stored in `editorialBoardProfiles/{memberId}`.
+ * NEVER contains private fields such as cvPath, cvFileName, cvDownloadURL, email, phone, or internalNotes.
+ */
+export interface EditorialBoardProfile {
+  id: string;
+  memberId: string;
+  sourceApplicationId?: string;
+  fullName: string;
+  editorialDesignation: EditorialBoardPosition;
+  academicQualifications: string;
+  institution: string;
+  specialization: string;
+  biography: string;
+  researchInterests: string;
+  photoUrl: string;
+  linkedinUrl: string;
+  googleScholarUrl: string;
+  orcidId: string;
+  publicProfileConsent: boolean;
+  photoConsent: boolean;
+  status: EditorialBoardProfileStatus;
+  displayOrder: number;
+  appointedAt: string;
+  updatedAt: string;
 }

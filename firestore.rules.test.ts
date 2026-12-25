@@ -159,3 +159,35 @@ test('manuscripts rules allow author self-deletion strictly for draft records', 
     /match \/manuscripts\/\{authorUid\}\/\{manuscriptId\}\/\{fileName\}[\s\S]*isDeletableDraftManuscript\(manuscriptId\)/
   );
 });
+
+test('editorialBoardProfiles enforces public consent gating and hard separation from private CV and contact fields', () => {
+  assert.ok(rulesSource.includes('match /editorialBoardProfiles/{memberId}'));
+  assert.match(
+    rulesSource,
+    /match \/editorialBoardProfiles\/\{memberId\}[\s\S]*resource\.data\.status == 'published' && resource\.data\.publicProfileConsent == true/
+  );
+  assert.match(
+    rulesSource,
+    /match \/editorialBoardProfiles\/\{memberId\}[\s\S]*allow delete: if isFounder\(\) && isValidId\(memberId\);/
+  );
+  assert.match(rulesSource, /isValidEditorialBoardProfilePayload\(request\.resource\.data\)/);
+  assert.match(rulesSource, /\(!data\.photoConsent \|\| data\.publicProfileConsent\)/);
+  assert.match(rulesSource, /\(data\.photoConsent \|\| data\.photoUrl == ''\)/);
+
+  const profileFnMatch = rulesSource.match(
+    /function isValidEditorialBoardProfilePayload\(data\)[\s\S]*?\n    \}/
+  );
+  assert.ok(profileFnMatch, 'Missing isValidEditorialBoardProfilePayload helper');
+  for (const privateField of ['cvPath', 'cvFileName', 'cvDownloadURL', "'email'", "'phone'", 'internalNotes']) {
+    assert.ok(
+      !profileFnMatch[0].includes(privateField),
+      `Public editorialBoardProfiles whitelist must not allow ${privateField}`
+    );
+  }
+
+  assert.ok(blueprint.entities.EditorialBoardProfile);
+  assert.ok(blueprint.firestore['/editorialBoardProfiles/{memberId}']);
+  assert.equal('cvPath' in blueprint.entities.EditorialBoardProfile.properties, false);
+  assert.equal('email' in blueprint.entities.EditorialBoardProfile.properties, false);
+  assert.equal('phone' in blueprint.entities.EditorialBoardProfile.properties, false);
+});

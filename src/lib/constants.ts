@@ -223,6 +223,41 @@ export const EDITORIAL_PERMISSION_LABELS: Record<EditorialPermission, string> = 
   managing_editor: 'Managing Editor',
 };
 
+export const EDITORIAL_BOARD_POSITIONS = [
+  'Editor-in-Chief',
+  'Managing Editor',
+  'Associate Editor',
+  'Assistant Editor',
+  'Editorial Board Member',
+  'Legal Research Editor',
+  'Academic Reviewer',
+] as const;
+
+export type EditorialBoardPosition = (typeof EDITORIAL_BOARD_POSITIONS)[number];
+
+export const EDITORIAL_BOARD_POSITION_HEADINGS: Record<EditorialBoardPosition, string> = {
+  'Editor-in-Chief': 'Editor-in-Chief',
+  'Managing Editor': 'Managing Editor',
+  'Associate Editor': 'Associate Editors',
+  'Assistant Editor': 'Assistant Editors',
+  'Editorial Board Member': 'Editorial Board Members',
+  'Legal Research Editor': 'Legal Research Editors',
+  'Academic Reviewer': 'Academic Reviewers',
+};
+
+export const EDITORIAL_POSITION_DEFAULT_ROLE: Record<
+  EditorialBoardPosition,
+  'managing_editor' | 'editor' | 'reviewer'
+> = {
+  'Editor-in-Chief': 'managing_editor',
+  'Managing Editor': 'managing_editor',
+  'Associate Editor': 'editor',
+  'Assistant Editor': 'editor',
+  'Editorial Board Member': 'editor',
+  'Legal Research Editor': 'editor',
+  'Academic Reviewer': 'reviewer',
+};
+
 export type ContentType = 'research_paper' | 'legal_article' | 'legal_blog';
 
 export const CONTENT_TYPE_LABELS: Record<ContentType, string> = {

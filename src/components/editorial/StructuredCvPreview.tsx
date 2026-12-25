@@ -25,6 +25,11 @@ interface StructuredCvPreviewProps {
     achievements?: string;
     orcid?: string;
     linkedin?: string;
+    googleScholar?: string;
+    appliedPosition?: string;
+    photoUrl?: string;
+    publicProfileConsent?: boolean;
+    photoConsent?: boolean;
     biography?: string;
     motivation?: string;
   };
@@ -68,6 +73,11 @@ export function StructuredCvPreview({ application }: StructuredCvPreviewProps) {
             {[application.designation, application.institution].filter(Boolean).join(' · ')}
           </p>
         )}
+        {application.appliedPosition && (
+          <p className="text-[11px] font-mono uppercase tracking-wider text-[#9C7932]">
+            Applied Position: {application.appliedPosition}
+          </p>
+        )}
         <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[11px] text-[#333D4B]">
           {application.email && (
             <span className="inline-flex items-center gap-1">
@@ -97,11 +107,27 @@ export function StructuredCvPreview({ application }: StructuredCvPreviewProps) {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-[#0B192C] underline underline-offset-2"
             >
-              <span>Academic / LinkedIn Profile</span>
+              <span>LinkedIn Profile</span>
+              <ExternalLink size={11} />
+            </a>
+          )}
+          {application.googleScholar && (
+            <a
+              href={application.googleScholar}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[#0B192C] underline underline-offset-2"
+            >
+              <span>Google Scholar</span>
               <ExternalLink size={11} />
             </a>
           )}
         </div>
+        {(application.publicProfileConsent !== undefined || application.photoConsent !== undefined) && (
+          <p className="text-[10px] font-mono text-[#5B6676] pt-1">
+            Public profile consent: {application.publicProfileConsent ? 'Granted' : 'Not granted'} · Photograph consent: {application.photoConsent ? 'Granted' : 'Not granted'}
+          </p>
+        )}
       </header>
 
       {/* Biography */}

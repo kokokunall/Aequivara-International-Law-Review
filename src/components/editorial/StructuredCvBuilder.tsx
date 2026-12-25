@@ -1,5 +1,9 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import {
+  EDITORIAL_BOARD_POSITIONS,
+  type EditorialBoardPosition,
+} from '../../lib/constants';
 import type {
   CvExperienceEntry,
   CvPublicationEntry,
@@ -11,6 +15,7 @@ export interface StructuredCvFormState {
   email: string;
   phone: string;
   location: string;
+  appliedPosition: EditorialBoardPosition | '';
   designation: string;
   institution: string;
   specialization: string;
@@ -22,6 +27,10 @@ export interface StructuredCvFormState {
   achievements: string;
   orcid: string;
   linkedin: string;
+  googleScholar: string;
+  photoUrl: string;
+  publicProfileConsent: boolean;
+  photoConsent: boolean;
   biography: string;
   motivation: string;
 }
@@ -41,6 +50,7 @@ export function createEmptyCvFormState(defaults?: {
     email: defaults?.email || '',
     phone: '',
     location: '',
+    appliedPosition: 'Associate Editor',
     designation: '',
     institution: '',
     specialization: '',
@@ -52,6 +62,10 @@ export function createEmptyCvFormState(defaults?: {
     achievements: '',
     orcid: '',
     linkedin: '',
+    googleScholar: '',
+    photoUrl: '',
+    publicProfileConsent: false,
+    photoConsent: false,
     biography: '',
     motivation: '',
   };
@@ -204,6 +218,26 @@ export function StructuredCvBuilder({
               placeholder="e.g. New Delhi, India"
               className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
             />
+          </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="cv-applied-position" className="block text-xs font-medium text-[#0B192C] mb-1">
+              Desired Editorial Board Position *
+            </label>
+            <select
+              id="cv-applied-position"
+              required
+              value={value.appliedPosition}
+              onChange={(e) =>
+                updateField('appliedPosition', e.target.value as EditorialBoardPosition | '')
+              }
+              className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+            >
+              {EDITORIAL_BOARD_POSITIONS.map((pos) => (
+                <option key={pos} value={pos}>
+                  {pos}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </section>
@@ -603,18 +637,90 @@ export function StructuredCvBuilder({
           </h3>
         </div>
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="cv-linkedin" className="block text-xs font-medium text-[#0B192C] mb-1">
+              LinkedIn Profile URL (Optional)
+            </label>
+            <input
+              id="cv-linkedin"
+              type="url"
+              value={value.linkedin}
+              onChange={(e) => updateField('linkedin', e.target.value)}
+              placeholder="https://www.linkedin.com/in/..."
+              className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+            />
+          </div>
+          <div>
+            <label htmlFor="cv-scholar" className="block text-xs font-medium text-[#0B192C] mb-1">
+              Google Scholar Profile URL (Optional)
+            </label>
+            <input
+              id="cv-scholar"
+              type="url"
+              value={value.googleScholar}
+              onChange={(e) => updateField('googleScholar', e.target.value)}
+              placeholder="https://scholar.google.com/citations?user=..."
+              className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
+            />
+          </div>
+        </div>
+
         <div>
-          <label htmlFor="cv-linkedin" className="block text-xs font-medium text-[#0B192C] mb-1">
-            LinkedIn / Academic Faculty Profile URL (Optional)
+          <label htmlFor="cv-photo-url" className="block text-xs font-medium text-[#0B192C] mb-1">
+            Professional Photograph URL — HTTPS (Optional)
           </label>
           <input
-            id="cv-linkedin"
+            id="cv-photo-url"
             type="url"
-            value={value.linkedin}
-            onChange={(e) => updateField('linkedin', e.target.value)}
-            placeholder="https://www.linkedin.com/in/..."
+            value={value.photoUrl}
+            onChange={(e) => updateField('photoUrl', e.target.value)}
+            placeholder="https://example.edu/faculty/portrait.jpg"
             className="w-full px-3.5 py-2.5 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
           />
+          <p className="text-[11px] text-[#5B6676] mt-1">
+            Displayed on the public Editorial Board page only if your application is approved and you consent below.
+          </p>
+        </div>
+
+        <div className="bg-[#FAF8F3] border border-[#E5DFD3] p-4 space-y-2.5 text-xs text-[#27303F]">
+          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#9C7932]">
+            Public Profile &amp; Photograph Consent
+          </div>
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={value.publicProfileConsent}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                onChange({
+                  ...value,
+                  publicProfileConsent: checked,
+                  photoConsent: checked ? value.photoConsent : false,
+                });
+              }}
+              className="mt-0.5 accent-[#0B192C]"
+            />
+            <span>
+              I consent to publishing my name, editorial designation, academic qualifications, institution, specialization, biography, research interests, and optional LinkedIn / Google Scholar / ORCID links on the public Editorial Board page if approved. Private CV files, email address, and phone number are never published.
+            </span>
+          </label>
+          <label
+            className={`flex items-start gap-2.5 ${
+              value.publicProfileConsent ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
+            }`}
+          >
+            <input
+              type="checkbox"
+              disabled={!value.publicProfileConsent}
+              checked={value.photoConsent}
+              onChange={(e) => updateField('photoConsent', e.target.checked)}
+              className="mt-0.5 accent-[#0B192C]"
+            />
+            <span>
+              I also consent to displaying my professional photograph (if provided and approved) alongside my public Editorial Board profile.
+            </span>
+          </label>
         </div>
 
         <div>

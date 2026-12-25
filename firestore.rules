@@ -423,6 +423,83 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidOptionalHttpUrl(val) {
+      return val is string
+        && (val == '' || (val.size() <= 400 && val.matches('^https?://.*')));
+    }
+
+    function isValidEditorialBoardProfilePayload(data) {
+      return data.keys().hasAll([
+          'memberId',
+          'fullName',
+          'editorialDesignation',
+          'academicQualifications',
+          'institution',
+          'specialization',
+          'biography',
+          'researchInterests',
+          'photoUrl',
+          'linkedinUrl',
+          'googleScholarUrl',
+          'orcidId',
+          'publicProfileConsent',
+          'photoConsent',
+          'status',
+          'displayOrder',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'memberId',
+          'sourceApplicationId',
+          'fullName',
+          'editorialDesignation',
+          'academicQualifications',
+          'institution',
+          'specialization',
+          'biography',
+          'researchInterests',
+          'photoUrl',
+          'linkedinUrl',
+          'googleScholarUrl',
+          'orcidId',
+          'publicProfileConsent',
+          'photoConsent',
+          'status',
+          'displayOrder',
+          'appointedAt',
+          'updatedAt'
+        ])
+        && isValidId(data.memberId)
+        && (!('sourceApplicationId' in data) || (data.sourceApplicationId is string && data.sourceApplicationId.size() <= 128))
+        && isNonEmptyString(data.fullName, 120)
+        && data.editorialDesignation in [
+          'Editor-in-Chief',
+          'Managing Editor',
+          'Associate Editor',
+          'Assistant Editor',
+          'Editorial Board Member',
+          'Legal Research Editor',
+          'Academic Reviewer'
+        ]
+        && data.academicQualifications is string && data.academicQualifications.size() <= 400
+        && data.institution is string && data.institution.size() <= 240
+        && data.specialization is string && data.specialization.size() <= 400
+        && data.biography is string && data.biography.size() <= 2500
+        && data.researchInterests is string && data.researchInterests.size() <= 800
+        && isValidOptionalHttpsImage(data.photoUrl)
+        && isValidOptionalHttpUrl(data.linkedinUrl)
+        && isValidOptionalHttpUrl(data.googleScholarUrl)
+        && data.orcidId is string && data.orcidId.size() <= 64
+        && data.publicProfileConsent is bool
+        && data.photoConsent is bool
+        && (!data.photoConsent || data.publicProfileConsent)
+        && (data.photoConsent || data.photoUrl == '')
+        && data.status in ['draft', 'published', 'unpublished']
+        && (data.status != 'published' || data.publicProfileConsent == true)
+        && data.displayOrder is int && data.displayOrder >= 0 && data.displayOrder <= 6
+        && data.updatedAt is timestamp;
+    }
+
     function isActiveEditor() {
       return isSignedIn()
         && request.auth.token.role in ['editor', 'managing_editor', 'reviewer']
@@ -787,6 +864,21 @@ service cloud.firestore {
     match /editors/{editorId} {
       allow read: if resource.data.status == 'active' || isFounder();
       allow create, update, delete: if isFounder();
+    }
+
+    // Strictly public Editorial Board display profiles — zero CV, email, or phone fields allowed
+    match /editorialBoardProfiles/{memberId} {
+      allow get: if isValidId(memberId) && (
+        (resource.data.status == 'published' && resource.data.publicProfileConsent == true)
+        || isFounder()
+      );
+      allow list: if (resource.data.status == 'published' && resource.data.publicProfileConsent == true)
+        || isFounder();
+      allow create, update: if isFounder()
+        && isValidId(memberId)
+        && isValidEditorialBoardProfilePayload(request.resource.data)
+        && request.resource.data.memberId == memberId;
+      allow delete: if isFounder() && isValidId(memberId);
     }
 
     match /platformSettings/{settingId} {

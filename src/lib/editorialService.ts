@@ -23,7 +23,9 @@ import {
   generateManuscriptPdfBytes,
 } from './academicPdf';
 import {
+  EDITORIAL_BOARD_POSITIONS,
   type ContentType,
+  type EditorialBoardPosition,
   type EditorialPermission,
   type PublicationTier,
 } from './constants';
@@ -45,6 +47,8 @@ import type {
   CvExperienceEntry,
   CvPublicationEntry,
   CvQualificationEntry,
+  EditorialBoardProfile,
+  EditorialBoardProfileStatus,
   EditorApplicationStatus,
   FirestoreEditorApplication,
   FirestoreEditorProfile,
@@ -56,12 +60,16 @@ import {
   buildEditorCvStoragePath,
   buildManuscriptSlug,
   buildManuscriptStoragePath,
+  buildPublicEditorialProfileMemberId,
   countManuscriptMetrics,
   findBlockingDuplicateApplication,
+  normalizeEditorialBoardPosition,
   sanitizeExperiences,
   sanitizePublications,
   sanitizeQualifications,
   summarizeQualifications,
+  toPublicEditorialBoardProfilePayload,
+  validateEditorialBoardProfileInput,
   validateEditorCvFile,
   validateManuscriptDocumentFile,
   validateStructuredCvApplicationInput,
@@ -253,6 +261,15 @@ function mapApplicationDoc(id: string, data: DocumentData): FirestoreEditorAppli
     achievements: typeof data.achievements === 'string' ? data.achievements : '',
     orcid: typeof data.orcid === 'string' ? data.orcid : '',
     linkedin: typeof data.linkedin === 'string' ? data.linkedin : '',
+    googleScholar: typeof data.googleScholar === 'string' ? data.googleScholar : '',
+    appliedPosition:
+      typeof data.appliedPosition === 'string' &&
+      (EDITORIAL_BOARD_POSITIONS as readonly string[]).includes(data.appliedPosition)
+        ? (data.appliedPosition as EditorialBoardPosition)
+        : '',
+    photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : '',
+    publicProfileConsent: data.publicProfileConsent === true,
+    photoConsent: data.photoConsent === true,
     biography: typeof data.biography === 'string' ? data.biography : '',
     motivation: typeof data.motivation === 'string' ? data.motivation : '',
     cvPath: typeof data.cvPath === 'string' ? data.cvPath : '',
@@ -1408,6 +1425,11 @@ export async function saveEditorApplicationDraft(params: {
   achievements: string;
   orcid: string;
   linkedin: string;
+  googleScholar?: string;
+  appliedPosition?: EditorialBoardPosition | '';
+  photoUrl?: string;
+  publicProfileConsent?: boolean;
+  photoConsent?: boolean;
   biography: string;
   motivation: string;
   cvPath?: string;
@@ -1435,6 +1457,9 @@ export async function saveEditorApplicationDraft(params: {
     achievements: params.achievements,
     orcid: params.orcid,
     linkedin: params.linkedin,
+    googleScholar: params.googleScholar,
+    photoUrl: params.photoUrl,
+    appliedPosition: params.appliedPosition,
     biography: params.biography,
     motivation: params.motivation,
     hasUploadedCv,
@@ -1471,6 +1496,11 @@ export async function saveEditorApplicationDraft(params: {
     achievements: params.achievements.trim().slice(0, 2000),
     orcid: params.orcid.trim().slice(0, 120),
     linkedin: params.linkedin.trim().slice(0, 300),
+    googleScholar: (params.googleScholar || '').trim().slice(0, 400),
+    appliedPosition: (params.appliedPosition || '').trim().slice(0, 80),
+    photoUrl: (params.photoUrl || '').trim().slice(0, 1000),
+    publicProfileConsent: params.publicProfileConsent === true,
+    photoConsent: params.photoConsent === true && params.publicProfileConsent === true,
     biography: params.biography.trim().slice(0, 2500),
     motivation: params.motivation.trim().slice(0, 3000),
     cvPath: (params.cvPath || '').trim().slice(0, 512),
@@ -1518,6 +1548,11 @@ export async function submitEditorApplication(params: {
   achievements: string;
   orcid: string;
   linkedin: string;
+  googleScholar?: string;
+  appliedPosition?: EditorialBoardPosition | '';
+  photoUrl?: string;
+  publicProfileConsent?: boolean;
+  photoConsent?: boolean;
   biography: string;
   motivation: string;
   cvPath?: string;
@@ -1545,6 +1580,9 @@ export async function submitEditorApplication(params: {
     achievements: params.achievements,
     orcid: params.orcid,
     linkedin: params.linkedin,
+    googleScholar: params.googleScholar,
+    photoUrl: params.photoUrl,
+    appliedPosition: params.appliedPosition,
     biography: params.biography,
     motivation: params.motivation,
     hasUploadedCv,
@@ -1606,6 +1644,11 @@ export async function submitEditorApplication(params: {
     achievements: params.achievements.trim().slice(0, 2000),
     orcid: params.orcid.trim().slice(0, 120),
     linkedin: params.linkedin.trim().slice(0, 300),
+    googleScholar: (params.googleScholar || '').trim().slice(0, 400),
+    appliedPosition: (params.appliedPosition || '').trim().slice(0, 80),
+    photoUrl: (params.photoUrl || '').trim().slice(0, 1000),
+    publicProfileConsent: params.publicProfileConsent === true,
+    photoConsent: params.photoConsent === true && params.publicProfileConsent === true,
     biography: params.biography.trim().slice(0, 2500),
     motivation: params.motivation.trim().slice(0, 3000),
     cvPath: (params.cvPath || '').trim().slice(0, 512),
@@ -1785,11 +1828,16 @@ export async function decideFounderEditorApplicationViaFirestore(params: {
   action: 'accept' | 'reject' | 'request_info' | 'add_note';
   assignedRole?: 'editor' | 'managing_editor' | 'reviewer';
   assignedPermissions?: EditorialPermission[];
+  editorialDesignation?: EditorialBoardPosition;
   applicantNote?: string;
   internalNote?: string;
   actorUid: string;
   actorEmail: string;
-}): Promise<{ status: EditorApplicationStatus; claimSyncPending: boolean }> {
+}): Promise<{
+  status: EditorApplicationStatus;
+  claimSyncPending: boolean;
+  publishedBoardProfile: boolean;
+}> {
   const appRef = doc(db, 'editorApplications', params.applicationId);
   try {
     const existingSnap = await getDoc(appRef);
@@ -1908,6 +1956,47 @@ export async function decideFounderEditorApplicationViaFirestore(params: {
       }
     }
 
+    let publishedBoardProfile = false;
+    if (params.action === 'accept') {
+      const publicMemberId = buildPublicEditorialProfileMemberId(
+        applicantUid,
+        String(prev.applicationId || params.applicationId)
+      );
+      const chosenDesignation = normalizeEditorialBoardPosition(
+        params.editorialDesignation || String(prev.appliedPosition || ''),
+        role
+      );
+      const publicPayload = toPublicEditorialBoardProfilePayload({
+        memberId: publicMemberId,
+        sourceApplicationId: String(prev.applicationId || params.applicationId),
+        applicantName,
+        editorialDesignation: chosenDesignation,
+        qualification: String(prev.qualification || ''),
+        institution: String(prev.institution || ''),
+        specialization: String(prev.specialization || ''),
+        biography: String(prev.biography || ''),
+        researchInterests: String(prev.researchInterests || ''),
+        photoUrl: String(prev.photoUrl || ''),
+        linkedin: String(prev.linkedin || ''),
+        googleScholar: String(prev.googleScholar || ''),
+        orcid: String(prev.orcid || ''),
+        publicProfileConsent: prev.publicProfileConsent === true,
+        photoConsent: prev.photoConsent === true,
+        fallbackRole: role,
+        publishIfConsented: true,
+      });
+      await setDoc(
+        doc(db, 'editorialBoardProfiles', publicMemberId),
+        {
+          ...publicPayload,
+          appointedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      publishedBoardProfile = publicPayload.status === 'published';
+    }
+
     if (
       applicantUid &&
       ['accept', 'reject', 'request_info'].includes(params.action)
@@ -1923,7 +2012,7 @@ export async function decideFounderEditorApplicationViaFirestore(params: {
         title: notifTitle,
         message:
           params.action === 'accept'
-            ? `Your application was approved (${role.replace(/_/g, ' ')}).${
+            ? `Your application was approved (${params.editorialDesignation || role.replace(/_/g, ' ')}).${
                 params.applicantNote?.trim() ? ` ${params.applicantNote.trim()}` : ''
               }`
             : `Application status: ${nextStatus.replace(/_/g, ' ')}.${
@@ -1939,6 +2028,7 @@ export async function decideFounderEditorApplicationViaFirestore(params: {
     return {
       status: nextStatus,
       claimSyncPending: params.action === 'accept',
+      publishedBoardProfile,
     };
   } catch (err) {
     throw new Error(formatWorkspaceFirebaseError(err, 'recording editorial application decision'));
@@ -2179,4 +2269,151 @@ export async function loadProtectedStorageBlobUrl(
     return { url: fallbackDownloadUrl, revokeOnClose: false };
   }
   throw new Error('Document storage location is unavailable.');
+}
+
+// ==========================================
+// PUBLIC EDITORIAL BOARD PROFILES (NO CV / NO PII)
+// ==========================================
+function mapEditorialBoardProfileDoc(id: string, data: DocumentData): EditorialBoardProfile {
+  const rawStatus = String(data.status || 'draft');
+  const status: EditorialBoardProfileStatus =
+    rawStatus === 'published' || rawStatus === 'unpublished' ? rawStatus : 'draft';
+  const designation = normalizeEditorialBoardPosition(
+    typeof data.editorialDesignation === 'string' ? data.editorialDesignation : ''
+  );
+  const publicProfileConsent = data.publicProfileConsent === true;
+  const photoConsent = data.photoConsent === true && publicProfileConsent;
+  return {
+    id,
+    memberId: typeof data.memberId === 'string' && data.memberId ? data.memberId : id,
+    sourceApplicationId:
+      typeof data.sourceApplicationId === 'string' ? data.sourceApplicationId : '',
+    fullName: typeof data.fullName === 'string' ? data.fullName : '',
+    editorialDesignation: designation,
+    academicQualifications:
+      typeof data.academicQualifications === 'string' ? data.academicQualifications : '',
+    institution: typeof data.institution === 'string' ? data.institution : '',
+    specialization: typeof data.specialization === 'string' ? data.specialization : '',
+    biography: typeof data.biography === 'string' ? data.biography : '',
+    researchInterests: typeof data.researchInterests === 'string' ? data.researchInterests : '',
+    photoUrl: photoConsent && typeof data.photoUrl === 'string' ? data.photoUrl : '',
+    linkedinUrl: typeof data.linkedinUrl === 'string' ? data.linkedinUrl : '',
+    googleScholarUrl: typeof data.googleScholarUrl === 'string' ? data.googleScholarUrl : '',
+    orcidId: typeof data.orcidId === 'string' ? data.orcidId : '',
+    publicProfileConsent,
+    photoConsent,
+    status,
+    displayOrder:
+      typeof data.displayOrder === 'number' && Number.isFinite(data.displayOrder)
+        ? data.displayOrder
+        : EDITORIAL_BOARD_POSITIONS.indexOf(designation),
+    appointedAt: toIso(data.appointedAt || data.updatedAt),
+    updatedAt: toIso(data.updatedAt),
+  };
+}
+
+export function subscribePublishedEditorialBoardProfiles(
+  onData: (items: EditorialBoardProfile[]) => void,
+  onError?: (msg: string) => void
+): () => void {
+  const q = query(
+    collection(db, 'editorialBoardProfiles'),
+    where('status', '==', 'published'),
+    where('publicProfileConsent', '==', true),
+    limit(200)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => mapEditorialBoardProfileDoc(d.id, d.data()))
+        .sort((a, b) => a.displayOrder - b.displayOrder || a.fullName.localeCompare(b.fullName));
+      onData(items);
+    },
+    (err) => {
+      onError?.(formatWorkspaceFirebaseError(err, 'loading published editorial board profiles'));
+    }
+  );
+}
+
+export async function fetchFounderEditorialBoardProfilesViaFirestore(): Promise<
+  EditorialBoardProfile[]
+> {
+  try {
+    const snap = await getDocs(query(collection(db, 'editorialBoardProfiles'), limit(200)));
+    return snap.docs
+      .map((d) => mapEditorialBoardProfileDoc(d.id, d.data()))
+      .sort((a, b) => a.displayOrder - b.displayOrder || a.fullName.localeCompare(b.fullName));
+  } catch (err) {
+    throw new Error(formatWorkspaceFirebaseError(err, 'loading editorial board profiles'));
+  }
+}
+
+export async function upsertFounderEditorialBoardProfileViaFirestore(params: {
+  memberId: string;
+  sourceApplicationId?: string;
+  fullName: string;
+  editorialDesignation: EditorialBoardPosition;
+  academicQualifications: string;
+  institution: string;
+  specialization: string;
+  biography: string;
+  researchInterests: string;
+  photoUrl: string;
+  linkedinUrl: string;
+  googleScholarUrl: string;
+  orcidId: string;
+  publicProfileConsent: boolean;
+  photoConsent: boolean;
+  status: EditorialBoardProfileStatus;
+}): Promise<void> {
+  const validation = validateEditorialBoardProfileInput(params);
+  if (!validation.ok) {
+    throw new Error(validation.error);
+  }
+  const safeId = buildPublicEditorialProfileMemberId(params.memberId, params.memberId);
+  const publicConsent = params.publicProfileConsent === true;
+  const photoConsent = params.photoConsent === true && publicConsent;
+  const cleanPhotoUrl = photoConsent ? params.photoUrl.trim().slice(0, 1000) : '';
+  const finalStatus: EditorialBoardProfileStatus =
+    params.status === 'published' && !publicConsent ? 'draft' : params.status;
+
+  try {
+    await setDoc(
+      doc(db, 'editorialBoardProfiles', safeId),
+      {
+        memberId: safeId,
+        sourceApplicationId: (params.sourceApplicationId || '').trim().slice(0, 128),
+        fullName: params.fullName.trim().slice(0, 120),
+        editorialDesignation: params.editorialDesignation,
+        academicQualifications: params.academicQualifications.trim().slice(0, 400),
+        institution: params.institution.trim().slice(0, 240),
+        specialization: params.specialization.trim().slice(0, 400),
+        biography: params.biography.trim().slice(0, 2500),
+        researchInterests: params.researchInterests.trim().slice(0, 800),
+        photoUrl: cleanPhotoUrl,
+        linkedinUrl: params.linkedinUrl.trim().slice(0, 400),
+        googleScholarUrl: params.googleScholarUrl.trim().slice(0, 400),
+        orcidId: params.orcidId.trim().replace(/^https?:\/\/orcid\.org\//i, '').slice(0, 64),
+        publicProfileConsent: publicConsent,
+        photoConsent,
+        status: finalStatus,
+        displayOrder: EDITORIAL_BOARD_POSITIONS.indexOf(params.editorialDesignation),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    throw new Error(formatWorkspaceFirebaseError(err, 'saving editorial board profile'));
+  }
+}
+
+export async function deleteFounderEditorialBoardProfileViaFirestore(
+  memberId: string
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'editorialBoardProfiles', memberId));
+  } catch (err) {
+    throw new Error(formatWorkspaceFirebaseError(err, 'removing editorial board member profile'));
+  }
 }

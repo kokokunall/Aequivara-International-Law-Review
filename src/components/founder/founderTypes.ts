@@ -1,10 +1,11 @@
-import type { EditorialPermission } from '../../lib/constants';
+import type { EditorialBoardPosition, EditorialPermission } from '../../lib/constants';
 import { ApiError } from '../../lib/api';
 import type {
   ConfidentialInternalNote,
   CvExperienceEntry,
   CvPublicationEntry,
   CvQualificationEntry,
+  EditorialBoardProfile,
   EditorApplicationStatus,
   ReviewHistoryRecord,
 } from '../../lib/editorialTypes';
@@ -176,6 +177,11 @@ export interface EditorApplicationRecord {
   achievements?: string;
   orcid: string;
   linkedin: string;
+  googleScholar?: string;
+  appliedPosition?: EditorialBoardPosition | '';
+  photoUrl?: string;
+  publicProfileConsent?: boolean;
+  photoConsent?: boolean;
   biography?: string;
   cvPath?: string;
   cvFileName?: string;
@@ -191,7 +197,7 @@ export interface EditorApplicationRecord {
   decisionAt?: string | null;
 }
 
-export type { ConfidentialInternalNote, ReviewHistoryRecord };
+export type { ConfidentialInternalNote, EditorialBoardProfile, ReviewHistoryRecord };
 
 export interface PublicationRecord {
   id: string;

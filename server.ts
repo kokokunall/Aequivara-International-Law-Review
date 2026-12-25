@@ -726,28 +726,6 @@ app.post('/api/public/internships/notify', rateLimit('internship_notify', 10, 30
   });
 });
 
-app.post('/api/public/contact', rateLimit('contact', 10, 15 * 60 * 1000), async (req, res) => {
-  const { name, email, subject, message, websiteTrap } = req.body ?? {};
-  if (websiteTrap) {
-    res.status(200).json({ ok: true });
-    return;
-  }
-  if (!name?.trim() || !isValidEmail(String(email || '')) || !subject?.trim() || !message?.trim()) {
-    res.status(400).json({ error: 'Please complete all required fields with a valid email address.' });
-    return;
-  }
-
-  const cleanEmail = String(email).trim().toLowerCase();
-  const result = db
-    .prepare('INSERT INTO contact_messages (name, email, subject, message) VALUES (?, ?, ?, ?)')
-    .run(name.trim().slice(0, 120), cleanEmail, subject.trim().slice(0, 200), message.trim().slice(0, 4000));
-
-  res.status(201).json({
-    id: Number(result.lastInsertRowid),
-    message: 'Your inquiry has been received by the Aequivara International Law Review editorial office.',
-  });
-});
-
 // Public Editor Application Submission
 app.post(
   '/api/public/editorial-applications',

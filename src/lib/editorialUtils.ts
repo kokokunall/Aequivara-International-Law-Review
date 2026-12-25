@@ -1,9 +1,16 @@
-import { LEGAL_CATEGORIES } from './constants';
+import {
+  EDITORIAL_BOARD_POSITIONS,
+  EDITORIAL_BOARD_POSITION_HEADINGS,
+  LEGAL_CATEGORIES,
+  type EditorialBoardPosition,
+} from './constants';
 import { extractManuscriptPlainText } from './manuscriptHtml';
 import type {
   CvExperienceEntry,
   CvPublicationEntry,
   CvQualificationEntry,
+  EditorialBoardProfile,
+  EditorialBoardProfileStatus,
   EditorApplicationStatus,
   FirestoreEditorApplication,
 } from './editorialTypes';
@@ -491,6 +498,9 @@ export function validateStructuredCvApplicationInput(input: {
   achievements: string;
   orcid?: string;
   linkedin?: string;
+  googleScholar?: string;
+  photoUrl?: string;
+  appliedPosition?: string;
   biography: string;
   motivation: string;
   hasUploadedCv?: boolean;
@@ -541,13 +551,18 @@ export function validateStructuredCvApplicationInput(input: {
     }
   }
   if (input.linkedin && input.linkedin.trim()) {
-    try {
-      const parsed = new URL(input.linkedin.trim());
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        return { ok: false, error: 'Profile URL must begin with http:// or https://.' };
-      }
-    } catch {
-      return { ok: false, error: 'Please enter a valid LinkedIn or academic profile URL.' };
+    if (!isValidOptionalEditorialUrl(input.linkedin)) {
+      return { ok: false, error: 'Please enter a valid LinkedIn or academic profile URL (http:// or https://).' };
+    }
+  }
+  if (input.googleScholar && input.googleScholar.trim()) {
+    if (!isValidOptionalEditorialUrl(input.googleScholar)) {
+      return { ok: false, error: 'Please enter a valid Google Scholar profile URL (http:// or https://).' };
+    }
+  }
+  if (input.photoUrl && input.photoUrl.trim()) {
+    if (!isValidOptionalEditorialUrl(input.photoUrl, { httpsOnly: true })) {
+      return { ok: false, error: 'Profile photograph URL must start with https://.' };
     }
   }
 
@@ -638,4 +653,206 @@ export function formatEditorialTimestamp(value: string | null | undefined): stri
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+// ==========================================
+// PUBLIC EDITORIAL BOARD PROFILE HELPERS
+// ==========================================
+export function isValidOptionalEditorialUrl(
+  value: string | undefined | null,
+  options?: { httpsOnly?: boolean }
+): boolean {
+  const trimmed = (value || '').trim();
+  if (!trimmed) return true;
+  try {
+    const parsed = new URL(trimmed);
+    if (options?.httpsOnly) return parsed.protocol === 'https:';
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeOrcidId(value: string | undefined | null): string {
+  const raw = (value || '').trim();
+  if (!raw) return '';
+  return raw.replace(/^https?:\/\/orcid\.org\//i, '').slice(0, 64);
+}
+
+export function normalizeEditorialBoardPosition(
+  raw: string | undefined | null,
+  fallbackRole?: string | null
+): EditorialBoardPosition {
+  const candidate = (raw || '').trim();
+  if ((EDITORIAL_BOARD_POSITIONS as readonly string[]).includes(candidate)) {
+    return candidate as EditorialBoardPosition;
+  }
+  const lower = candidate.toLowerCase();
+  if (lower.includes('chief')) return 'Editor-in-Chief';
+  if (lower.includes('managing')) return 'Managing Editor';
+  if (lower.includes('associate')) return 'Associate Editor';
+  if (lower.includes('assistant')) return 'Assistant Editor';
+  if (lower.includes('research editor')) return 'Legal Research Editor';
+  if (lower.includes('reviewer')) return 'Academic Reviewer';
+  if (lower.includes('board member')) return 'Editorial Board Member';
+
+  const roleLower = (fallbackRole || '').trim().toLowerCase();
+  if (roleLower === 'managing_editor') return 'Managing Editor';
+  if (roleLower === 'reviewer') return 'Academic Reviewer';
+  return 'Editorial Board Member';
+}
+
+export function buildPublicEditorialProfileMemberId(
+  applicantUid: string | undefined | null,
+  applicationId: string
+): string {
+  const safeUid = (applicantUid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (safeUid) return safeUid.slice(0, 120);
+  const safeAppId = (applicationId || 'member').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  return `app-${safeAppId}`.slice(0, 120);
+}
+
+export interface PublicEditorialBoardProfilePayload {
+  memberId: string;
+  sourceApplicationId: string;
+  fullName: string;
+  editorialDesignation: EditorialBoardPosition;
+  academicQualifications: string;
+  institution: string;
+  specialization: string;
+  biography: string;
+  researchInterests: string;
+  photoUrl: string;
+  linkedinUrl: string;
+  googleScholarUrl: string;
+  orcidId: string;
+  publicProfileConsent: boolean;
+  photoConsent: boolean;
+  status: EditorialBoardProfileStatus;
+  displayOrder: number;
+}
+
+/**
+ * Projects an approved application strictly onto public-safe fields.
+ * Explicitly excludes cvPath, cvFileName, cvDownloadURL, email, phone, location, motivation, and internal notes.
+ */
+export function toPublicEditorialBoardProfilePayload(params: {
+  memberId: string;
+  sourceApplicationId: string;
+  applicantName: string;
+  editorialDesignation: string;
+  qualification: string;
+  institution: string;
+  specialization: string;
+  biography: string;
+  researchInterests: string;
+  photoUrl?: string;
+  linkedin?: string;
+  googleScholar?: string;
+  orcid?: string;
+  publicProfileConsent?: boolean;
+  photoConsent?: boolean;
+  fallbackRole?: string;
+  publishIfConsented?: boolean;
+}): PublicEditorialBoardProfilePayload {
+  const position = normalizeEditorialBoardPosition(
+    params.editorialDesignation,
+    params.fallbackRole
+  );
+  const profileConsent = params.publicProfileConsent === true;
+  const photoConsent = params.photoConsent === true && profileConsent;
+  const cleanPhotoUrl =
+    photoConsent && isValidOptionalEditorialUrl(params.photoUrl, { httpsOnly: true })
+      ? (params.photoUrl || '').trim().slice(0, 1000)
+      : '';
+  const cleanLinkedin = isValidOptionalEditorialUrl(params.linkedin)
+    ? (params.linkedin || '').trim().slice(0, 400)
+    : '';
+  const cleanScholar = isValidOptionalEditorialUrl(params.googleScholar)
+    ? (params.googleScholar || '').trim().slice(0, 400)
+    : '';
+  const shouldPublish = params.publishIfConsented !== false && profileConsent;
+
+  return {
+    memberId: params.memberId.slice(0, 120),
+    sourceApplicationId: params.sourceApplicationId.slice(0, 120),
+    fullName: (params.applicantName || '').trim().slice(0, 120),
+    editorialDesignation: position,
+    academicQualifications: (params.qualification || '').trim().slice(0, 400),
+    institution: (params.institution || '').trim().slice(0, 240),
+    specialization: (params.specialization || '').trim().slice(0, 400),
+    biography: (params.biography || '').trim().slice(0, 2500),
+    researchInterests: (params.researchInterests || '').trim().slice(0, 800),
+    photoUrl: cleanPhotoUrl,
+    linkedinUrl: cleanLinkedin,
+    googleScholarUrl: cleanScholar,
+    orcidId: normalizeOrcidId(params.orcid),
+    publicProfileConsent: profileConsent,
+    photoConsent,
+    status: shouldPublish ? 'published' : 'draft',
+    displayOrder: EDITORIAL_BOARD_POSITIONS.indexOf(position),
+  };
+}
+
+export function validateEditorialBoardProfileInput(input: {
+  fullName: string;
+  editorialDesignation: string;
+  academicQualifications?: string;
+  institution?: string;
+  specialization?: string;
+  biography?: string;
+  researchInterests?: string;
+  photoUrl?: string;
+  linkedinUrl?: string;
+  googleScholarUrl?: string;
+  orcidId?: string;
+}): { ok: true } | { ok: false; error: string } {
+  if (!input.fullName.trim() || input.fullName.trim().length < 2) {
+    return { ok: false, error: 'Full name is required (minimum 2 characters).' };
+  }
+  if (!(EDITORIAL_BOARD_POSITIONS as readonly string[]).includes(input.editorialDesignation)) {
+    return { ok: false, error: 'Select a valid editorial board designation.' };
+  }
+  if (!isValidOptionalEditorialUrl(input.photoUrl, { httpsOnly: true })) {
+    return { ok: false, error: 'Profile photograph URL must start with https://.' };
+  }
+  if (!isValidOptionalEditorialUrl(input.linkedinUrl)) {
+    return { ok: false, error: 'LinkedIn profile URL must start with http:// or https://.' };
+  }
+  if (!isValidOptionalEditorialUrl(input.googleScholarUrl)) {
+    return { ok: false, error: 'Google Scholar profile URL must start with http:// or https://.' };
+  }
+  if (input.orcidId && input.orcidId.trim()) {
+    const clean = normalizeOrcidId(input.orcidId);
+    if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(clean)) {
+      return { ok: false, error: 'ORCID iD must match 0000-0000-0000-0000 format.' };
+    }
+  }
+  return { ok: true };
+}
+
+export interface EditorialBoardHierarchyGroup {
+  position: EditorialBoardPosition;
+  heading: string;
+  members: EditorialBoardProfile[];
+}
+
+/**
+ * Groups published and consented Editorial Board members in strict academic hierarchy order.
+ */
+export function groupEditorialBoardByHierarchy(
+  profiles: EditorialBoardProfile[],
+  options?: { includeUnpublished?: boolean }
+): EditorialBoardHierarchyGroup[] {
+  const visible = options?.includeUnpublished
+    ? profiles
+    : profiles.filter((p) => p.status === 'published' && p.publicProfileConsent === true);
+
+  return EDITORIAL_BOARD_POSITIONS.map((position) => ({
+    position,
+    heading: EDITORIAL_BOARD_POSITION_HEADINGS[position],
+    members: visible
+      .filter((p) => normalizeEditorialBoardPosition(p.editorialDesignation) === position)
+      .sort((a, b) => a.fullName.localeCompare(b.fullName)),
+  })).filter((group) => group.members.length > 0);
 }

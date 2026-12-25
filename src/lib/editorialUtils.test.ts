@@ -4,17 +4,22 @@ import {
   buildEditorCvStoragePath,
   buildManuscriptSlug,
   buildManuscriptStoragePath,
+  buildPublicEditorialProfileMemberId,
   countManuscriptMetrics,
   findBlockingDuplicateApplication,
   generateUniqueApplicationId,
   generateUniqueManuscriptId,
+  groupEditorialBoardByHierarchy,
   mergePublishedPapers,
+  normalizeEditorialBoardPosition,
   parseInlineFormatting,
   parseManuscriptBlocks,
   sanitizeExperiences,
   sanitizePublications,
   sanitizeQualifications,
   summarizeQualifications,
+  toPublicEditorialBoardProfilePayload,
+  validateEditorialBoardProfileInput,
   validateEditorCvFile,
   validateManuscriptDocumentFile,
   validateStructuredCvApplicationInput,
@@ -361,5 +366,121 @@ test('buildManuscriptSlug and mergePublishedPapers normalize slugs and deduplica
   assert.deepEqual(
     merged.map((p) => p.title),
     ['Firestore New', 'Firestore Updated', 'Seed']
+  );
+});
+
+test('toPublicEditorialBoardProfilePayload enforces consent and strips all private CV and contact fields', () => {
+  const consented = toPublicEditorialBoardProfilePayload({
+    memberId: buildPublicEditorialProfileMemberId('uid-editor-1', 'app-1'),
+    sourceApplicationId: 'app-1',
+    applicantName: 'Prof. Ananya Deshmukh',
+    editorialDesignation: 'Associate Editor',
+    qualification: 'Ph.D. in Law',
+    institution: 'NLSIU Bengaluru',
+    specialization: 'International Law',
+    biography: 'Professor of public international law and treaty interpretation.',
+    researchInterests: 'Treaty Law, Human Rights',
+    photoUrl: 'https://example.org/photo.jpg',
+    linkedin: 'https://www.linkedin.com/in/ananya',
+    googleScholar: 'https://scholar.google.com/citations?user=abc',
+    orcid: 'https://orcid.org/0000-0002-1825-0097',
+    publicProfileConsent: true,
+    photoConsent: true,
+  });
+
+  assert.equal(consented.status, 'published');
+  assert.equal(consented.photoUrl, 'https://example.org/photo.jpg');
+  assert.equal(consented.orcidId, '0000-0002-1825-0097');
+  assert.equal('cvPath' in consented, false);
+  assert.equal('cvDownloadURL' in consented, false);
+  assert.equal('email' in consented, false);
+  assert.equal('phone' in consented, false);
+
+  const noPhotoConsent = toPublicEditorialBoardProfilePayload({
+    memberId: 'uid-editor-2',
+    sourceApplicationId: 'app-2',
+    applicantName: 'Dr. Vikram Mehta',
+    editorialDesignation: 'Academic Reviewer',
+    qualification: 'LL.D.',
+    institution: 'Faculty of Law, DU',
+    specialization: 'Criminal Law',
+    biography: 'Reviewer specializing in criminal procedure.',
+    researchInterests: 'Evidence, Sentencing',
+    photoUrl: 'https://example.org/private.jpg',
+    publicProfileConsent: true,
+    photoConsent: false,
+  });
+  assert.equal(noPhotoConsent.status, 'published');
+  assert.equal(noPhotoConsent.photoUrl, '');
+
+  const noProfileConsent = toPublicEditorialBoardProfilePayload({
+    memberId: 'uid-editor-3',
+    sourceApplicationId: 'app-3',
+    applicantName: 'Adv. Meera Nair',
+    editorialDesignation: 'Legal Research Editor',
+    qualification: 'LL.M.',
+    institution: 'Independent Counsel',
+    specialization: 'Environmental Law',
+    biography: 'Research editor focusing on climate litigation.',
+    researchInterests: 'Climate Law',
+    publicProfileConsent: false,
+    photoConsent: true,
+  });
+  assert.equal(noProfileConsent.status, 'draft');
+  assert.equal(noProfileConsent.photoConsent, false);
+  assert.equal(noProfileConsent.photoUrl, '');
+
+  assert.equal(buildPublicEditorialProfileMemberId('', 'APP 99!'), 'app-APP99');
+  assert.equal(normalizeEditorialBoardPosition('Managing Editor'), 'Managing Editor');
+  assert.equal(normalizeEditorialBoardPosition('', 'reviewer'), 'Academic Reviewer');
+  assert.equal(
+    validateEditorialBoardProfileInput({
+      fullName: 'Dr. Test',
+      editorialDesignation: 'Associate Editor',
+      photoUrl: 'http://insecure.example/photo.jpg',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateEditorialBoardProfileInput({
+      fullName: 'Dr. Test',
+      editorialDesignation: 'Associate Editor',
+      photoUrl: 'https://secure.example/photo.jpg',
+      googleScholarUrl: 'https://scholar.google.com/citations?user=xyz',
+      orcidId: '0000-0002-1825-0097',
+    }).ok,
+    true
+  );
+});
+
+test('groupEditorialBoardByHierarchy orders all 7 tiers and hides unpublished or non-consented members', () => {
+  const base = {
+    sourceApplicationId: 'app',
+    academicQualifications: 'Ph.D.',
+    institution: 'NLU',
+    specialization: 'Law',
+    biography: 'Bio',
+    researchInterests: 'Research',
+    photoUrl: '',
+    linkedinUrl: '',
+    googleScholarUrl: '',
+    orcidId: '',
+    displayOrder: 0,
+    appointedAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+  const groups = groupEditorialBoardByHierarchy([
+    { ...base, id: '1', memberId: '1', fullName: 'Reviewer A', editorialDesignation: 'Academic Reviewer', publicProfileConsent: true, photoConsent: false, status: 'published' },
+    { ...base, id: '2', memberId: '2', fullName: 'Chief A', editorialDesignation: 'Editor-in-Chief', publicProfileConsent: true, photoConsent: false, status: 'published' },
+    { ...base, id: '3', memberId: '3', fullName: 'Assoc A', editorialDesignation: 'Associate Editor', publicProfileConsent: true, photoConsent: false, status: 'published' },
+    { ...base, id: '4', memberId: '4', fullName: 'Managing A', editorialDesignation: 'Managing Editor', publicProfileConsent: true, photoConsent: false, status: 'published' },
+    { ...base, id: '5', memberId: '5', fullName: 'Hidden Draft', editorialDesignation: 'Assistant Editor', publicProfileConsent: true, photoConsent: false, status: 'draft' },
+    { ...base, id: '6', memberId: '6', fullName: 'Hidden NoConsent', editorialDesignation: 'Editorial Board Member', publicProfileConsent: false, photoConsent: false, status: 'published' },
+    { ...base, id: '7', memberId: '7', fullName: 'Research A', editorialDesignation: 'Legal Research Editor', publicProfileConsent: true, photoConsent: false, status: 'published' },
+  ]);
+
+  assert.deepEqual(
+    groups.map((g) => g.heading),
+    ['Editor-in-Chief', 'Managing Editor', 'Associate Editors', 'Legal Research Editors', 'Academic Reviewers']
   );
 });
