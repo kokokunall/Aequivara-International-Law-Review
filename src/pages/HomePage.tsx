@@ -15,7 +15,7 @@ export function HomePage() {
   useEffect(() => {
     applySeoMetadata({
       title: `${BRAND.fullName} (${BRAND.abbreviation}) — ${BRAND.tagline}`,
-      description: `${BRAND.fullName} (${BRAND.abbreviation}) is an independent academic legal research journal published by ${BRAND.publisher}. ${BRAND.heroSupport}`,
+      description: `${BRAND.fullName} (${BRAND.abbreviation}) is an international academic legal research journal published by ${BRAND.publisher}. ${BRAND.heroSupport}`,
       path: '/',
     });
   }, []);
@@ -509,7 +509,7 @@ export function HomePage() {
                     </span>
                   </div>
                   <p className="text-xs text-[#5B6676] leading-relaxed">
-                    Independent post-submission metadata preparation for external academic directories,
+                    Optional post-submission metadata preparation for external academic directories,
                     strictly separate from peer-review decisions.
                   </p>
                 </div>
@@ -578,8 +578,9 @@ export function HomePage() {
             <p className="text-base text-[#333D4B] leading-relaxed max-w-2xl">
               Published by <strong>{BRAND.publisher}</strong> and founded by{' '}
               <strong>{BRAND.founder}</strong>, <strong>{BRAND.fullName} ({BRAND.abbreviation})</strong>{' '}
-              is an independent academic legal research journal devoted to rigorous legal scholarship,
-              comparative inquiry, and critical examination of contemporary legal developments.
+              is an international academic legal research journal dedicated to promoting quality legal
+              research, encouraging scholarly discussion, publishing original legal scholarship, and
+              connecting researchers, academics, and legal professionals worldwide.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-2 border-t border-[#E4DDD0]">
@@ -864,14 +865,16 @@ export function HomePage() {
               Optional Repository Support · {BRAND.publisher}
             </p>
             <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0B192C]">
-              Scholarly Discoverability Across 9 International Platforms
+              Scholarly Discoverability Across 7 Platforms
             </h2>
             <p className="text-sm sm:text-base text-[#333D4B] leading-relaxed max-w-2xl">
-              After completing your manuscript, authors may optionally request structured metadata
-              and profile preparation across 9 external repositories—including{' '}
-              <strong>Google Scholar</strong>, <strong>Academia.edu</strong>,{' '}
-              <strong>Zenodo</strong>, and <strong>ResearchGate</strong>. Strictly separate from
-              editorial peer review.
+              After completing your manuscript, authors may optionally choose from four Platform
+              Assistance packages (₹699–₹1,799) covering <strong>SSRN</strong>,{' '}
+              <strong>Google Scholar Discoverability Assistance</strong>, <strong>Zenodo</strong>,{' '}
+              <strong>Academia.edu</strong>, <strong>Scribd</strong>, and{' '}
+              <strong>Figshare</strong>—with{' '}
+              <strong>Crossref – Publisher-Level DOI Registration</strong> coming soon. Strictly
+              separate from editorial peer review.
             </p>
           </div>
           <div className="lg:col-span-4 lg:text-right space-y-2">
@@ -881,7 +884,7 @@ export function HomePage() {
               className="inline-flex items-center gap-2.5 px-6 py-3.5 text-xs sm:text-sm font-semibold tracking-wide bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] editorial-transition cursor-pointer"
             >
               <BookOpen size={16} />
-              <span>Explore 9 Platforms</span>
+              <span>Explore Packages</span>
               <ArrowRight size={15} />
             </button>
             <p className="text-xs text-[#5B6676]">

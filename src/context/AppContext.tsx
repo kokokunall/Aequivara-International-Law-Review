@@ -101,7 +101,7 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
   settings: {
     editorialEmail: BRAND.defaultEditorialEmail,
     founderBio:
-      "Kunal Koko is an Indian author, writer, and legal researcher, and the Founder & Publisher of Aequivara International Law Review (AILR), published under Koko Legal Publications. He is the author of It's Okk Koko – An Incomplete Tale, a literary work exploring emotions, relationships, and the complexities of incomplete stories. His debut book has achieved over 3,000 sales, reflecting its growing readership.\n\nAlongside his literary work, Kunal has authored 10 published articles in respected journals and legal publications, contributing to discussions on law, research, and contemporary issues. With a strong interest in legal scholarship, independent publishing, and meaningful writing, he aims to create opportunities for emerging researchers and promote intellectual expression through academic platforms.",
+      "Kunal Koko is an Indian author, writer, and legal researcher, and the Founder & Publisher of Aequivara International Law Review (AILR), published under Koko Legal Publications. He is the author of It's Okk Koko – An Incomplete Tale, a literary work exploring emotions, relationships, and the complexities of incomplete stories. His debut book has achieved over 3,000 sales, reflecting its growing readership.\n\nAlongside his literary work, Kunal has authored 10 published articles in respected journals and legal publications, contributing to discussions on law, research, and contemporary issues. With a strong interest in legal scholarship, scholarly publishing, and meaningful writing, he aims to create opportunities for emerging researchers and promote intellectual expression through academic platforms.",
     founderWebsite: '',
     founderLinkedin: '',
     founderOrcid: '',
@@ -112,7 +112,7 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
     callForPapersSummary:
       'Aequivara International Law Review invites original, unpublished research papers, case commentaries, legislative analyses, and legal articles from scholars, practitioners, and students of law across all fifteen core domains of legal research.',
     paymentInstructions:
-      'Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional External Platform Visibility Assistance (₹399 per every 7 academic platforms), scan the official UPI QR Code, pay directly to UPI ID kunalgameing20050830@oksbi, or transfer via Bank IMPS/NEFT and submit your UTR payment reference.',
+      'Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional Platform Assistance packages (Academic Sharing ₹699, Research Repository ₹999, Legal Research Submission ₹1,299, or Complete Research Visibility ₹1,799), scan the official UPI QR Code, pay directly to UPI ID kunalgameing20050830@oksbi, or transfer via Bank IMPS/NEFT and submit your UTR payment reference.',
   },
   issues: [
     {
@@ -122,7 +122,7 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
       title: 'Inaugural Issue — Foundations of Contemporary Legal Scholarship',
       season_year: '2026 · Volume I',
       publication_date: '2026-01-15',
-      cover_subtitle: 'Independent International Academic Legal Research & Jurisprudence',
+      cover_subtitle: 'International Academic Legal Research & Jurisprudence',
       editorial_note:
         'Volume 1, Issue 1 marks the official launch of Aequivara International Law Review (AILR), published by Koko Legal Publications. Submissions are open for double-blind peer review.',
       is_current: 1,
@@ -148,7 +148,7 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
       keywords:
         'Aequivara International Law Review, AILR, Legal Scholarship, Jurisprudence, Editorial Independence, Open Legal Discourse',
       body_text:
-        'Aequivara International Law Review (AILR) is established by Koko Legal Publications as an independent international academic legal research journal dedicated to advancing justice through knowledge and critical jurisprudential inquiry. Its name draws from the Latin concept of equality, fairness, and justice.\n\nI. Institutional Purpose\n\nLegal systems evolve through sustained dialogue between constitutional principles, statutory interpretation, judicial reasoning, and contemporary societal change. Aequivara International Law Review seeks to provide a transparent, rigorous, and internationally presentable forum where scholars, legal practitioners, researchers, and law students may engage with pressing questions of law across domestic, comparative, and international domains.\n\nII. Commitment to Editorial Integrity\n\nEvery scholarly submission to Aequivara International Law Review undergoes structured editorial screening and double-blind peer review prior to final publication approval. Editorial decisions rest exclusively on originality, analytical depth, methodological clarity, and scholarly merit.\n\nIII. Invitation to the Legal Community\n\nWith Volume 1, Issue 1, Aequivara International Law Review formally opens its pages to original research papers, legal articles, legislative commentaries, and analytical legal blogs across fifteen foundational and emerging areas of law.',
+        'Aequivara International Law Review (AILR) is established by Koko Legal Publications as an international academic legal research journal dedicated to advancing justice through knowledge and critical jurisprudential inquiry. Its name draws from the Latin concept of equality, fairness, and justice.\n\nI. Institutional Purpose\n\nLegal systems evolve through sustained dialogue between constitutional principles, statutory interpretation, judicial reasoning, and contemporary societal change. Aequivara International Law Review seeks to provide a transparent, rigorous, and internationally presentable forum where scholars, legal practitioners, researchers, and law students may engage with pressing questions of law across domestic, comparative, and international domains.\n\nII. Commitment to Editorial Integrity\n\nEvery scholarly submission to Aequivara International Law Review undergoes structured editorial screening and double-blind peer review prior to final publication approval. Editorial decisions rest exclusively on originality, analytical depth, methodological clarity, and scholarly merit.\n\nIII. Invitation to the Legal Community\n\nWith Volume 1, Issue 1, Aequivara International Law Review formally opens its pages to original research papers, legal articles, legislative commentaries, and analytical legal blogs across fifteen foundational and emerging areas of law.',
       file_id: null,
       file_name: '',
       publication_tier: 'free_website',

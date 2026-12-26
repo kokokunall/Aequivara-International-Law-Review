@@ -3,9 +3,12 @@ import {
   CONTENT_TYPE_LABELS,
   LEGAL_CATEGORIES,
   PLATFORM_ASSISTANCE_CATALOG,
+  PLATFORM_ASSISTANCE_PACKAGES,
   type ContentType,
   type EditorialPermission,
   type PlatformAssistanceItem,
+  type PlatformAssistancePackage,
+  type PlatformPackageId,
   type SubmissionStatus,
   type UserRole,
 } from './constants';
@@ -203,51 +206,171 @@ export function calculateVisibilityFee(platformCount: number): {
 }
 
 export interface PlatformSelectionPricing {
+  packageId: PlatformPackageId | null;
+  packageName: string | null;
+  selectedPackage: PlatformAssistancePackage | null;
   selectedPlatforms: string[];
   items: PlatformAssistanceItem[];
   unknownPlatforms: string[];
   platformCount: number;
   totalAmountInr: number;
+  error: string | null;
 }
 
-const PLATFORM_LOOKUP = new Map<string, PlatformAssistanceItem>(
-  PLATFORM_ASSISTANCE_CATALOG.map((item) => [item.name.toLowerCase(), item])
+const PACKAGE_BY_ID = new Map<string, PlatformAssistancePackage>(
+  PLATFORM_ASSISTANCE_PACKAGES.map((pkg) => [pkg.id.toLowerCase(), pkg])
 );
 
+const ACTIVE_PLATFORM_BY_NAME = new Map<string, PlatformAssistanceItem>(
+  PLATFORM_ASSISTANCE_CATALOG.filter((item) => !item.comingSoon).map((item) => [
+    item.name.toLowerCase(),
+    item,
+  ])
+);
+
+function normalizePlatformAlias(rawName: string): string {
+  const lower = rawName.trim().toLowerCase();
+  if (lower === 'google scholar discoverability assistance') {
+    return 'google scholar';
+  }
+  return lower;
+}
+
+function getPackageItems(pkg: PlatformAssistancePackage): PlatformAssistanceItem[] {
+  const resolved: PlatformAssistanceItem[] = [];
+  for (const label of pkg.platforms) {
+    const item = ACTIVE_PLATFORM_BY_NAME.get(normalizePlatformAlias(label));
+    if (item) resolved.push(item);
+  }
+  return resolved;
+}
+
+function buildEmptyPricing(error: string | null = null, unknownPlatforms: string[] = []): PlatformSelectionPricing {
+  return {
+    packageId: null,
+    packageName: null,
+    selectedPackage: null,
+    selectedPlatforms: [],
+    items: [],
+    unknownPlatforms,
+    platformCount: 0,
+    totalAmountInr: 0,
+    error,
+  };
+}
+
 /**
- * Authoritatively calculates dynamic Platform Assistance pricing strictly by summing
- * individual catalog charges for each unique valid platform selected.
- * Never applies fixed combo pricing, automatic discounts, or duplicate charges.
+ * Authoritatively validates and resolves a Platform Assistance package selection.
+ * Accepts only the 4 official packages (Academic Sharing ₹699, Research Repository ₹999,
+ * Legal Research Submission ₹1,299, Complete Research Visibility ₹1,799).
+ * Rejects removed platforms, Crossref (Coming Soon), and mismatched platform lists.
  */
-export function calculatePlatformSelectionFee(rawPlatforms: readonly string[]): PlatformSelectionPricing {
-  const seen = new Set<string>();
-  const items: PlatformAssistanceItem[] = [];
+export function resolvePlatformPackageSelection(input: {
+  packageId?: string | null;
+  platforms?: readonly string[];
+}): PlatformSelectionPricing {
+  const rawPackageId = typeof input.packageId === 'string' ? input.packageId.trim().toLowerCase() : '';
+  const rawPlatforms = Array.isArray(input.platforms)
+    ? input.platforms.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+    : [];
+
   const unknownPlatforms: string[] = [];
+  const normalizedKeys = new Set<string>();
+  const dedupedRaw: string[] = [];
 
-  for (const entry of rawPlatforms || []) {
-    if (typeof entry !== 'string') continue;
+  for (const entry of rawPlatforms) {
     const trimmed = entry.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-
-    const matched = PLATFORM_LOOKUP.get(key);
-    if (matched) {
-      items.push(matched);
-    } else {
+    const key = normalizePlatformAlias(trimmed);
+    if (normalizedKeys.has(key)) continue;
+    normalizedKeys.add(key);
+    dedupedRaw.push(trimmed);
+    if (!ACTIVE_PLATFORM_BY_NAME.has(key)) {
       unknownPlatforms.push(trimmed);
     }
   }
 
-  const totalAmountInr = items.reduce((sum, item) => sum + item.priceInr, 0);
+  if (rawPackageId) {
+    const pkg = PACKAGE_BY_ID.get(rawPackageId);
+    if (!pkg) {
+      return buildEmptyPricing(
+        `Unrecognized or unavailable package selection: ${input.packageId?.trim()}. Please choose one of the four official packages.`,
+        unknownPlatforms
+      );
+    }
+    if (unknownPlatforms.length > 0) {
+      return buildEmptyPricing(
+        `Unrecognized or unavailable platform selection: ${unknownPlatforms.join(', ')}.`,
+        unknownPlatforms
+      );
+    }
+    const allowedKeys = new Set(pkg.platforms.map(normalizePlatformAlias));
+    const unexpected = dedupedRaw.filter((entry) => !allowedKeys.has(normalizePlatformAlias(entry)));
+    if (unexpected.length > 0) {
+      return buildEmptyPricing(
+        `Selected platforms (${unexpected.join(', ')}) do not belong to ${pkg.name}.`,
+        unexpected
+      );
+    }
+    return {
+      packageId: pkg.id,
+      packageName: pkg.name,
+      selectedPackage: pkg,
+      selectedPlatforms: [...pkg.platforms],
+      items: getPackageItems(pkg),
+      unknownPlatforms: [],
+      platformCount: pkg.platforms.length,
+      totalAmountInr: pkg.priceInr,
+      error: null,
+    };
+  }
+
+  if (dedupedRaw.length === 0) {
+    return buildEmptyPricing(null, []);
+  }
+
+  if (unknownPlatforms.length > 0) {
+    return buildEmptyPricing(
+      `Unrecognized or unavailable platform selection: ${unknownPlatforms.join(', ')}.`,
+      unknownPlatforms
+    );
+  }
+
+  // Backward-compatible exact-set match against the 4 official packages
+  const matchedPkg = PLATFORM_ASSISTANCE_PACKAGES.find((pkg) => {
+    const pkgKeys = new Set(pkg.platforms.map(normalizePlatformAlias));
+    if (pkgKeys.size !== normalizedKeys.size) return false;
+    for (const key of normalizedKeys) {
+      if (!pkgKeys.has(key)) return false;
+    }
+    return true;
+  });
+
+  if (!matchedPkg) {
+    return buildEmptyPricing(
+      'Please select one of our four official Platform Assistance packages.',
+      dedupedRaw
+    );
+  }
+
   return {
-    selectedPlatforms: items.map((item) => item.name),
-    items,
-    unknownPlatforms,
-    platformCount: items.length,
-    totalAmountInr,
+    packageId: matchedPkg.id,
+    packageName: matchedPkg.name,
+    selectedPackage: matchedPkg,
+    selectedPlatforms: [...matchedPkg.platforms],
+    items: getPackageItems(matchedPkg),
+    unknownPlatforms: [],
+    platformCount: matchedPkg.platforms.length,
+    totalAmountInr: matchedPkg.priceInr,
+    error: null,
   };
+}
+
+/**
+ * Convenience wrapper matching a platform list strictly against the 4 official packages.
+ * Never returns old individual per-platform fees or bills removed/Coming Soon platforms.
+ */
+export function calculatePlatformSelectionFee(rawPlatforms: readonly string[]): PlatformSelectionPricing {
+  return resolvePlatformPackageSelection({ platforms: rawPlatforms });
 }
 
 export function buildUpiPaymentLink(amountInr: number, note: string): string {

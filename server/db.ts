@@ -277,6 +277,9 @@ function runSchemaMigrations(): void {
 
 function seedInitialDefaults(): void {
   const newFounderBio =
+    "Kunal Koko is an Indian author, writer, and legal researcher, and the Founder & Publisher of Aequivara International Law Review (AILR), published under Koko Legal Publications. He is the author of It's Okk Koko – An Incomplete Tale, a literary work exploring emotions, relationships, and the complexities of incomplete stories. His debut book has achieved over 3,000 sales, reflecting its growing readership.\n\nAlongside his literary work, Kunal has authored 10 published articles in respected journals and legal publications, contributing to discussions on law, research, and contemporary issues. With a strong interest in legal scholarship, scholarly publishing, and meaningful writing, he aims to create opportunities for emerging researchers and promote intellectual expression through academic platforms.";
+
+  const previousAequivaraFounderBio =
     "Kunal Koko is an Indian author, writer, and legal researcher, and the Founder & Publisher of Aequivara International Law Review (AILR), published under Koko Legal Publications. He is the author of It's Okk Koko – An Incomplete Tale, a literary work exploring emotions, relationships, and the complexities of incomplete stories. His debut book has achieved over 3,000 sales, reflecting its growing readership.\n\nAlongside his literary work, Kunal has authored 10 published articles in respected journals and legal publications, contributing to discussions on law, research, and contemporary issues. With a strong interest in legal scholarship, independent publishing, and meaningful writing, he aims to create opportunities for emerging researchers and promote intellectual expression through academic platforms.";
 
   const previousJurisNovaFounderBio =
@@ -309,7 +312,7 @@ function seedInitialDefaults(): void {
     call_for_papers_summary:
       'Aequivara International Law Review invites original, unpublished research papers, case commentaries, legislative analyses, and legal articles from scholars, practitioners, and students of law across all fifteen core domains of legal research.',
     payment_instructions:
-      `Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional External Platform Visibility Assistance (₹399 per every 7 platforms), pay directly by scanning the UPI QR code, tapping "Pay via UPI App" (UPI ID: kunalgameing20050830@oksbi), or via Bank Transfer (IMPS/NEFT — email ${resolvedEditorialEmail} for bank account/IFSC if needed), then enter your UTR / Transaction Reference below.`,
+      `Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional Platform Assistance packages (Academic Sharing ₹699, Research Repository ₹999, Legal Research Submission ₹1,299, or Complete Research Visibility ₹1,799), pay directly by scanning the UPI QR code, tapping "Pay via UPI App" (UPI ID: kunalgameing20050830@oksbi), or via Bank Transfer (IMPS/NEFT — email ${resolvedEditorialEmail} for bank account/IFSC if needed), then enter your UTR / Transaction Reference below.`,
     notification_prefs_json: JSON.stringify(DEFAULT_NOTIFICATION_PREFS),
   };
 
@@ -322,13 +325,13 @@ function seedInitialDefaults(): void {
 
   // Upgrade legacy default founder_bio to Aequivara branding
   db.prepare(
-    `UPDATE site_settings SET value = ? WHERE key = 'founder_bio' AND (value = ? OR value = ? OR value = '')`
-  ).run(newFounderBio, legacyFounderBio, previousJurisNovaFounderBio);
+    `UPDATE site_settings SET value = ? WHERE key = 'founder_bio' AND (value = ? OR value = ? OR value = ? OR value = '')`
+  ).run(newFounderBio, legacyFounderBio, previousJurisNovaFounderBio, previousAequivaraFounderBio);
 
   // Sync Founder user row bio if present and empty/legacy
   db.prepare(
-    `UPDATE users SET bio = ? WHERE role = 'founder' AND (bio = ? OR bio = ? OR bio = '')`
-  ).run(newFounderBio, legacyFounderBio, previousJurisNovaFounderBio);
+    `UPDATE users SET bio = ? WHERE role = 'founder' AND (bio = ? OR bio = ? OR bio = ? OR bio = '')`
+  ).run(newFounderBio, legacyFounderBio, previousJurisNovaFounderBio, previousAequivaraFounderBio);
 
   // Refresh legacy Call for Papers summary & payment instructions if still holding old journal name
   db.prepare(
@@ -336,7 +339,7 @@ function seedInitialDefaults(): void {
   ).run(defaultSettings.call_for_papers_summary);
 
   db.prepare(
-    `UPDATE site_settings SET value = ? WHERE key = 'payment_instructions' AND (value LIKE '%for the optional ₹399 External Platform Visibility Assistance service%' OR value LIKE '%JurisNova Law Review%' OR LOWER(value) LIKE '%kunal2005singhh@gmail.com%')`
+    `UPDATE site_settings SET value = ? WHERE key = 'payment_instructions' AND (value LIKE '%for the optional ₹399 External Platform Visibility Assistance service%' OR value LIKE '%₹399 per every 7%' OR value LIKE '%JurisNova Law Review%' OR LOWER(value) LIKE '%kunal2005singhh@gmail.com%')`
   ).run(defaultSettings.payment_instructions);
 
   // Sync notification preferences so only editorial applications & manuscript submissions notify Founder
@@ -371,16 +374,16 @@ function seedInitialDefaults(): void {
         'Inaugural Issue — Foundations of Contemporary Legal Scholarship',
         '2026 · Volume I',
         '2026-01-15',
-        'Independent International Academic Legal Research & Jurisprudence',
+        'International Academic Legal Research & Jurisprudence',
         inauguralIssueNote
       );
     inauguralIssueId = Number(res.lastInsertRowid);
   } else {
     db.prepare(
-      `UPDATE journal_issues SET editorial_note = ?, cover_subtitle = ? WHERE volume = 1 AND issue_number = 1 AND editorial_note LIKE '%JurisNova Law Review%'`
+      `UPDATE journal_issues SET editorial_note = ?, cover_subtitle = ? WHERE volume = 1 AND issue_number = 1 AND (editorial_note LIKE '%JurisNova Law Review%' OR cover_subtitle = 'Independent International Academic Legal Research & Jurisprudence')`
     ).run(
       inauguralIssueNote,
-      'Independent International Academic Legal Research & Jurisprudence'
+      'International Academic Legal Research & Jurisprudence'
     );
     const row = db
       .prepare('SELECT id FROM journal_issues WHERE is_current = 1 LIMIT 1')
@@ -402,7 +405,7 @@ function seedInitialDefaults(): void {
     'This inaugural editorial note introduces the institutional mission, editorial independence, double-blind peer-review commitment, and scholarly scope of Aequivara International Law Review (AILR), inspired by the Latin ideal of equality, fairness, and justice, published by Koko Legal Publications.';
   const inauguralKeywords =
     'Aequivara International Law Review, AILR, Legal Scholarship, Jurisprudence, Editorial Independence, Open Legal Discourse';
-  const inauguralBody = `Aequivara International Law Review (AILR) is established by Koko Legal Publications as an independent international academic legal research journal dedicated to advancing justice through knowledge and critical jurisprudential inquiry. Its name draws from the Latin concept of equality, fairness, and justice.
+  const inauguralBody = `Aequivara International Law Review (AILR) is established by Koko Legal Publications as an international academic legal research journal dedicated to advancing justice through knowledge and critical jurisprudential inquiry. Its name draws from the Latin concept of equality, fairness, and justice.
 
 I. Institutional Purpose
 
@@ -414,7 +417,7 @@ Every scholarly submission to Aequivara International Law Review undergoes struc
 
 III. Invitation to the Legal Community
 
-With Volume 1, Issue 1, Aequivara International Law Review formally opens its pages to original research papers, legal articles, legislative commentaries, and analytical legal blogs across fifteen foundational and emerging areas of law. We invite contributors and prospective editorial board members to join in building a lasting repository of independent legal scholarship.`;
+With Volume 1, Issue 1, Aequivara International Law Review formally opens its pages to original research papers, legal articles, legislative commentaries, and analytical legal blogs across fifteen foundational and emerging areas of law. We invite contributors and prospective editorial board members to join in building a lasting repository of rigorous legal scholarship.`;
 
   if (!existingNote && inauguralIssueId) {
     db.prepare(
@@ -444,9 +447,9 @@ With Volume 1, Issue 1, Aequivara International Law Review formally opens its pa
            title = CASE WHEN title LIKE '%JurisNova Law Review%' THEN ? ELSE title END,
            abstract = CASE WHEN abstract LIKE '%JurisNova Law Review%' THEN ? ELSE abstract END,
            keywords = CASE WHEN keywords LIKE '%JurisNova Law Review%' THEN ? ELSE keywords END,
-           body_text = CASE WHEN body_text LIKE '%JurisNova Law Review%' THEN ? ELSE body_text END,
+           body_text = CASE WHEN body_text LIKE '%JurisNova Law Review%' OR body_text LIKE '%as an independent international academic legal research journal%' OR body_text LIKE '%independent legal scholarship%' THEN ? ELSE body_text END,
            author_email = CASE WHEN LOWER(author_email) = 'editorial@jurisnovalawreview.org' THEN ? ELSE author_email END,
-           author_bio = CASE WHEN author_bio = '' OR author_bio = ? OR author_bio = ? THEN ? ELSE author_bio END
+           author_bio = CASE WHEN author_bio = '' OR author_bio = ? OR author_bio = ? OR author_bio = ? THEN ? ELSE author_bio END
        WHERE id = ?`
     ).run(
       inauguralTitle,
@@ -456,6 +459,7 @@ With Volume 1, Issue 1, Aequivara International Law Review formally opens its pa
       process.env.EDITORIAL_EMAIL || BRAND.defaultEditorialEmail,
       legacyFounderBio,
       previousJurisNovaFounderBio,
+      previousAequivaraFounderBio,
       defaultSettings.founder_bio,
       existingNote.id
     );

@@ -2,17 +2,19 @@ import React, { useState } from 'react';
 import { Check, Copy, ExternalLink, Landmark, QrCode, Smartphone } from 'lucide-react';
 import { BRAND } from '../lib/constants';
 import { resolveAssetUrl } from '../lib/api';
-import { buildUpiPaymentLink, calculatePlatformSelectionFee, calculateVisibilityFee } from '../lib/workflow';
+import { buildUpiPaymentLink, resolvePlatformPackageSelection } from '../lib/workflow';
+import type { PlatformPackageId } from '../lib/constants';
 
 const UPI_QR_SRC = resolveAssetUrl(BRAND.upiQrImage);
 
 export function PaymentCheckoutPanel({
-  platformCount = 7,
+  packageId,
   selectedPlatforms,
   paymentInstructions,
   paymentNote = 'AILR Platform Assistance',
   compact = false,
 }: {
+  packageId?: PlatformPackageId | null;
   platformCount?: number;
   selectedPlatforms?: string[];
   paymentInstructions?: string;
@@ -20,11 +22,12 @@ export function PaymentCheckoutPanel({
   compact?: boolean;
 }) {
   const [copiedUpi, setCopiedUpi] = useState(false);
-  const hasItemized = Array.isArray(selectedPlatforms);
-  const itemized = hasItemized ? calculatePlatformSelectionFee(selectedPlatforms) : null;
-  const legacyPricing = calculateVisibilityFee(platformCount);
-  const amountInr = itemized ? itemized.totalAmountInr : legacyPricing.amountInr;
-  const effectiveCount = itemized ? itemized.platformCount : platformCount;
+  const resolved = resolvePlatformPackageSelection({
+    packageId,
+    platforms: selectedPlatforms,
+  });
+  const amountInr = resolved.totalAmountInr;
+  const effectiveCount = resolved.platformCount;
   const upiHref = amountInr > 0 ? buildUpiPaymentLink(amountInr, paymentNote) : '#';
 
   const handleCopyUpi = () => {
@@ -49,37 +52,35 @@ export function PaymentCheckoutPanel({
         </div>
         <div className="text-right font-mono text-xs tabular-nums">
           <div className="font-semibold text-[#0B192C]">
-            {itemized
-              ? `${effectiveCount} Platform${effectiveCount === 1 ? '' : 's'} = ₹${amountInr.toLocaleString('en-IN')}`
-              : `${legacyPricing.batchCount} × ₹${BRAND.visibilityFeeInr} = ₹${legacyPricing.amountInr}`}
+            {resolved.packageName
+              ? `${resolved.packageName} = ₹${amountInr.toLocaleString('en-IN')}`
+              : 'Select a package'}
           </div>
           <div className="text-[#5B6676]">
-            {itemized
-              ? 'Individual service charges summed automatically'
-              : platformCount > 0
-                ? `${platformCount} platform${platformCount === 1 ? '' : 's'} (₹399 per 7 platforms)`
-                : '₹399 for every 7 platforms'}
+            {effectiveCount > 0
+              ? `${effectiveCount} included platform${effectiveCount === 1 ? '' : 's'} · service & assistance fee`
+              : 'Optional service & assistance fee'}
           </div>
         </div>
       </div>
 
-      {itemized && itemized.items.length > 0 && (
+      {resolved.selectedPackage && (
         <div className="bg-white border border-[#E5DFD3] p-4 space-y-2 text-xs">
           <div className="text-[11px] font-mono uppercase tracking-wider text-[#9C7932]">
-            Selected Platform Service Charges ({itemized.platformCount})
+            {resolved.selectedPackage.name} — Included Platforms ({resolved.platformCount})
           </div>
           <ul className="divide-y divide-[#EFECE2]">
-            {itemized.items.map((item) => (
-              <li key={item.id} className="py-1.5 flex items-center justify-between gap-3">
-                <span className="text-[#0B192C] font-medium">{item.name}</span>
-                <span className="font-mono text-[#333D4B] tabular-nums">
-                  ₹{item.priceInr.toLocaleString('en-IN')}
+            {resolved.selectedPlatforms.map((name) => (
+              <li key={name} className="py-1.5 flex items-center justify-between gap-3">
+                <span className="text-[#0B192C] font-medium">{name}</span>
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#5B6676]">
+                  Included
                 </span>
               </li>
             ))}
           </ul>
           <div className="pt-2 border-t border-[#D8D0C1] flex items-center justify-between font-semibold text-[#0B192C]">
-            <span>Total Amount Payable</span>
+            <span>Total Package Service Fee</span>
             <span className="font-mono text-sm tabular-nums">
               ₹{amountInr.toLocaleString('en-IN')}
             </span>
@@ -155,8 +156,8 @@ export function PaymentCheckoutPanel({
               <span>Bank Transfer (IMPS / NEFT / RTGS) &amp; Confirmation Steps</span>
             </div>
             <p className="leading-relaxed text-[#333D4B]">
-              {itemized
-                ? `Complete ₹${amountInr.toLocaleString('en-IN')} via the UPI QR code, direct UPI ID (${BRAND.upiId}), or IMPS/NEFT bank transfer. After paying, enter your 12-digit UTR / UPI Reference Number and upload your screenshot below.`
+              {resolved.selectedPackage
+                ? `Complete ₹${amountInr.toLocaleString('en-IN')} (${resolved.selectedPackage.name}) via the UPI QR code, direct UPI ID (${BRAND.upiId}), or IMPS/NEFT bank transfer. After paying, enter your 12-digit UTR / UPI Reference Number and upload your screenshot below.`
                 : paymentInstructions ||
                   `Complete ₹${amountInr.toLocaleString('en-IN')} via the UPI QR code, direct UPI ID (${BRAND.upiId}), or IMPS/NEFT bank transfer. After paying, enter your 12-digit UTR / UPI Reference Number and upload your screenshot below.`}
             </p>

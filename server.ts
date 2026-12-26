@@ -29,7 +29,7 @@ import {
   type UserRole,
 } from './src/lib/constants';
 import {
-  calculatePlatformSelectionFee,
+  resolvePlatformPackageSelection,
   canAuthorEditSubmission,
   canEditorHandleContentType,
   canRoleSetStatus,
@@ -867,6 +867,7 @@ app.post(
       contactNumber,
       paperTitle,
       abstract,
+      packageId,
       platforms,
       expectedAmountInr,
       consentConfirmed,
@@ -888,8 +889,16 @@ app.post(
       ? rawPlatforms.filter((item): item is string => typeof item === 'string')
       : [];
 
-    const pricing = calculatePlatformSelectionFee(platformStrings);
+    const pricing = resolvePlatformPackageSelection({
+      packageId: typeof packageId === 'string' ? packageId : null,
+      platforms: platformStrings,
+    });
     const validConsent = consentConfirmed === true || consentConfirmed === 'true' || consentConfirmed === '1';
+
+    if (pricing.error) {
+      res.status(400).json({ error: pricing.error });
+      return;
+    }
 
     if (
       !authorName?.trim() ||
@@ -897,20 +906,13 @@ app.post(
       !contactNumber?.trim() ||
       !paperTitle?.trim() ||
       !abstract?.trim() ||
-      pricing.platformCount === 0 ||
+      !pricing.selectedPackage ||
       !validConsent ||
       !paymentReference?.trim()
     ) {
       res.status(400).json({
         error:
-          'Please complete all required fields, select at least one valid platform, confirm author consent, and provide your payment confirmation reference.',
-      });
-      return;
-    }
-
-    if (pricing.unknownPlatforms.length > 0) {
-      res.status(400).json({
-        error: `Unrecognized platform selection: ${pricing.unknownPlatforms.join(', ')}. Please refresh and select from the listed platforms.`,
+          'Please complete all required fields, select one of our four official Platform Assistance packages, confirm author consent, and provide your payment confirmation reference.',
       });
       return;
     }
@@ -972,21 +974,20 @@ app.post(
       pricing.totalAmountInr
     );
 
-    const itemizedSummary = pricing.items
-      .map((item) => `${item.name} (₹${item.priceInr})`)
-      .join(', ');
+    const includedSummary = pricing.selectedPlatforms.join(', ');
 
     const emailLines = [
       `Dear ${authorName.trim()},`,
-      `We have received your optional Platform Assistance request (₹${pricing.totalAmountInr} for ${pricing.platformCount} platform${pricing.platformCount === 1 ? '' : 's'}) from ${BRAND.publisher}.`,
+      `We have received your optional Platform Assistance request for ${pricing.packageName} (₹${pricing.totalAmountInr}) from ${BRAND.publisher}.`,
       `Order Reference Number: ${referenceId}`,
       ...(cleanManuscriptId ? [`Manuscript Tracking ID: ${cleanManuscriptId}`] : []),
       `Research Paper Title: ${paperTitle.trim()}`,
       `Submission Mode: ${cleanManuscriptContent && !paperFile ? 'Manuscript Written (Direct Editor)' : paperFile ? 'Uploaded Document' : 'Standard Request'}`,
-      `Selected Platforms & Charges (${pricing.platformCount}): ${itemizedSummary}`,
-      `Total Amount Payable: ₹${pricing.totalAmountInr}`,
+      `Selected Package: ${pricing.packageName}`,
+      `Included Platforms (${pricing.platformCount}): ${includedSummary}`,
+      `Total Package Service Fee: ₹${pricing.totalAmountInr}`,
       `Payment Reference Provided: ${paymentReference.trim()}`,
-      "All displayed prices represent Aequivara's service and assistance charges, not official third-party platform fees. Platform acceptance, publication, indexing, listing and visibility are subject to the respective platform's policies and independent decisions. Google Scholar indexing and journal publication cannot be guaranteed.",
+      "All displayed prices represent Aequivara's optional service and assistance fees, not official or mandatory third-party platform fees. Repository submission does not mean peer-reviewed journal publication. External platforms may apply their own eligibility, screening, moderation, and copyright rules, and publication, acceptance, indexing, and visibility are not guaranteed. Google Scholar assistance is guidance, not guaranteed indexing. Crossref – Publisher-Level DOI Registration is Coming Soon and is not included in any paid package.",
     ];
 
     await sendJournalEmail({
@@ -1002,12 +1003,13 @@ app.post(
 
     res.status(201).json({
       referenceId,
+      packageId: pricing.packageId,
+      packageName: pricing.packageName,
       amountInr: pricing.totalAmountInr,
       platformCount: pricing.platformCount,
       selectedPlatforms: pricing.selectedPlatforms,
-      breakdown: pricing.items.map((item) => ({ name: item.name, priceInr: item.priceInr })),
       message:
-        'Your Platform Assistance order has been verified and recorded, and an acknowledgement email has been logged.',
+        'Your Platform Assistance package order has been verified and recorded, and an acknowledgement email has been logged.',
     });
   }
 );
@@ -2249,7 +2251,7 @@ app.post(
           `Tracking ID: ${trackingId}`,
           `Title: ${title.trim()}`,
           `Category: ${category}`,
-          `Publication Option: ${validTier === 'paid_visibility' ? 'Website Publication (Free) + Optional External Platform Visibility (₹399)' : 'Free Website Publication (₹0)'}`,
+          `Publication Option: ${validTier === 'paid_visibility' ? 'Website Publication (Free) + Optional Platform Assistance Package' : 'Free Website Publication (₹0)'}`,
           'Your submission has entered initial editorial screening. You will be notified of peer review and editorial decisions via email and your Author Dashboard.',
         ],
         ctaLabel: 'Track Manuscript in Author Dashboard',
@@ -2480,7 +2482,7 @@ app.post(
   }
 );
 
-// Author Post-Payment Confirmation Submission (for optional ₹399 external platform visibility)
+// Author Post-Payment Confirmation Submission (for optional Platform Assistance packages)
 app.post(
   '/api/author/submissions/:id/payment',
   requireAuth,
@@ -2497,7 +2499,7 @@ app.post(
       return;
     }
 
-    const { paymentReference, paymentDate, paymentMode, platforms, expectedAmountInr } = req.body ?? {};
+    const { paymentReference, paymentDate, paymentMode, packageId, platforms, expectedAmountInr } = req.body ?? {};
     if (!paymentReference?.trim()) {
       res.status(400).json({ error: 'Please enter your UTR / UPI / Bank Transaction Reference ID.' });
       return;
@@ -2505,23 +2507,27 @@ app.post(
 
     let verifiedAmountInr: number | null = null;
     let verifiedPlatforms: string[] = [];
-    if (platforms !== undefined && String(platforms).trim() !== '') {
+    if (
+      (packageId !== undefined && String(packageId).trim() !== '') ||
+      (platforms !== undefined && String(platforms).trim() !== '')
+    ) {
       const rawPlatforms: unknown = Array.isArray(platforms)
         ? platforms
         : parseJsonSafe<unknown>(String(platforms || '[]'), []);
       const platformStrings = Array.isArray(rawPlatforms)
         ? rawPlatforms.filter((item): item is string => typeof item === 'string')
         : [];
-      const pricing = calculatePlatformSelectionFee(platformStrings);
-      if (pricing.unknownPlatforms.length > 0) {
-        res.status(400).json({
-          error: `Unrecognized platform selection: ${pricing.unknownPlatforms.join(', ')}.`,
-        });
+      const pricing = resolvePlatformPackageSelection({
+        packageId: typeof packageId === 'string' ? packageId : null,
+        platforms: platformStrings,
+      });
+      if (pricing.error) {
+        res.status(400).json({ error: pricing.error });
         return;
       }
-      if (pricing.platformCount === 0) {
+      if (!pricing.selectedPackage) {
         res.status(400).json({
-          error: 'Please select at least one valid research platform before confirming payment.',
+          error: 'Please select one of our four official Platform Assistance packages before confirming payment.',
         });
         return;
       }
@@ -2588,7 +2594,7 @@ app.post(
         ...(verifiedPlatforms.length > 0 ? [`Selected Platforms: ${verifiedPlatforms.join(', ')}`] : []),
         ...(verifiedAmountInr !== null ? [`Verified Amount: ₹${verifiedAmountInr}`] : []),
         `Transaction Reference: ${paymentReference.trim()}`,
-        'Founder & Publisher Kunal Koko will verify the transaction and update your payment status in the Author Dashboard. Note: Website publication on Aequivara International Law Review remains free and editorial review remains strictly independent.',
+        'Founder & Publisher Kunal Koko will verify the transaction and update your payment status in the Author Dashboard. Note: Website publication on Aequivara International Law Review remains free and editorial review remains strictly merit-based and separate from optional services.',
       ],
       ctaLabel: 'View Author Dashboard',
       ctaPath: '/dashboard/author',

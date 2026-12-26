@@ -5,14 +5,14 @@ export const BRAND = {
   publisher: 'Koko Legal Publications',
   founder: 'Kunal Koko',
   founderTitle: 'Founder & Publisher',
-  category: 'Independent Academic Legal Research Journal',
+  category: 'International Academic Legal Research Journal',
   tagline: 'Advancing Justice Through Knowledge.',
   heroSupport:
-    'Inspired by the Latin ideal of equality, fairness, and justice, an independent international academic journal promoting rigorous legal scholarship, critical inquiry, and open legal discourse.',
+    'Inspired by the Latin ideal of equality, fairness, and justice, an international academic legal research journal promoting quality legal scholarship, critical inquiry, and open scholarly discourse.',
   issn: 'To be assigned.',
   defaultEditorialEmail: 'editor.aequivara@gmail.com',
-  visibilityFeeInr: 399,
-  visibilityPlatformsPerBatch: 7,
+  visibilityFeeInr: 699,
+  visibilityPlatformsPerBatch: 6,
   upiId: 'kunalgameing20050830@oksbi',
   upiPayeeName: 'Kunal Koko',
   upiQrImage: '/assets/aistudio/WhatsApp_Image_2026-12-14_at_00.08.43_a56f5925.jpeg',
@@ -39,29 +39,46 @@ export interface AcademicPlatformItem {
 }
 
 export interface PlatformAssistanceItem extends AcademicPlatformItem {
-  priceInr: number;
+  displayName?: string;
   description: string;
   disclaimerNote?: string;
+  comingSoon?: boolean;
+  comingSoonLabel?: string;
 }
+
+export type PlatformPackageId =
+  | 'academic-sharing'
+  | 'research-repository'
+  | 'legal-research-submission'
+  | 'complete-research-visibility';
+
+export interface PlatformAssistancePackage {
+  id: PlatformPackageId;
+  code: string;
+  name: string;
+  priceInr: number;
+  description: string;
+  platforms: readonly string[];
+  recommended?: boolean;
+  googleScholarNote?: string;
+}
+
+export const GOOGLE_SCHOLAR_ASSISTANCE = {
+  title: 'Google Scholar Discoverability Assistance',
+  intro: 'Google Scholar is not a direct paper-upload or paid indexing service.',
+  points: [
+    'Checking whether the paper and website meet Google Scholar inclusion guidelines.',
+    'Preparing appropriate metadata and publication information.',
+    'Guiding the author on discoverability and indexing eligibility.',
+  ],
+  disclaimer:
+    'Google Scholar indexing is automated and controlled by Google. Aequivara never guarantees Google Scholar indexing or promises manual listing.',
+} as const;
 
 export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
   {
     id: 1,
-    name: 'Academia.edu',
-    priceInr: 399,
-    wordmark: 'ACADEMIA',
-    sublabel: 'Scholarly Network',
-    description:
-      'Profile setup, metadata formatting (title, abstract, keywords), and guided paper upload assistance.',
-    accentHex: '#222222',
-    bgTint: '#F7F7F5',
-    url: 'https://www.academia.edu/',
-    serifWordmark: true,
-  },
-  {
-    id: 2,
     name: 'SSRN',
-    priceInr: 599,
     wordmark: 'SSRN',
     sublabel: 'Social Science Research Network',
     description:
@@ -71,9 +88,22 @@ export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
     url: 'https://www.ssrn.com/',
   },
   {
+    id: 2,
+    name: 'Google Scholar',
+    displayName: 'Google Scholar Discoverability Assistance',
+    wordmark: 'Google Scholar',
+    sublabel: 'Discoverability & Eligibility Guidance',
+    description:
+      'Not a direct upload or paid indexing service. Covers checking inclusion guidelines, preparing metadata and publication details, and guiding discoverability eligibility.',
+    disclaimerNote:
+      'Never guarantees Google Scholar indexing or promises manual listing.',
+    accentHex: '#1A73E8',
+    bgTint: '#F4F8FE',
+    url: 'https://scholar.google.com/',
+  },
+  {
     id: 3,
     name: 'Zenodo',
-    priceInr: 399,
     wordmark: 'zenodo',
     sublabel: 'Open Research Repository',
     description:
@@ -84,69 +114,19 @@ export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
   },
   {
     id: 4,
-    name: 'ResearchGate',
-    priceInr: 399,
-    wordmark: 'ResearchGate',
-    sublabel: 'Scientific Research Network',
+    name: 'Academia.edu',
+    wordmark: 'ACADEMIA',
+    sublabel: 'Scholarly Network',
     description:
-      'Researcher profile organization, publication listing assistance, and accurate metadata preparation.',
-    accentHex: '#00897B',
-    bgTint: '#F1FAF8',
-    url: 'https://www.researchgate.net/',
+      'Profile setup, metadata formatting (title, abstract, keywords), and guided paper upload assistance.',
+    accentHex: '#222222',
+    bgTint: '#F7F7F5',
+    url: 'https://www.academia.edu/',
+    serifWordmark: true,
   },
   {
     id: 5,
-    name: 'Google Scholar',
-    priceInr: 499,
-    wordmark: 'Google Scholar',
-    sublabel: 'Scholarly Discovery Readiness',
-    description:
-      'Google Scholar-compatible metadata, author profile setup guidance, and indexing-readiness review.',
-    disclaimerNote: 'Indexing is automated by Google and cannot be guaranteed.',
-    accentHex: '#1A73E8',
-    bgTint: '#F4F8FE',
-    url: 'https://scholar.google.com/',
-  },
-  {
-    id: 6,
-    name: 'Semantic Scholar',
-    priceInr: 399,
-    wordmark: 'Semantic Scholar',
-    sublabel: 'Research Discovery Platform',
-    description:
-      'Structured discovery metadata preparation and author profile alignment assistance.',
-    accentHex: '#1857B6',
-    bgTint: '#F3F7FD',
-    url: 'https://www.semanticscholar.org/',
-  },
-  {
-    id: 7,
-    name: 'Web of Science Researcher Profile',
-    priceInr: 599,
-    wordmark: 'Researcher Profile',
-    sublabel: 'Web of Science',
-    description:
-      'Researcher profile creation guidance, identifier alignment, and publication record organization.',
-    accentHex: '#5E33BF',
-    bgTint: '#F7F4FE',
-    url: 'https://www.webofscience.com/',
-  },
-  {
-    id: 8,
-    name: 'Mendeley',
-    priceInr: 299,
-    wordmark: 'MENDELEY',
-    sublabel: 'Reference Manager',
-    description:
-      'Reference metadata structuring, bibliographic formatting, and researcher profile listing support.',
-    accentHex: '#9D1620',
-    bgTint: '#FCF4F5',
-    url: 'https://www.mendeley.com/',
-  },
-  {
-    id: 9,
     name: 'Scribd',
-    priceInr: 299,
     wordmark: 'SCRIBD',
     sublabel: 'Digital Document Library',
     description:
@@ -157,27 +137,82 @@ export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
     serifWordmark: true,
   },
   {
-    id: 10,
-    name: 'Elsevier Journal Submission Assistance',
-    priceInr: 999,
-    wordmark: 'Elsevier Journals',
-    sublabel: 'Submission Assistance Only',
+    id: 6,
+    name: 'Figshare',
+    wordmark: 'figshare',
+    sublabel: 'Open Research Repository',
     description:
-      'Journal selection and manuscript submission assistance — formatting guidance and portal walkthrough, not guaranteed publication.',
-    disclaimerNote: 'Selection & submission assistance only; journal acceptance is never guaranteed.',
-    accentHex: '#C85A17',
-    bgTint: '#FDF6F1',
-    url: 'https://www.elsevier.com/',
+      'Research repository and academic research sharing — metadata structuring, citation preparation, and guided deposit assistance.',
+    accentHex: '#B61D4C',
+    bgTint: '#FCF3F6',
+    url: 'https://figshare.com/',
+  },
+  {
+    id: 7,
+    name: 'Crossref',
+    displayName: 'Crossref – Publisher-Level DOI Registration',
+    wordmark: 'Crossref',
+    sublabel: 'Publisher-Level DOI Registration',
+    description:
+      'Publisher-level DOI registration and scholarly metadata services. This service will be enabled only after Aequivara obtains Crossref membership and completes its DOI registration setup.',
+    disclaimerNote:
+      'Not included in any paid package. No price is assigned yet. Aequivara is not currently a Crossref member.',
+    comingSoon: true,
+    comingSoonLabel: 'Coming Soon',
+    accentHex: '#3EB1C8',
+    bgTint: '#F2FAFC',
+    url: 'https://www.crossref.org/',
   },
 ];
 
-export const RECOMMENDED_PLATFORM_COMBO = {
-  id: 'scholar-ssrn',
-  label: 'Google Scholar + SSRN',
-  platforms: ['Google Scholar', 'SSRN'] as const,
-  description:
-    'Combine Scholar-ready metadata and profile guidance with guided SSRN submission assistance. Priced at the exact sum of both individual services (₹499 + ₹599).',
-} as const;
+export const PLATFORM_ASSISTANCE_PACKAGES: PlatformAssistancePackage[] = [
+  {
+    id: 'academic-sharing',
+    code: 'Package 1',
+    name: 'Academic Sharing Package',
+    priceInr: 699,
+    description:
+      'Profile preparation, metadata formatting, and guided sharing assistance on Academia.edu and Scribd.',
+    platforms: ['Academia.edu', 'Scribd'],
+  },
+  {
+    id: 'research-repository',
+    code: 'Package 2',
+    name: 'Research Repository Package',
+    priceInr: 999,
+    description:
+      'Structured bibliographic metadata and guided deposit assistance across open research repositories Zenodo and Figshare.',
+    platforms: ['Zenodo', 'Figshare'],
+  },
+  {
+    id: 'legal-research-submission',
+    code: 'Package 3',
+    name: 'Legal Research Submission Package',
+    priceInr: 1299,
+    description:
+      'Guided submission and repository preparation tailored for legal scholarship across SSRN, Zenodo, and Figshare.',
+    platforms: ['SSRN', 'Zenodo', 'Figshare'],
+  },
+  {
+    id: 'complete-research-visibility',
+    code: 'Package 4',
+    name: 'Complete Research Visibility Package',
+    priceInr: 1799,
+    description:
+      'Complete assistance across all six active platforms, including Google Scholar Discoverability Assistance.',
+    platforms: [
+      'SSRN',
+      'Google Scholar Discoverability Assistance',
+      'Zenodo',
+      'Academia.edu',
+      'Scribd',
+      'Figshare',
+    ],
+    recommended: true,
+    googleScholarNote:
+      'Google Scholar Discoverability Assistance is guidance on guidelines, metadata, and eligibility — not direct upload or guaranteed indexing.',
+  },
+];
 
 export const ACADEMIC_PLATFORMS_21: AcademicPlatformItem[] = PLATFORM_ASSISTANCE_CATALOG;
 
@@ -291,8 +326,18 @@ export const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
   rejected: 'Rejected',
 };
 
+export const VISIBILITY_DISCLAIMER_POINTS = [
+  'All displayed prices are Aequivara’s optional service and assistance fees, not official or mandatory third-party platform fees. There are no hidden fees.',
+  'Repository submission does not mean peer-reviewed journal publication.',
+  'External platforms may apply their own eligibility, screening, moderation, and copyright rules.',
+  'Publication, acceptance, indexing, and visibility are not guaranteed.',
+  'Authors must provide accurate details and grant permission before their papers are submitted on their behalf.',
+  'Google Scholar assistance is guidance on guidelines, metadata, and discoverability eligibility — never guaranteed indexing or manual listing.',
+  'Crossref – Publisher-Level DOI Registration is listed strictly as Coming Soon and is not included in any paid package; Aequivara is not currently a Crossref member.',
+] as const;
+
 export const VISIBILITY_DISCLAIMER =
-  "All displayed prices represent Aequivara's service and assistance charges, not official third-party platform fees. Platform acceptance, publication, indexing, listing and visibility are subject to the respective platform's policies and independent decisions. Google Scholar indexing and journal publication cannot be guaranteed.";
+  "All displayed prices represent Aequivara's service and assistance fees, not official or mandatory third-party platform fees. Repository submission does not mean peer-reviewed journal publication. External platforms may apply their own eligibility, screening, moderation, and copyright rules, and publication, acceptance, indexing, and visibility are not guaranteed. Authors must provide accurate details and grant permission before their papers are submitted on their behalf. Google Scholar assistance is guidance, not guaranteed indexing. Crossref – Publisher-Level DOI Registration is Coming Soon and is not included in any paid package; Aequivara is not currently a Crossref member.";
 
 export const DEFAULT_NOTIFICATION_PREFS = {
   new_registration: false,

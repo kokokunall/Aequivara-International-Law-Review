@@ -37,6 +37,7 @@ import {
   PUBLICATION_TIER_LABELS,
   SUBMISSION_STATUS_LABELS,
   type ContentType,
+  type PlatformPackageId,
   type PublicationTier,
   type SubmissionStatus,
 } from '../lib/constants';
@@ -48,7 +49,7 @@ import { apiRequest, downloadProtectedFile, getAuthToken } from '../lib/api';
 import { auth } from '../lib/firebase';
 import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseAuthErrors';
 import { applySeoMetadata } from '../lib/seo';
-import { canAuthorDeleteDraft, canAuthorEditSubmission, calculatePlatformSelectionFee } from '../lib/workflow';
+import { canAuthorDeleteDraft, canAuthorEditSubmission, resolvePlatformPackageSelection } from '../lib/workflow';
 import { formatInr } from '../lib/submissionHelpers';
 import {
   deleteAuthorManuscriptDraft,
@@ -377,7 +378,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [declarationConfirmed, setDeclarationConfirmed] = useState(false);
   const [publicationTier, setPublicationTier] = useState<PublicationTier>('free_website');
   const [submissionMode, setSubmissionMode] = useState<'written' | 'email'>('written');
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
+  const [selectedPackageId, setSelectedPackageId] = useState<PlatformPackageId | null>(null);
   const [isDailyNews, setIsDailyNews] = useState(false);
   const [newsDate, setNewsDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [manuscriptContent, setManuscriptContent] = useState('');
@@ -433,7 +434,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
 
   // Post-Payment Confirmation modal state (for existing SQLite submissions)
   const [payingSub, setPayingSub] = useState<any>(null);
-  const [paySelectedPlatforms, setPaySelectedPlatforms] = useState<string[]>([]);
+  const [paySelectedPackageId, setPaySelectedPackageId] = useState<PlatformPackageId | null>(null);
   const [payReference, setPayReference] = useState('');
   const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [payMode, setPayMode] = useState('UPI Transfer');
@@ -441,22 +442,22 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const [paySaving, setPaySaving] = useState(false);
   const [payModalError, setPayModalError] = useState('');
 
-  const platformPricing = calculatePlatformSelectionFee(selectedPlatforms);
-  const modalPayPricing = calculatePlatformSelectionFee(paySelectedPlatforms);
+  const platformPricing = resolvePlatformPackageSelection({ packageId: selectedPackageId });
+  const modalPayPricing = resolvePlatformPackageSelection({ packageId: paySelectedPackageId });
   const editorialEmail = bootstrap?.settings?.editorialEmail || BRAND.defaultEditorialEmail;
 
-  const handleChangeSelectedPlatforms: React.Dispatch<React.SetStateAction<string[]>> = (next) => {
-    setSelectedPlatforms(next);
+  const handleChangeSelectedPackage = (next: PlatformPackageId | null) => {
+    setSelectedPackageId(next);
     setFormError('');
   };
 
   useEffect(() => {
-    if (selectedPlatforms.length > 0) {
+    if (selectedPackageId) {
       setPublicationTier('paid_visibility');
     } else {
       setPublicationTier((prev) => (prev === 'paid_visibility' ? 'free_website' : prev));
     }
-  }, [selectedPlatforms.length]);
+  }, [selectedPackageId]);
 
   useEffect(() => {
     if (user) {
@@ -1063,8 +1064,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    if (platformPricing.platformCount === 0) {
-      setFormError('Please select at least one research platform before proceeding to payment.');
+    if (!platformPricing.selectedPackage) {
+      setFormError('Please select one of our four Platform Assistance packages before proceeding to payment.');
       return;
     }
     setPlatformPayOpen(true);
@@ -1073,8 +1074,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const handlePlatformOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPlatformPayError('');
-    if (platformPricing.platformCount === 0) {
-      setPlatformPayError('Please select at least one research platform.');
+    if (!platformPricing.selectedPackage) {
+      setPlatformPayError('Please select one of our four Platform Assistance packages.');
       return;
     }
     if (!platformPayConsent) {
@@ -1103,6 +1104,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       fd.append('contactNumber', platformPayPhone.trim());
       fd.append('paperTitle', effectiveTitle);
       fd.append('abstract', effectiveAbstract);
+      fd.append('packageId', platformPricing.selectedPackage.id);
       fd.append('platforms', JSON.stringify(platformPricing.selectedPlatforms));
       fd.append('expectedAmountInr', String(platformPricing.totalAmountInr));
       fd.append('consentConfirmed', 'true');
@@ -1315,8 +1317,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     e.preventDefault();
     if (!payingSub) return;
     setPayModalError('');
-    if (modalPayPricing.platformCount === 0) {
-      setPayModalError('Please select at least one research platform before submitting payment.');
+    if (!modalPayPricing.selectedPackage) {
+      setPayModalError('Please select one of our four Platform Assistance packages before submitting payment.');
       return;
     }
     setPaySaving(true);
@@ -1325,6 +1327,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       fd.append('paymentReference', payReference);
       fd.append('paymentDate', payDate);
       fd.append('paymentMode', payMode);
+      fd.append('packageId', modalPayPricing.selectedPackage.id);
       fd.append('platforms', JSON.stringify(modalPayPricing.selectedPlatforms));
       fd.append('expectedAmountInr', String(modalPayPricing.totalAmountInr));
       if (payReceipt) fd.append('receipt', payReceipt);
@@ -1336,7 +1339,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       setPayingSub(null);
       setPayReference('');
       setPayReceipt(null);
-      setPaySelectedPlatforms([]);
+      setPaySelectedPackageId(null);
       await loadData();
     } catch (err) {
       setPayModalError(err instanceof Error ? err.message : 'Unable to submit payment proof.');
@@ -1577,7 +1580,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                       checked={publicationTier === 'free_website'}
                       onChange={() => {
                         setPublicationTier('free_website');
-                        setSelectedPlatforms([]);
+                        setSelectedPackageId(null);
                         setFormError('');
                       }}
                       className="accent-[#0B192C]"
@@ -1614,14 +1617,14 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                     <span>Free Website + Optional Platform Assistance</span>
                   </span>
                   <span className="font-mono text-xs font-semibold text-[#9C7932]">
-                    {platformPricing.platformCount > 0
+                    {platformPricing.selectedPackage
                       ? formatInr(platformPricing.totalAmountInr)
-                      : 'From ₹299'}
+                      : 'From ₹699'}
                   </span>
                 </div>
                 <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
-                  Includes free website publication plus optional individual platform assistance.
-                  Select only the platforms you need below — total updates automatically.
+                  Includes free website publication plus an optional Platform Assistance package
+                  (₹699–₹1,799). Select a package below — pricing updates automatically.
                 </p>
               </label>
             </div>
@@ -2035,15 +2038,15 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
           {/* Optional Platform Assistance Selection (Shared Component — Identical Pricing) */}
           <div className="pt-6 border-t border-[#E5DFD3]">
             <PlatformAssistanceSelector
-              selectedPlatforms={selectedPlatforms}
-              onChangeSelectedPlatforms={handleChangeSelectedPlatforms}
+              selectedPackageId={selectedPackageId}
+              onChangeSelectedPackage={handleChangeSelectedPackage}
               layout="stacked"
               compactHeader
               eyebrow="Optional Paid Services · Separate From Editorial Review"
-              subtitle="Select the platforms where you need assistance. Your total service fee will be calculated automatically."
+              subtitle="Choose one of our four optional Platform Assistance packages below. All displayed prices are Aequivara’s service and assistance fees."
               showDisclaimer
               showProceedButton={false}
-              summaryFootnote="Free Website Publication remains ₹0. Only selected platforms are billed — no charge for opening Gmail or submitting via the written editor."
+              summaryFootnote="Free Website Publication remains ₹0. No charge for opening Gmail or submitting via the written editor. No hidden fees."
             />
           </div>
 
@@ -2078,10 +2081,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 {title.trim() || 'Not entered yet'}
               </div>
               <div>
-                <strong className="text-[#0B192C]">Selected Research Platforms:</strong>{' '}
-                {platformPricing.platformCount === 0
-                  ? 'None (Free Publication Only)'
-                  : `${platformPricing.platformCount} selected`}
+                <strong className="text-[#0B192C]">Selected Assistance Package:</strong>{' '}
+                {platformPricing.packageName || 'None (Free Publication Only)'}
               </div>
               <div>
                 <strong className="text-[#0B192C]">Applicable Payment Option:</strong>{' '}
@@ -2091,17 +2092,17 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               </div>
             </div>
 
-            {platformPricing.items.length > 0 && (
+            {platformPricing.selectedPackage && (
               <div className="bg-white border border-[#E5DFD3] p-3.5 space-y-1.5">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-[#9C7932]">
-                  Individual Platform Charges
+                  {platformPricing.selectedPackage.name} — Included Platforms ({platformPricing.platformCount})
                 </div>
                 <ul className="divide-y divide-[#EFECE2]">
-                  {platformPricing.items.map((item) => (
-                    <li key={item.id} className="py-1 flex items-center justify-between gap-2">
-                      <span className="text-[#0B192C]">{item.name}</span>
-                      <span className="font-mono tabular-nums text-[#333D4B]">
-                        {formatInr(item.priceInr)}
+                  {platformPricing.selectedPlatforms.map((name) => (
+                    <li key={name} className="py-1 flex items-center justify-between gap-2">
+                      <span className="text-[#0B192C]">{name}</span>
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#5B6676]">
+                        Included
                       </span>
                     </li>
                   ))}
@@ -2119,7 +2120,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               <span className="text-[11px] text-[#5B6676]">
                 No payment is charged for opening Gmail or submitting a written manuscript.
               </span>
-              {platformPricing.platformCount > 0 && (
+              {platformPricing.selectedPackage && (
                 <button
                   type="button"
                   onClick={handleOpenPlatformPayment}
@@ -2128,7 +2129,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 >
                   <CreditCard size={14} />
                   <span>
-                    Proceed to Platform Payment ({formatInr(platformPricing.totalAmountInr)})
+                    Proceed to Package Payment ({formatInr(platformPricing.totalAmountInr)})
                   </span>
                 </button>
               )}
@@ -2963,9 +2964,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                                   setPayReference(sub.payment_reference || '');
                                   setPayMode(sub.payment_mode || 'UPI Transfer');
                                   setPayReceipt(null);
-                                  setPaySelectedPlatforms(
-                                    selectedPlatforms.length > 0 ? selectedPlatforms : []
-                                  );
+                                  setPaySelectedPackageId(selectedPackageId);
                                 }}
                                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#C8A45D] bg-[#FAF8F3] text-[#0B192C] hover:bg-[#F2EDE2] cursor-pointer"
                               >
@@ -3417,9 +3416,10 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
 
                 <PaymentCheckoutPanel
                   compact
+                  packageId={platformPricing.packageId}
                   selectedPlatforms={platformPricing.selectedPlatforms}
                   paymentInstructions={bootstrap?.settings.paymentInstructions}
-                  paymentNote={`AILR ${platformPricing.platformCount} Platform${platformPricing.platformCount === 1 ? '' : 's'}`}
+                  paymentNote={`AILR ${platformPricing.packageName || 'Platform Assistance'}`}
                 />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -3472,10 +3472,12 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                     className="mt-0.5 accent-[#0B192C]"
                   />
                   <span>
-                    I confirm that {formatInr(platformPricing.totalAmountInr)} represents
-                    Aequivara&apos;s optional service and assistance charges (not official
-                    third-party fees), and that Google Scholar indexing and journal publication
-                    cannot be guaranteed.
+                    I confirm that {formatInr(platformPricing.totalAmountInr)}
+                    {platformPricing.packageName ? ` (${platformPricing.packageName})` : ''}{' '}
+                    represents Aequivara&apos;s optional service and assistance fee (not official or
+                    mandatory third-party fees), grant permission for assisted submission where
+                    applicable, and acknowledge that repository submission is not peer-reviewed
+                    journal publication and Google Scholar indexing cannot be guaranteed.
                   </span>
                 </label>
 
@@ -3544,17 +3546,18 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
             )}
 
             <PlatformAssistanceSelector
-              selectedPlatforms={paySelectedPlatforms}
-              onChangeSelectedPlatforms={setPaySelectedPlatforms}
+              selectedPackageId={paySelectedPackageId}
+              onChangeSelectedPackage={setPaySelectedPackageId}
               layout="stacked"
               compactHeader
               showProceedButton={false}
               showDisclaimer
-              subtitle="Select the platforms you need assistance with for this manuscript."
+              subtitle="Choose one of our four official Platform Assistance packages for this manuscript."
             />
 
             <PaymentCheckoutPanel
               compact
+              packageId={modalPayPricing.packageId}
               selectedPlatforms={modalPayPricing.selectedPlatforms}
               paymentInstructions={bootstrap?.settings.paymentInstructions}
               paymentNote={`AILR ${payingSub.tracking_id}`}

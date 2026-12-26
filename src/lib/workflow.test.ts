@@ -3,12 +3,10 @@ import assert from 'node:assert/strict';
 import {
   LEGAL_CATEGORIES,
   PLATFORM_ASSISTANCE_CATALOG,
-  RECOMMENDED_PLATFORM_COMBO,
 } from './constants';
 import {
   buildUpiPaymentLink,
   calculatePlatformSelectionFee,
-  calculateVisibilityFee,
   canAuthorDeleteDraft,
   canAuthorEditSubmission,
   canEditorHandleContentType,
@@ -113,80 +111,128 @@ test('academic citations format cleanly with Aequivara International Law Review 
   assert.match(cites.apa, /A\. Sharma & R\. Verma/);
 });
 
-test('visibility pricing calculates ₹399 per every 7 academic platforms and builds UPI link', () => {
-  assert.deepEqual(calculateVisibilityFee(1), { platformCount: 1, batchCount: 1, amountInr: 399 });
-  assert.deepEqual(calculateVisibilityFee(7), { platformCount: 7, batchCount: 1, amountInr: 399 });
-  assert.deepEqual(calculateVisibilityFee(8), { platformCount: 8, batchCount: 2, amountInr: 798 });
-  assert.deepEqual(calculateVisibilityFee(14), { platformCount: 14, batchCount: 2, amountInr: 798 });
-  assert.deepEqual(calculateVisibilityFee(21), { platformCount: 21, batchCount: 3, amountInr: 1197 });
+test('platform assistance validates exact 7 platforms and 4 official packages with authoritative prices', async () => {
+  const {
+    PLATFORM_ASSISTANCE_PACKAGES,
+    GOOGLE_SCHOLAR_ASSISTANCE,
+  } = await import('./constants');
+  const { resolvePlatformPackageSelection } = await import('./workflow');
 
-  const link = buildUpiPaymentLink(399, 'AILR Visibility');
-  assert.match(link, /^upi:\/\/pay\?/);
-  assert.match(link, /pa=kunalgameing20050830%40oksbi/);
-  assert.match(link, /am=399/);
-});
-
-test('dynamic platform selection pricing sums exact individual charges without discounts or duplicates', () => {
   // Empty selection shows ₹0
-  assert.deepEqual(calculatePlatformSelectionFee([]), {
+  assert.deepEqual(resolvePlatformPackageSelection({}), {
+    packageId: null,
+    packageName: null,
+    selectedPackage: null,
     selectedPlatforms: [],
     items: [],
     unknownPlatforms: [],
     platformCount: 0,
     totalAmountInr: 0,
+    error: null,
   });
 
-  // Verify all 10 catalog entries and exact individual service fees
-  assert.equal(PLATFORM_ASSISTANCE_CATALOG.length, 10);
-  const expectedFees: Record<string, number> = {
-    'Academia.edu': 399,
-    SSRN: 599,
-    Zenodo: 399,
-    ResearchGate: 399,
-    'Google Scholar': 499,
-    'Semantic Scholar': 399,
-    'Web of Science Researcher Profile': 599,
-    Mendeley: 299,
-    Scribd: 299,
-    'Elsevier Journal Submission Assistance': 999,
-  };
-  for (const [name, fee] of Object.entries(expectedFees)) {
-    const result = calculatePlatformSelectionFee([name]);
-    assert.equal(result.platformCount, 1);
-    assert.equal(result.totalAmountInr, fee);
-    assert.deepEqual(result.unknownPlatforms, []);
-  }
+  // Verify exact 7 catalog entries in exact order
+  assert.deepEqual(
+    PLATFORM_ASSISTANCE_CATALOG.map((item) => item.name),
+    ['SSRN', 'Google Scholar', 'Zenodo', 'Academia.edu', 'Scribd', 'Figshare', 'Crossref']
+  );
 
-  // Special Researcher Combination: Google Scholar (₹499) + SSRN (₹599) = ₹1,098
-  const combo = calculatePlatformSelectionFee(RECOMMENDED_PLATFORM_COMBO.platforms);
-  assert.equal(combo.platformCount, 2);
-  assert.equal(combo.totalAmountInr, 1098);
+  // Verify Google Scholar clarification wording
+  assert.equal(GOOGLE_SCHOLAR_ASSISTANCE.title, 'Google Scholar Discoverability Assistance');
+  assert.match(GOOGLE_SCHOLAR_ASSISTANCE.intro, /not a direct paper-upload or paid indexing service/i);
 
-  // Example: Google Scholar (₹499) + SSRN (₹599) + Elsevier (₹999) = ₹2,097
-  const triple = calculatePlatformSelectionFee([
-    'Google Scholar',
+  // Verify all 4 official packages, exact prices, and exact included platforms
+  assert.equal(PLATFORM_ASSISTANCE_PACKAGES.length, 4);
+
+  const pkg1 = resolvePlatformPackageSelection({ packageId: 'academic-sharing' });
+  assert.equal(pkg1.error, null);
+  assert.equal(pkg1.packageName, 'Academic Sharing Package');
+  assert.equal(pkg1.totalAmountInr, 699);
+  assert.deepEqual(pkg1.selectedPlatforms, ['Academia.edu', 'Scribd']);
+
+  const pkg2 = resolvePlatformPackageSelection({ packageId: 'research-repository' });
+  assert.equal(pkg2.error, null);
+  assert.equal(pkg2.packageName, 'Research Repository Package');
+  assert.equal(pkg2.totalAmountInr, 999);
+  assert.deepEqual(pkg2.selectedPlatforms, ['Zenodo', 'Figshare']);
+
+  const pkg3 = resolvePlatformPackageSelection({ packageId: 'legal-research-submission' });
+  assert.equal(pkg3.error, null);
+  assert.equal(pkg3.packageName, 'Legal Research Submission Package');
+  assert.equal(pkg3.totalAmountInr, 1299);
+  assert.deepEqual(pkg3.selectedPlatforms, ['SSRN', 'Zenodo', 'Figshare']);
+
+  const pkg4 = resolvePlatformPackageSelection({ packageId: 'complete-research-visibility' });
+  assert.equal(pkg4.error, null);
+  assert.equal(pkg4.packageName, 'Complete Research Visibility Package');
+  assert.equal(pkg4.totalAmountInr, 1799);
+  assert.equal(pkg4.selectedPackage?.recommended, true);
+  assert.deepEqual(pkg4.selectedPlatforms, [
     'SSRN',
+    'Google Scholar Discoverability Assistance',
+    'Zenodo',
+    'Academia.edu',
+    'Scribd',
+    'Figshare',
+  ]);
+
+  // Backward-compatible exact-set match resolves official package price
+  const matchedByPlatforms = calculatePlatformSelectionFee(['Zenodo', 'Figshare']);
+  assert.equal(matchedByPlatforms.packageId, 'research-repository');
+  assert.equal(matchedByPlatforms.totalAmountInr, 999);
+
+  // Google Scholar short alias also matches Package 4
+  const matchedPkg4ByAlias = calculatePlatformSelectionFee([
+    'SSRN',
+    'Google Scholar',
+    'Zenodo',
+    'Academia.edu',
+    'Scribd',
+    'Figshare',
+  ]);
+  assert.equal(matchedPkg4ByAlias.packageId, 'complete-research-visibility');
+  assert.equal(matchedPkg4ByAlias.totalAmountInr, 1799);
+
+  // Crossref is strictly Coming Soon and excluded from every package
+  const crossref = PLATFORM_ASSISTANCE_CATALOG.find((item) => item.name === 'Crossref');
+  assert.ok(crossref);
+  assert.equal(crossref.displayName, 'Crossref – Publisher-Level DOI Registration');
+  assert.equal(crossref.comingSoon, true);
+  assert.equal(crossref.comingSoonLabel, 'Coming Soon');
+  assert.ok(!PLATFORM_ASSISTANCE_PACKAGES.some((p) => p.platforms.includes('Crossref')));
+  const crossrefAttempt = resolvePlatformPackageSelection({
+    packageId: 'legal-research-submission',
+    platforms: ['SSRN', 'Zenodo', 'Figshare', 'Crossref'],
+  });
+  assert.ok(crossrefAttempt.error);
+  assert.equal(crossrefAttempt.totalAmountInr, 0);
+
+  // Removed platforms are strictly rejected and cannot be purchased
+  const removedPlatforms = [
+    'Mendeley',
+    'ResearchGate',
+    'Semantic Scholar',
+    'Web of Science Researcher Profile',
     'Elsevier Journal Submission Assistance',
-  ]);
-  assert.equal(triple.platformCount, 3);
-  assert.equal(triple.totalAmountInr, 2097);
+  ];
+  const removedAttempt = calculatePlatformSelectionFee(removedPlatforms);
+  assert.ok(removedAttempt.error);
+  assert.deepEqual(removedAttempt.unknownPlatforms, removedPlatforms);
+  assert.equal(removedAttempt.totalAmountInr, 0);
 
-  // Duplicate case-insensitive inputs never double charge
-  const deduped = calculatePlatformSelectionFee([
-    'SSRN',
-    'ssrn',
-    'Google Scholar',
-    '  google scholar  ',
-  ]);
-  assert.equal(deduped.platformCount, 2);
-  assert.equal(deduped.totalAmountInr, 1098);
+  // Arbitrary non-package combinations and bogus package IDs are rejected
+  const partialAttempt = calculatePlatformSelectionFee(['SSRN']);
+  assert.ok(partialAttempt.error);
+  assert.equal(partialAttempt.totalAmountInr, 0);
+  const badPkg = resolvePlatformPackageSelection({ packageId: 'fake-package' });
+  assert.ok(badPkg.error);
+  assert.equal(badPkg.totalAmountInr, 0);
 
-  // Unknown platforms are flagged and excluded from the payable total
-  const withUnknown = calculatePlatformSelectionFee(['Zenodo', 'Fake Platform']);
-  assert.deepEqual(withUnknown.selectedPlatforms, ['Zenodo']);
-  assert.deepEqual(withUnknown.unknownPlatforms, ['Fake Platform']);
-  assert.equal(withUnknown.platformCount, 1);
-  assert.equal(withUnknown.totalAmountInr, 399);
+  // Build UPI link for official package amount
+  const link = buildUpiPaymentLink(1799, 'AILR Complete Research Visibility Package');
+  assert.match(link, /^upi:\/\/pay\?/);
+  assert.match(link, /pa=kunalgameing20050830%40oksbi/);
+  assert.match(link, /am=1799/);
 });
 
 test('formatted journal PDF handles long author lists, long URLs, newlines/tabs, and long bio pagination cleanly', async () => {

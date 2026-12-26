@@ -12,7 +12,7 @@ const SITE_PAGES_INDEX = [
   { label: 'Legal News Portal', to: '/legal-news', keywords: 'legal news supreme court updates headlines' },
   { label: 'Current Issue (Volume 1, Issue 1)', to: '/current-issue', keywords: 'current issue volume latest' },
   { label: 'Research Archive & Papers', to: '/archive', keywords: 'archive research papers download pdf' },
-  { label: 'Research Visibility Assistance (9 Platforms)', to: '/visibility-assistance', keywords: 'visibility 399 7 platforms google scholar academia zenodo' },
+  { label: 'Research Visibility Assistance (7 Platforms)', to: '/visibility-assistance', keywords: 'visibility platform assistance ssrn google scholar zenodo academia scribd figshare crossref' },
   { label: 'Internships (Coming Soon)', to: '/internships', keywords: 'internship law students coming soon fellowship' },
   { label: 'Author Guidelines & Writing Format', to: '/author-guidelines', keywords: 'guidelines format how to write blog research paper citation' },
   { label: 'Publication Charges (Free Website / Paid Platforms)', to: '/publication-charges', keywords: 'fees charges free paid payment' },

@@ -305,7 +305,7 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
           category: blogCategory,
           contentType: 'legal_blog',
           coAuthors: '',
-          institution: user.affiliation || 'Independent Legal Contributor',
+          institution: user.affiliation || 'Academic Legal Contributor',
           publicationTier: 'free_website',
           isDailyNews: true,
           newsDate: blogNewsDate,

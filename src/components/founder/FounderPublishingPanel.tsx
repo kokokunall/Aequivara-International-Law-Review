@@ -134,7 +134,7 @@ export function FounderPublishingPanel({ onNavigate, onToast }: FounderPublishin
       <div className="bg-white border border-[#E5DFD3] p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#9C7932]">
-            Independent Publishing Moderation · Firestore: blogs &amp; legalNews
+            Scholarly Publishing Moderation · Firestore: blogs &amp; legalNews
           </p>
           <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C]">
             Daily Blogs &amp; Legal News Management

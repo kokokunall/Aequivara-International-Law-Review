@@ -22,7 +22,7 @@ export function PublishWorkSection({
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5DFD3] pb-4">
         <div className="space-y-1">
           <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-[#9C7932]">
-            Three Independent Publishing Channels
+            Three Dedicated Publishing Channels
           </p>
           <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B192C]">
             Publish Your Work

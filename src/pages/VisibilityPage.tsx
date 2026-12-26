@@ -12,17 +12,20 @@ import {
 } from 'firebase/auth';
 import {
   BRAND,
+  GOOGLE_SCHOLAR_ASSISTANCE,
   LEGAL_CATEGORIES,
   PLATFORM_ASSISTANCE_CATALOG,
-  VISIBILITY_DISCLAIMER,
+  PLATFORM_ASSISTANCE_PACKAGES,
+  VISIBILITY_DISCLAIMER_POINTS,
   type LegalCategory,
+  type PlatformPackageId,
 } from '../lib/constants';
 import { apiRequest } from '../lib/api';
 import { submitAuthorManuscript } from '../lib/editorialService';
 import { validateTextManuscriptInput } from '../lib/editorialUtils';
 import { auth } from '../lib/firebase';
 import { buildFirebaseUserProfile, mapFirebaseAuthError } from '../lib/firebaseAuthErrors';
-import { calculatePlatformSelectionFee } from '../lib/workflow';
+import { resolvePlatformPackageSelection } from '../lib/workflow';
 import { formatInr } from '../lib/submissionHelpers';
 import { applySeoMetadata } from '../lib/seo';
 import { useApp } from '../context/AppContext';
@@ -34,9 +37,9 @@ import { PlatformAssistanceSelector } from '../components/editorial/PlatformAssi
 const CORE_ASSISTANCE_DETAILS = [
   {
     id: 'SSRN',
-    label: 'A. SSRN – Elsevier',
+    label: 'A. SSRN',
     monogram: 'SSRN',
-    subtitle: 'Social Science Research Network · Elsevier',
+    subtitle: 'Social Science Research Network',
     url: 'https://www.ssrn.com/',
     bullets: [
       'Preparing paper submission details.',
@@ -62,19 +65,12 @@ const CORE_ASSISTANCE_DETAILS = [
   },
   {
     id: 'Google Scholar',
-    label: 'C. Google Scholar',
+    label: `C. ${GOOGLE_SCHOLAR_ASSISTANCE.title}`,
     monogram: 'GS',
-    subtitle: 'Automated Scholarly Indexing Readiness',
+    subtitle: 'Not a Direct Upload or Paid Indexing Service',
     url: 'https://scholar.google.com/',
-    bullets: [
-      'Preparing Google Scholar-compatible research paper metadata.',
-      'Structuring individual article webpages.',
-      'Preparing searchable PDF documents.',
-      'Adding appropriate author and publication information.',
-      'Helping authors understand Google Scholar profile setup.',
-      'Checking discoverability and providing guidance on indexing eligibility.',
-    ],
-    note: 'IMPORTANT: Google Scholar indexing is automated and controlled by Google’s systems. Aequivara International Law Review and Koko Legal Publications cannot directly submit papers for guaranteed inclusion, guarantee indexing or sell Google Scholar listings.',
+    bullets: [...GOOGLE_SCHOLAR_ASSISTANCE.points],
+    note: GOOGLE_SCHOLAR_ASSISTANCE.disclaimer,
   },
 ];
 
@@ -96,8 +92,8 @@ export function VisibilityPage() {
   const [institution, setInstitution] = useState(user?.affiliation || '');
   const [keywords, setKeywords] = useState('');
   const [coAuthors, setCoAuthors] = useState('');
-  // Default empty so the price summary clearly displays ₹0 when no platform is selected.
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
+  // Default null so the price summary clearly displays ₹0 until a package is selected.
+  const [selectedPackageId, setSelectedPackageId] = useState<PlatformPackageId | null>(null);
   const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [paymentReference, setPaymentReference] = useState('');
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
@@ -113,18 +109,24 @@ export function VisibilityPage() {
   const [orderResult, setOrderResult] = useState<{
     referenceId: string;
     manuscriptId?: string;
+    packageName?: string;
     amountInr: number;
     platformCount: number;
     selectedPlatforms: string[];
   } | null>(null);
 
   const pricing = useMemo(
-    () => calculatePlatformSelectionFee(selectedPlatforms),
-    [selectedPlatforms]
+    () => resolvePlatformPackageSelection({ packageId: selectedPackageId }),
+    [selectedPackageId]
   );
 
-  const minCatalogPrice = useMemo(
-    () => Math.min(...PLATFORM_ASSISTANCE_CATALOG.map((p) => p.priceInr)),
+  const activeCatalogCount = useMemo(
+    () => PLATFORM_ASSISTANCE_CATALOG.filter((p) => !p.comingSoon).length,
+    []
+  );
+
+  const minPackagePrice = useMemo(
+    () => Math.min(...PLATFORM_ASSISTANCE_PACKAGES.map((pkg) => pkg.priceInr)),
     []
   );
 
@@ -140,16 +142,16 @@ export function VisibilityPage() {
 
   useEffect(() => {
     applySeoMetadata({
-      title: 'Choose Your Research Platforms — Individual Assistance Pricing',
+      title: 'Platform Assistance Packages — Aequivara International Law Review',
       description:
-        'Select the exact research platforms where you need assistance across Academia.edu, SSRN, Google Scholar, Zenodo, ResearchGate, Semantic Scholar, Web of Science, Mendeley, Scribd, and Elsevier submission assistance.',
+        'Explore our four optional Platform Assistance packages (₹699–₹1,799) covering SSRN, Google Scholar Discoverability Assistance, Zenodo, Academia.edu, Scribd, and Figshare, plus Crossref – Publisher-Level DOI Registration (Coming Soon).',
       path: '/visibility-assistance',
     });
   }, []);
 
-  const handleChangeSelectedPlatforms: React.Dispatch<React.SetStateAction<string[]>> = (next) => {
+  const handleChangeSelectedPackage = (next: PlatformPackageId | null) => {
     setError('');
-    setSelectedPlatforms(next);
+    setSelectedPackageId(next);
   };
 
   const scrollToPlatforms = () => {
@@ -167,8 +169,8 @@ export function VisibilityPage() {
   const handleProceedToFinalStep = (e?: React.FormEvent | React.MouseEvent) => {
     e?.preventDefault();
     setError('');
-    if (pricing.platformCount === 0) {
-      setError('Please select at least one research platform above before proceeding.');
+    if (!pricing.selectedPackage) {
+      setError('Please select one of our four Platform Assistance packages above before proceeding.');
       scrollToPlatforms();
       return;
     }
@@ -247,8 +249,8 @@ export function VisibilityPage() {
       setError('You must confirm author consent and copyright compliance before submitting.');
       return;
     }
-    if (pricing.platformCount === 0) {
-      setError('Select at least one research platform before submitting.');
+    if (!pricing.selectedPackage) {
+      setError('Select a Platform Assistance package before submitting.');
       return;
     }
 
@@ -285,6 +287,7 @@ export function VisibilityPage() {
       fd.append('contactNumber', contactNumber);
       fd.append('paperTitle', paperTitle);
       fd.append('abstract', abstract);
+      fd.append('packageId', pricing.selectedPackage.id);
       fd.append('platforms', JSON.stringify(pricing.selectedPlatforms));
       fd.append('expectedAmountInr', String(pricing.totalAmountInr));
       fd.append('consentConfirmed', 'true');
@@ -301,6 +304,7 @@ export function VisibilityPage() {
 
       const res = await apiRequest<{
         referenceId: string;
+        packageName?: string;
         amountInr: number;
         platformCount: number;
         selectedPlatforms: string[];
@@ -310,6 +314,7 @@ export function VisibilityPage() {
       setOrderResult({
         referenceId: res.referenceId,
         manuscriptId: savedManuscriptId,
+        packageName: res.packageName || pricing.packageName || undefined,
         amountInr: res.amountInr,
         platformCount: res.platformCount,
         selectedPlatforms: res.selectedPlatforms || pricing.selectedPlatforms,
@@ -347,9 +352,9 @@ export function VisibilityPage() {
               Expand Your Research Visibility
             </h1>
             <p className="text-base sm:text-lg text-[#E2E8F0] max-w-3xl leading-relaxed">
-              Choose only the individual academic platforms and submission services where you need
-              assistance. Your total fee updates automatically from each platform’s individual
-              service charge—no fixed bundles required.
+              Choose one of four clear assistance packages covering our six active academic
+              platforms—plus upcoming Crossref publisher-level DOI registration. Website
+              publication on {BRAND.fullName} itself remains 100% free (₹0).
             </p>
             <div className="pt-2 flex flex-wrap items-center gap-4">
               <button
@@ -357,7 +362,7 @@ export function VisibilityPage() {
                 onClick={scrollToPlatforms}
                 className="px-6 py-3.5 text-sm font-semibold tracking-wide bg-[#C8A45D] text-[#0B192C] hover:bg-[#D7B877] transition-colors cursor-pointer"
               >
-                Choose Your Platforms
+                Choose Your Package
               </button>
               <span className="text-xs text-[#CBD5E1]">
                 Strictly optional · Separate from {BRAND.abbreviation} peer review
@@ -367,32 +372,35 @@ export function VisibilityPage() {
 
           <div className="lg:col-span-4 bg-[#07111F] border border-[#C8A45D]/50 p-6 space-y-3">
             <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#C8A45D]">
-              Individual Service Pricing
+              Service &amp; Assistance Packages
             </p>
             <div className="flex items-baseline gap-2 font-serif text-5xl font-semibold text-[#FAF8F3] tabular-nums">
-              <span>From {formatInr(minCatalogPrice)}</span>
+              <span>From {formatInr(minPackagePrice)}</span>
             </div>
             <p className="text-xs text-[#CBD5E1] leading-relaxed">
-              {PLATFORM_ASSISTANCE_CATALOG.length} individual platforms available. Current
-              selection:{' '}
+              {PLATFORM_ASSISTANCE_PACKAGES.length} packages covering {activeCatalogCount} active
+              platforms ({PLATFORM_ASSISTANCE_CATALOG.length} listed, with Crossref Coming Soon).
+              Current selection:{' '}
               <strong className="text-[#E8D9B5]">
-                {pricing.platformCount} selected ({formatInr(pricing.totalAmountInr)})
+                {pricing.packageName
+                  ? `${pricing.packageName} (${formatInr(pricing.totalAmountInr)})`
+                  : 'None (₹0)'}
               </strong>
-              . Publication on {BRAND.fullName} itself remains 100% free (₹0).
+              . Publication on {BRAND.fullName} remains 100% free (₹0).
             </p>
           </div>
         </div>
       </section>
 
-      {/* DYNAMIC PLATFORM SELECTION & PRICE SUMMARY */}
+      {/* PACKAGE SELECTION & PRICE SUMMARY */}
       <section
         id="choose-platforms"
         ref={platformsRef}
         className="scroll-mt-24"
       >
         <PlatformAssistanceSelector
-          selectedPlatforms={selectedPlatforms}
-          onChangeSelectedPlatforms={handleChangeSelectedPlatforms}
+          selectedPackageId={selectedPackageId}
+          onChangeSelectedPackage={handleChangeSelectedPackage}
           layout="sidebar"
           onProceed={proceedToOrderForm}
           showProceedButton
@@ -462,19 +470,26 @@ export function VisibilityPage() {
         </div>
       </section>
 
-      {/* Mandatory Transparency & Third-Party Platform Disclaimer */}
-      <section className="bg-white border border-[#0B192C]/25 p-6 sm:p-8 space-y-3">
+      {/* Mandatory Service Disclaimers & Third-Party Platform Notice */}
+      <section className="bg-white border border-[#0B192C]/25 p-6 sm:p-8 space-y-4">
         <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">
-          Transparency &amp; Third-Party Platform Disclaimer
+          Service Disclaimers &amp; Transparency Notice
         </h2>
-        <p data-testid="visibility-disclaimer" className="text-sm text-[#1F2937] leading-relaxed font-medium">
-          {VISIBILITY_DISCLAIMER}
-        </p>
-        <p className="text-xs text-[#5B6676] leading-relaxed">
+        <ul
+          data-testid="visibility-disclaimer"
+          className="space-y-2 text-sm text-[#1F2937] leading-relaxed"
+        >
+          {VISIBILITY_DISCLAIMER_POINTS.map((point) => (
+            <li key={point} className="flex items-start gap-2.5">
+              <span className="text-[#9C7932] font-mono mt-0.5">—</span>
+              <span>{point}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-[#5B6676] leading-relaxed pt-2 border-t border-[#EFECE2]">
           {BRAND.publisher} and {BRAND.fullName} are not affiliated with, endorsed by, or authorised
-          representatives of Academia.edu, Google Scholar, Clarivate / Web of Science,
-          ResearchGate, Scribd, Zenodo, Mendeley, Elsevier / SSRN, or Semantic Scholar. All
-          trademarks belong to their respective owners.
+          representatives of SSRN, Google Scholar, Zenodo, Academia.edu, Scribd, Figshare, or
+          Crossref. All trademarks belong to their respective owners.
         </p>
       </section>
 
@@ -533,18 +548,19 @@ export function VisibilityPage() {
               )}
               <p className="text-sm text-[#333D4B]">
                 Thank you, <strong>{authorName}</strong>. Your optional Platform Assistance request
-                (<strong>{formatInr(orderResult.amountInr)}</strong> for{' '}
-                <strong>
-                  {orderResult.platformCount}{' '}
-                  {orderResult.platformCount === 1 ? 'platform' : 'platforms'}
-                </strong>
-                ) has been recorded and an acknowledgement email has been dispatched to{' '}
-                <strong>{email}</strong>. Our team at {BRAND.publisher} will verify your payment
-                reference and begin assistance.
+                {orderResult.packageName ? (
+                  <>
+                    {' '}
+                    for <strong>{orderResult.packageName}</strong>
+                  </>
+                ) : null}{' '}
+                (<strong>{formatInr(orderResult.amountInr)}</strong>) has been recorded and an
+                acknowledgement email has been dispatched to <strong>{email}</strong>. Our team at{' '}
+                {BRAND.publisher} will verify your payment reference and begin assistance.
               </p>
               {orderResult.selectedPlatforms.length > 0 && (
                 <div className="text-xs text-[#475569] bg-white border border-[#E5DFD3] p-3.5">
-                  <strong className="text-[#0B192C]">Selected Platforms:</strong>{' '}
+                  <strong className="text-[#0B192C]">Included Platforms:</strong>{' '}
                   {orderResult.selectedPlatforms.join(', ')}
                 </div>
               )}
@@ -575,25 +591,23 @@ export function VisibilityPage() {
                 </div>
               )}
 
-              {/* Compact Selected Platforms Summary Bar */}
+              {/* Compact Selected Package Summary Bar */}
               <div className="p-4 sm:p-5 bg-[#FAF8F3] border border-[#E5DFD3] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1 min-w-0">
                   <div className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
-                    Selected Platforms ({pricing.platformCount}) · Total Payable:{' '}
+                    {pricing.packageName || 'No Package Selected'} · Total Payable:{' '}
                     <span className="font-semibold text-[#0B192C] tabular-nums">
                       {formatInr(pricing.totalAmountInr)}
                     </span>
                   </div>
-                  {pricing.items.length === 0 ? (
+                  {!pricing.selectedPackage ? (
                     <p className="text-xs text-[#5B6676]">
-                      No platforms selected yet. Please choose at least one platform above before
-                      continuing to payment.
+                      No package selected yet. Please choose one of the four official packages above
+                      before continuing to payment.
                     </p>
                   ) : (
                     <p className="text-xs text-[#333D4B] leading-relaxed">
-                      {pricing.items
-                        .map((item) => `${item.name} (${formatInr(item.priceInr)})`)
-                        .join(' · ')}
+                      {pricing.selectedPlatforms.join(' · ')}
                     </p>
                   )}
                 </div>
@@ -602,7 +616,7 @@ export function VisibilityPage() {
                   onClick={scrollToPlatforms}
                   className="px-3.5 py-2 text-xs font-medium border border-[#0B192C]/30 text-[#0B192C] bg-white hover:border-[#0B192C] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Edit Selection
+                  Change Package
                 </button>
               </div>
 
@@ -848,12 +862,14 @@ export function VisibilityPage() {
                 />
                 <span>
                   <strong>Author Consent &amp; Disclaimer Acknowledgement:</strong> I confirm that I
-                  hold copyright and co-author permission to submit this manuscript, understand that{' '}
-                  <strong>{formatInr(pricing.totalAmountInr)}</strong> ({pricing.platformCount}{' '}
-                  selected {pricing.platformCount === 1 ? 'platform' : 'platforms'}) represents{' '}
-                  {BRAND.shortName}’s optional service and assistance charges (not official
-                  third-party platform fees), and acknowledge that Google Scholar indexing and
-                  journal publication cannot be guaranteed.
+                  hold copyright and co-author permission to submit this manuscript, grant
+                  permission for assisted submission where applicable, understand that{' '}
+                  <strong>{formatInr(pricing.totalAmountInr)}</strong>{' '}
+                  {pricing.packageName ? `(${pricing.packageName})` : ''} represents{' '}
+                  {BRAND.shortName}’s optional service and assistance fee (not official or mandatory
+                  third-party platform fees), and acknowledge that repository submission is not
+                  peer-reviewed journal publication and Google Scholar indexing or acceptance cannot
+                  be guaranteed.
                 </span>
               </label>
 
@@ -1019,9 +1035,10 @@ export function VisibilityPage() {
 
               {/* Official UPI QR Code, Direct UPI App, & Bank Transfer Panel — ONLY ON FINAL STEP */}
               <PaymentCheckoutPanel
+                packageId={pricing.packageId}
                 selectedPlatforms={pricing.selectedPlatforms}
                 paymentInstructions={bootstrap?.settings.paymentInstructions}
-                paymentNote={`AILR ${pricing.platformCount} Platform${pricing.platformCount === 1 ? '' : 's'}`}
+                paymentNote={`AILR ${pricing.packageName || 'Platform Assistance'}`}
               />
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

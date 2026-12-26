@@ -61,17 +61,27 @@ export function AboutPage() {
     >
       <div className="bg-white border border-[#E5DFD3] p-8 space-y-5">
         <p>
-          <strong>{BRAND.fullName} ({BRAND.abbreviation})</strong> is an independent academic legal
-          research journal published by <strong>{BRAND.publisher}</strong> and founded by{' '}
-          <strong>{BRAND.founder}</strong>. Conceived with the motto{' '}
-          <em>“{BRAND.tagline}”</em>, the journal provides a disciplined, internationally
-          presentable platform for original legal research, jurisprudential inquiry, statutory
-          commentary, and contemporary legal analysis.
+          <strong>{BRAND.fullName} ({BRAND.abbreviation})</strong> is an international academic legal
+          research journal and scholarly publishing platform published by{' '}
+          <strong>{BRAND.publisher}</strong> and founded by <strong>{BRAND.founder}</strong>.
+          Conceived with the motto <em>“{BRAND.tagline}”</em>, the journal provides a disciplined,
+          internationally presentable forum for original legal scholarship, jurisprudential inquiry,
+          statutory commentary, and contemporary legal analysis.
         </p>
         <p>
-          We welcome rigorous contributions from legal academics, advocates, judicial clerks,
-          researchers, policy analysts, and law students across jurisdictions. Every submission is
-          evaluated solely on originality, analytical soundness, and contribution to legal thought.
+          As an academic research community, Aequivara is dedicated to:
+        </p>
+        <ul className="space-y-2 list-disc pl-5 text-sm text-[#333D4B]">
+          <li>Promoting quality legal research across domestic, comparative, and international domains.</li>
+          <li>Encouraging thoughtful, evidence-based scholarly discussion on evolving legal frameworks.</li>
+          <li>Supporting legal researchers and academic contributors through structured editorial guidance.</li>
+          <li>Publishing original legal scholarship, research papers, case commentaries, and analytical articles.</li>
+          <li>Connecting researchers, academics, and legal professionals within a unified publishing community.</li>
+        </ul>
+        <p>
+          We welcome contributions from legal academics, advocates, judicial clerks, researchers,
+          policy analysts, and law students across jurisdictions. Every submission is evaluated
+          solely on originality, analytical soundness, and contribution to legal thought.
         </p>
       </div>
 
@@ -147,7 +157,7 @@ export function AimsScopePage() {
       <div className="bg-white border border-[#E5DFD3] p-8 space-y-4">
         <h2 className="font-serif text-2xl font-semibold text-[#0B192C]">Core Objectives</h2>
         <p>
-          {BRAND.fullName} ({BRAND.abbreviation}) aims to foster independent, evidence-driven legal
+          {BRAND.fullName} ({BRAND.abbreviation}) aims to foster rigorous, evidence-driven legal
           writing that bridges doctrinal rigor with contemporary legal developments in India and
           across international legal systems.
         </p>
@@ -217,7 +227,7 @@ export function EditorialBoardPage() {
     <PageFrame
       kicker="Journal Leadership"
       title="Editorial Board"
-      subtitle={`Independent editorial oversight led by ${BRAND.founder}, Founder & Publisher of ${BRAND.publisher}.`}
+      subtitle={`Editorial oversight led by ${BRAND.founder}, Founder & Publisher of ${BRAND.publisher}.`}
     >
       <div className="bg-white border border-[#C8A45D]/60 p-8 flex flex-col sm:flex-row gap-6 items-start">
         <div className="w-28 h-36 bg-[#0B192C] border border-[#C8A45D]/50 flex items-center justify-center shrink-0 overflow-hidden">
@@ -550,7 +560,7 @@ export function FounderProfilePage() {
               <div className="font-serif text-base font-semibold text-[#0B192C] mt-1">
                 {BRAND.publisher}
               </div>
-              <div className="text-xs text-[#5B6676] mt-0.5">Independent academic press</div>
+              <div className="text-xs text-[#5B6676] mt-0.5">Legal research &amp; publications</div>
             </div>
           </div>
 
@@ -677,7 +687,7 @@ export function AuthorGuidelinesPage() {
           <p className="text-sm">
             Website publication on {BRAND.fullName} is <strong>100% Free (₹0)</strong> for accepted
             Research Papers, Legal Articles, and Daily Legal Blogs. Authors may optionally choose
-            the paid ₹399 External Platform Visibility Assistance service separately.
+            one of our four Platform Assistance packages (₹699–₹1,799) separately.
           </p>
         </section>
 
@@ -770,8 +780,8 @@ export function PolicyDocumentPage({
           body: `Submitting, peer-reviewing, and publishing accepted Research Papers, Legal Articles, and Daily Legal Blogs directly on the ${BRAND.fullName} (${BRAND.abbreviation}) website is 100% FREE (₹0). Every published work receives an official article webpage, professionally formatted Journal PDF, academic citations, and a publication certificate at zero fee.`,
         },
         {
-          heading: '2. External Academic Platform Visibility Assistance — ₹399 per Every 7 Platforms',
-          body: `While website publication is free, external academic platform preparation and repository assistance is an optional paid service provided by ${BRAND.publisher} at ₹399 per batch of 7 academic platforms (1–7 platforms: ₹399, 8–9 platforms: ₹798). Authors can pay directly via UPI QR Code, UPI App (${BRAND.upiId}), or Bank Transfer (IMPS/NEFT) and submit their UTR/payment proof for verification.`,
+          heading: '2. Optional Platform Assistance Packages (₹699 – ₹1,799)',
+          body: `While website publication is free, external platform preparation and repository assistance is an optional paid service provided by ${BRAND.publisher} through four packages: Academic Sharing Package (₹699 — Academia.edu, Scribd), Research Repository Package (₹999 — Zenodo, Figshare), Legal Research Submission Package (₹1,299 — SSRN, Zenodo, Figshare), and Complete Research Visibility Package (₹1,799, Recommended — SSRN, Google Scholar Discoverability Assistance, Zenodo, Academia.edu, Scribd, Figshare). Crossref – Publisher-Level DOI Registration is listed separately as Coming Soon and is not included in any paid package. All prices are Aequivara's service and assistance fees, not official or mandatory platform fees. Authors can pay directly via UPI QR Code, UPI App (${BRAND.upiId}), or Bank Transfer (IMPS/NEFT) and submit their UTR/payment proof for verification.`,
         },
         {
           heading: '3. Strict Editorial Independence — No Payment for Acceptance',
@@ -890,7 +900,7 @@ export function PolicyDocumentPage({
               onClick={() => navigate('/visibility-assistance')}
               className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
             >
-              View Optional Research Visibility Assistance (₹399)
+              View Optional Platform Assistance Packages (From ₹699)
             </button>
           </div>
         )}
