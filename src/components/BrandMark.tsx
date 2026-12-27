@@ -6,7 +6,7 @@ import { downloadCertificatePdf, formatCertificateDate } from '../lib/certificat
 import { buildCertificateVerificationId } from '../lib/publishingUtils';
 
 const LOGO_BASE = (() => {
-  const base = import.meta.env.BASE_URL || './';
+  const base = import.meta.env.BASE_URL || '/';
   return base.endsWith('/') ? base : `${base}/`;
 })();
 

@@ -7,6 +7,9 @@ import {defineConfig} from 'vite';
 export default defineConfig(({command}) => {
   return {
     base: command === 'build' ? process.env.VITE_BASE_PATH || '/' : '/',
+    build: {
+      target: ['es2020', 'safari14'],
+    },
     plugins: [
       react(),
       tailwindcss(),

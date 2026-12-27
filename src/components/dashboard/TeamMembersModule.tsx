@@ -21,6 +21,7 @@ import {
   revokeWorkspaceInvitation,
   updateWorkspaceTeamMember,
 } from '../../lib/workspaceService';
+import { copyTextToClipboard } from '../../lib/publishingUtils';
 import type {
   InviteableTeamRole,
   TeamInvitation,
@@ -189,10 +190,10 @@ export function TeamMembersModule({
   );
 
   const copyToClipboard = async (value: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
+    const ok = await copyTextToClipboard(value);
+    if (ok) {
       onToast('success', `${label} copied to clipboard.`);
-    } catch {
+    } else {
       onToast('error', `Unable to copy ${label}. Select and copy it manually.`);
     }
   };

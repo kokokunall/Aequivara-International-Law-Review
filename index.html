@@ -2,9 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png" />
-    <link rel="apple-touch-icon" href="./aequivara-logo-256.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/aequivara-logo-256.png" />
     <title>Aequivara International Law Review (AILR) — Advancing Justice Through Knowledge.</title>
     <meta
       name="description"
@@ -98,30 +98,124 @@
   <body class="bg-[#FAF8F3] text-[#161B24] antialiased selection:bg-[#0B192C] selection:text-[#F4E6C3]" style="margin:0;background-color:#FAF8F3;color:#161B24;">
     <div id="root"></div>
     <script>
-      window.__showAilrPagesNotice = function () {
+      (function () {
+        if (typeof globalThis === 'undefined') {
+          window.globalThis = window;
+        }
+        if (!Object.hasOwn) {
+          Object.hasOwn = function (obj, prop) {
+            return Object.prototype.hasOwnProperty.call(Object(obj), prop);
+          };
+        }
+        if (typeof Promise !== 'undefined' && !Promise.withResolvers) {
+          Promise.withResolvers = function () {
+            var resolve, reject;
+            var promise = new Promise(function (res, rej) {
+              resolve = res;
+              reject = rej;
+            });
+            return { promise: promise, resolve: resolve, reject: reject };
+          };
+        }
+        if (typeof Map !== 'undefined') {
+          if (!Map.prototype.getOrInsert) {
+            Map.prototype.getOrInsert = function (key, defaultValue) {
+              if (!this.has(key)) this.set(key, defaultValue);
+              return this.get(key);
+            };
+          }
+          if (!Map.prototype.getOrInsertComputed) {
+            Map.prototype.getOrInsertComputed = function (key, callbackFn) {
+              if (!this.has(key)) this.set(key, callbackFn(key));
+              return this.get(key);
+            };
+          }
+        }
+        if (typeof WeakMap !== 'undefined' && !WeakMap.prototype.getOrInsertComputed) {
+          WeakMap.prototype.getOrInsertComputed = function (key, callbackFn) {
+            if (!this.has(key)) this.set(key, callbackFn(key));
+            return this.get(key);
+          };
+        }
+        if (typeof Math !== 'undefined' && !Math.sumPrecise) {
+          Math.sumPrecise = function (items) {
+            var sum = 0;
+            for (var item of items) sum += Number(item);
+            return sum;
+          };
+        }
+        if (typeof Array !== 'undefined' && !Array.prototype.at) {
+          Array.prototype.at = function (n) {
+            n = Math.trunc(n) || 0;
+            if (n < 0) n += this.length;
+            if (n < 0 || n >= this.length) return undefined;
+            return this[n];
+          };
+        }
+        if (typeof String !== 'undefined' && !String.prototype.at) {
+          String.prototype.at = function (n) {
+            n = Math.trunc(n) || 0;
+            if (n < 0) n += this.length;
+            if (n < 0 || n >= this.length) return undefined;
+            return this.charAt(n);
+          };
+        }
+        if (typeof Array !== 'undefined' && !Array.prototype.findLast) {
+          Array.prototype.findLast = function (predicate, thisArg) {
+            for (var i = this.length - 1; i >= 0; i--) {
+              if (predicate.call(thisArg, this[i], i, this)) return this[i];
+            }
+            return undefined;
+          };
+        }
+      })();
+      window.__showAilrPagesNotice = function (isScriptError) {
         if (window.__AILR_MOUNTED__) return;
-        var host = (window.location.hostname || '').toLowerCase();
-        if (!host.endsWith('.github.io')) return;
         var root = document.getElementById('root');
         if (!root || root.children.length > 0) return;
+        var host = (window.location.hostname || '').toLowerCase();
+        if (host.endsWith('.github.io')) {
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#FAF8F3;font-family:Georgia,serif;color:#161B24;">' +
+            '<div style="max-width:580px;background:#FFFFFF;border:1px solid #C8A45D;padding:32px;box-shadow:0 4px 20px rgba(11,25,44,0.08);">' +
+            '<div style="font-family:Arial,sans-serif;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#9C7932;margin-bottom:8px;">Aequivara International Law Review (AILR)</div>' +
+            '<h1 style="margin:0 0 12px;font-size:26px;color:#0B192C;">GitHub Pages Setup Required</h1>' +
+            '<p style="margin:0 0 12px;font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#333D4B;">GitHub Pages is currently serving raw source files instead of the compiled site bundle.</p>' +
+            '<ol style="margin:0 0 16px;padding-left:20px;font-family:Arial,sans-serif;font-size:13px;line-height:1.7;color:#333D4B;">' +
+            '<li>Open your GitHub repository <strong>Settings &rarr; Pages</strong>.</li>' +
+            '<li>Set <strong>Build and deployment &rarr; Source</strong> to <strong>GitHub Actions</strong>.</li>' +
+            '<li>Run (or re-run) the <strong>Deploy Aequivara International Law Review to GitHub Pages</strong> workflow in the <strong>Actions</strong> tab.</li>' +
+            '</ol>' +
+            '<button type="button" onclick="window.location.reload()" style="padding:10px 18px;background:#0B192C;color:#FAF8F3;border:none;font-family:Arial,sans-serif;font-size:12px;font-weight:600;cursor:pointer;">Reload Page</button>' +
+            '</div></div>';
+          return;
+        }
+        if (!isScriptError) return;
         root.innerHTML =
           '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#FAF8F3;font-family:Georgia,serif;color:#161B24;">' +
-          '<div style="max-width:580px;background:#FFFFFF;border:1px solid #C8A45D;padding:32px;box-shadow:0 4px 20px rgba(11,25,44,0.08);">' +
+          '<div style="max-width:520px;width:100%;background:#FFFFFF;border:1px solid #C8A45D;padding:28px;text-align:center;box-shadow:0 4px 20px rgba(11,25,44,0.08);">' +
           '<div style="font-family:Arial,sans-serif;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#9C7932;margin-bottom:8px;">Aequivara International Law Review (AILR)</div>' +
-          '<h1 style="margin:0 0 12px;font-size:26px;color:#0B192C;">GitHub Pages Setup Required</h1>' +
-          '<p style="margin:0 0 12px;font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#333D4B;">GitHub Pages is currently serving raw source files instead of the compiled site bundle.</p>' +
-          '<ol style="margin:0 0 16px;padding-left:20px;font-family:Arial,sans-serif;font-size:13px;line-height:1.7;color:#333D4B;">' +
-          '<li>Open your GitHub repository <strong>Settings &rarr; Pages</strong>.</li>' +
-          '<li>Set <strong>Build and deployment &rarr; Source</strong> to <strong>GitHub Actions</strong>.</li>' +
-          '<li>Run (or re-run) the <strong>Deploy Aequivara International Law Review to GitHub Pages</strong> workflow in the <strong>Actions</strong> tab.</li>' +
-          '</ol>' +
-          '<button type="button" onclick="window.location.reload()" style="padding:10px 18px;background:#0B192C;color:#FAF8F3;border:none;font-family:Arial,sans-serif;font-size:12px;font-weight:600;cursor:pointer;">Reload Page</button>' +
+          '<h1 style="margin:0 0 10px;font-size:24px;color:#0B192C;">Unable to Finish Loading</h1>' +
+          '<p style="margin:0 0 18px;font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#333D4B;">A network interruption or browser cache mismatch prevented the journal from loading. Please reload to try again.</p>' +
+          '<button type="button" onclick="window.location.reload()" style="padding:10px 20px;background:#0B192C;color:#FAF8F3;border:none;font-family:Arial,sans-serif;font-size:12px;font-weight:600;cursor:pointer;">Reload Page</button>' +
           '</div></div>';
       };
+      window.addEventListener('error', function () {
+        if (!window.__AILR_MOUNTED__) {
+          window.setTimeout(function () { window.__showAilrPagesNotice(true); }, 1000);
+        }
+      });
+      window.addEventListener('unhandledrejection', function () {
+        if (!window.__AILR_MOUNTED__) {
+          window.setTimeout(function () { window.__showAilrPagesNotice(true); }, 1500);
+        }
+      });
       if ((window.location.hostname || '').toLowerCase().endsWith('.github.io')) {
-        window.setTimeout(window.__showAilrPagesNotice, 5000);
+        window.setTimeout(function () { window.__showAilrPagesNotice(true); }, 5000);
+      } else {
+        window.setTimeout(function () { window.__showAilrPagesNotice(true); }, 12000);
       }
     </script>
-    <script type="module" src="/src/main.tsx" onerror="window.__showAilrPagesNotice && window.__showAilrPagesNotice()"></script>
+    <script type="module" src="/src/main.tsx" onerror="window.__showAilrPagesNotice && window.__showAilrPagesNotice(true)"></script>
   </body>
 </html>

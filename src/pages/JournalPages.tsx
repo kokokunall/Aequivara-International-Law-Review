@@ -32,6 +32,7 @@ import {
   buildCertificateVerificationId,
   buildPublicResearchUrl,
   buildResearchPublicPath,
+  copyTextToClipboard,
 } from '../lib/publishingUtils';
 
 export function CurrentIssuePage() {
@@ -1015,9 +1016,13 @@ export function PaperDetailPage({ slug }: { slug: string }) {
     url: publicPaperUrl,
   });
 
-  const copyCitation = (label: string, text: string) => {
-    navigator.clipboard?.writeText(text);
-    showNotice('success', `${label} citation copied to clipboard.`);
+  const copyCitation = async (label: string, text: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      showNotice('success', `${label} citation copied to clipboard.`);
+    } else {
+      showNotice('error', `Unable to copy ${label} citation. Please select and copy it manually.`);
+    }
   };
 
   const formattedPdfHref = `/api/public/papers/${encodeURIComponent(paper.slug)}/formatted-pdf`;

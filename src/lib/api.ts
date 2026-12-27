@@ -166,6 +166,7 @@ export async function apiRequest<T = any>(
     body?: unknown;
     formData?: FormData;
     forceTokenRefresh?: boolean;
+    timeoutMs?: number;
   } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {};
@@ -177,11 +178,32 @@ export async function apiRequest<T = any>(
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(resolveApiUrl(url), {
-    method: options.method || 'GET',
-    headers,
-    body: options.formData ? options.formData : options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  const controller =
+    typeof AbortController !== 'undefined' && options.timeoutMs && options.timeoutMs > 0
+      ? new AbortController()
+      : null;
+  const timeoutId = controller
+    ? globalThis.setTimeout(() => controller.abort(), options.timeoutMs)
+    : null;
+
+  let res: Response;
+  try {
+    res = await fetch(resolveApiUrl(url), {
+      method: options.method || 'GET',
+      headers,
+      body: options.formData ? options.formData : options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller?.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiError('Request timed out. Please check your connection and try again.', 408, 'TIMEOUT');
+    }
+    throw err;
+  } finally {
+    if (timeoutId !== null) {
+      globalThis.clearTimeout(timeoutId);
+    }
+  }
 
   const contentType = res.headers.get('content-type') || '';
   const isJson = contentType.includes('application/json');

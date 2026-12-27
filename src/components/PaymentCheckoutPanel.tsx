@@ -3,6 +3,7 @@ import { Check, Copy, ExternalLink, Landmark, QrCode, Smartphone } from 'lucide-
 import { BRAND } from '../lib/constants';
 import { resolveAssetUrl } from '../lib/api';
 import { buildUpiPaymentLink, resolvePlatformPackageSelection } from '../lib/workflow';
+import { copyTextToClipboard } from '../lib/publishingUtils';
 import type { PlatformPackageId } from '../lib/constants';
 
 const UPI_QR_SRC = resolveAssetUrl(BRAND.upiQrImage);
@@ -30,12 +31,11 @@ export function PaymentCheckoutPanel({
   const effectiveCount = resolved.platformCount;
   const upiHref = amountInr > 0 ? buildUpiPaymentLink(amountInr, paymentNote) : '#';
 
-  const handleCopyUpi = () => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(BRAND.upiId).then(() => {
-        setCopiedUpi(true);
-        window.setTimeout(() => setCopiedUpi(false), 2000);
-      });
+  const handleCopyUpi = async () => {
+    const ok = await copyTextToClipboard(BRAND.upiId);
+    if (ok) {
+      setCopiedUpi(true);
+      window.setTimeout(() => setCopiedUpi(false), 2000);
     }
   };
 

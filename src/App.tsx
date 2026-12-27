@@ -32,6 +32,14 @@ import { AuthorDashboard } from './pages/AuthorDashboard';
 import { EditorDashboard } from './pages/EditorDashboard';
 import { FounderDashboard } from './pages/FounderDashboard';
 
+function safeDecodeSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 function RouterView() {
   const { pathname, navigate } = useApp();
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
@@ -56,25 +64,25 @@ function RouterView() {
   if (cleanPath === '/visibility-assistance') return <VisibilityPage />;
   if (cleanPath === '/research') return <ResearchPage />;
   if (cleanPath.startsWith('/research/')) {
-    const slug = decodeURIComponent(cleanPath.slice('/research/'.length));
+    const slug = safeDecodeSegment(cleanPath.slice('/research/'.length));
     return <PaperDetailPage slug={slug} />;
   }
   if (cleanPath === '/daily-blogs' || cleanPath === '/blogs') return <BlogsPage />;
   if (cleanPath.startsWith('/daily-blogs/')) {
-    const slug = decodeURIComponent(cleanPath.slice('/daily-blogs/'.length));
+    const slug = safeDecodeSegment(cleanPath.slice('/daily-blogs/'.length));
     return <BlogDetailPage slug={slug} />;
   }
   if (cleanPath.startsWith('/blogs/')) {
-    const slug = decodeURIComponent(cleanPath.slice('/blogs/'.length));
+    const slug = safeDecodeSegment(cleanPath.slice('/blogs/'.length));
     return <BlogDetailPage slug={slug} />;
   }
   if (cleanPath === '/legal-news' || cleanPath === '/news') return <LegalNewsPage />;
   if (cleanPath.startsWith('/legal-news/')) {
-    const slug = decodeURIComponent(cleanPath.slice('/legal-news/'.length));
+    const slug = safeDecodeSegment(cleanPath.slice('/legal-news/'.length));
     return <LegalNewsDetailPage slug={slug} />;
   }
   if (cleanPath.startsWith('/news/')) {
-    const slug = decodeURIComponent(cleanPath.slice('/news/'.length));
+    const slug = safeDecodeSegment(cleanPath.slice('/news/'.length));
     return <LegalNewsDetailPage slug={slug} />;
   }
   if (cleanPath === '/current-issue') return <CurrentIssuePage />;
@@ -83,7 +91,7 @@ function RouterView() {
   if (cleanPath === '/articles') return <ArchivePage onlyArticles />;
 
   if (cleanPath.startsWith('/paper/')) {
-    const slug = decodeURIComponent(cleanPath.slice('/paper/'.length));
+    const slug = safeDecodeSegment(cleanPath.slice('/paper/'.length));
     return <PaperDetailPage slug={slug} />;
   }
 
@@ -115,6 +123,65 @@ function RouterView() {
         Return to Homepage
       </button>
     </div>
+  );
+}
+
+class RouteErrorBoundary extends React.Component<
+  { children: React.ReactNode; onResetHome: () => void },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode; onResetHome: () => void }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="max-w-xl mx-auto px-4 py-20 text-center space-y-4">
+          <h1 className="font-serif text-3xl font-semibold text-[#0B192C]">
+            Unable to Display This Page
+          </h1>
+          <p className="text-sm text-[#5B6676]">
+            The page encountered an unexpected issue while rendering. Please reload or return to
+            the journal homepage.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-5 py-2.5 text-xs font-semibold border border-[#0B192C]/30 text-[#0B192C] bg-white cursor-pointer"
+            >
+              Reload Page
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false });
+                this.props.onResetHome();
+              }}
+              className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
+            >
+              Return to Homepage
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function IsolatedRouterView() {
+  const { pathname, navigate } = useApp();
+  return (
+    <RouteErrorBoundary key={pathname} onResetHome={() => navigate('/')}>
+      <RouterView />
+    </RouteErrorBoundary>
   );
 }
 
@@ -151,8 +218,12 @@ class AppErrorBoundary extends React.Component<
                 type="button"
                 onClick={() => {
                   this.setState({ hasError: false, message: '' });
-                  window.location.hash = '#/';
-                  window.location.reload();
+                  if (window.location.hash.startsWith('#/')) {
+                    window.location.hash = '#/';
+                    window.location.reload();
+                  } else {
+                    window.location.assign('/');
+                  }
                 }}
                 className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
               >
@@ -172,7 +243,7 @@ export default function App() {
     <AppErrorBoundary>
       <AppProvider>
         <Layout>
-          <RouterView />
+          <IsolatedRouterView />
         </Layout>
       </AppProvider>
     </AppErrorBoundary>

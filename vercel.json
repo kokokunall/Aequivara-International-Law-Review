@@ -57,7 +57,7 @@
       "destination": "/api/article-meta?type=news&slug=:slug"
     },
     {
-      "source": "/((?!api/|sitemap\\.xml$|robots\\.txt$|google98c0fae0398c66e4\\.html$|assets/).*)",
+      "source": "/((?!api/|sitemap\\.xml$|robots\\.txt$|google98c0fae0398c66e4\\.html$|assets/|.*\\.(?:png|jpe?g|svg|ico|webp|gif|woff2?|ttf|eot|css|js|mjs|json|txt|xml|pdf)$).*)",
       "destination": "/index.html"
     }
   ]

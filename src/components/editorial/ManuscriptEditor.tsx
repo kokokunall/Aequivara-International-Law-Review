@@ -407,6 +407,10 @@ export function ManuscriptEditor({
     if (!ws) return;
     const updateWidth = () => setWorkspaceWidth(ws.clientWidth || 840);
     updateWidth();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateWidth);
+      return () => window.removeEventListener('resize', updateWidth);
+    }
     const ro = new ResizeObserver(updateWidth);
     ro.observe(ws);
     return () => ro.disconnect();

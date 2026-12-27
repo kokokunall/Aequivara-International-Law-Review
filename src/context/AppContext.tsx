@@ -255,7 +255,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     try {
-      const data = await apiRequest<PublicBootstrapData>('/api/public/bootstrap');
+      const data = await apiRequest<PublicBootstrapData>('/api/public/bootstrap', {
+        timeoutMs: 8000,
+      });
       if (data && data.settings) {
         setBootstrap(data);
       } else {
@@ -301,30 +303,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (!mounted) return;
-      if (firebaseUser) {
-        authSourceRef.current = 'firebase';
-        setAuthToken(null);
-        try {
-          const tokenResult = await firebaseUser.getIdTokenResult();
+    const authSafetyTimer = window.setTimeout(() => {
+      if (mounted) setAuthReady(true);
+    }, 5000);
+
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = onAuthStateChanged(
+        auth,
+        async (firebaseUser) => {
+          window.clearTimeout(authSafetyTimer);
           if (!mounted) return;
-          setUser(buildFirebaseUserProfile(firebaseUser, tokenResult.claims));
-        } catch {
-          if (!mounted) return;
-          setUser(buildFirebaseUserProfile(firebaseUser));
+          if (firebaseUser) {
+            authSourceRef.current = 'firebase';
+            setAuthToken(null);
+            try {
+              const tokenResult = await firebaseUser.getIdTokenResult();
+              if (!mounted) return;
+              setUser(buildFirebaseUserProfile(firebaseUser, tokenResult.claims));
+            } catch {
+              if (!mounted) return;
+              setUser(buildFirebaseUserProfile(firebaseUser));
+            }
+            setAuthReady(true);
+          } else {
+            if (authSourceRef.current !== 'server') {
+              authSourceRef.current = null;
+              setUser(null);
+            }
+            setAuthReady(true);
+          }
+        },
+        () => {
+          window.clearTimeout(authSafetyTimer);
+          if (mounted) setAuthReady(true);
         }
-        setAuthReady(true);
-      } else {
-        if (authSourceRef.current !== 'server') {
-          authSourceRef.current = null;
-          setUser(null);
-        }
-        setAuthReady(true);
-      }
-    });
+      );
+    } catch {
+      window.clearTimeout(authSafetyTimer);
+      if (mounted) setAuthReady(true);
+    }
+
     return () => {
       mounted = false;
+      window.clearTimeout(authSafetyTimer);
       unsubscribe();
     };
   }, []);

@@ -352,7 +352,7 @@ function trimAutoUrl(raw: string): { url: string; trailing: string } {
 }
 
 const AUTO_LINK_REGEX =
-  /(https?:\/\/[^\s<>"']+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s<>"']*|doi\s*:\s*10\.\d{4,9}\/[^\s<>"']+|(?<![\w/])10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)/gi;
+  /(https?:\/\/[^\s<>"']+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s<>"']*|doi\s*:\s*10\.\d{4,9}\/[^\s<>"']+|(^|[^\w/])10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)/gi;
 
 /**
  * Converts plain-text URLs and DOI references into safe clickable anchor HTML.
@@ -364,18 +364,23 @@ function autolinkPlainTextToHtml(text: string): string {
   let match: RegExpExecArray | null;
 
   while ((match = AUTO_LINK_REGEX.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      out += escapeHtml(text.slice(lastIndex, match.index));
+    // When the bare-DOI branch matches, group 2 captures any non-word/non-slash leading char.
+    const leadingPrefix = match[2] || '';
+    const matchStart = match.index + leadingPrefix.length;
+    const rawMatched = leadingPrefix ? match[0].slice(leadingPrefix.length) : match[0];
+
+    if (matchStart > lastIndex) {
+      out += escapeHtml(text.slice(lastIndex, matchStart));
     }
-    const { url: rawCandidate, trailing } = trimAutoUrl(match[0]);
+    const { url: rawCandidate, trailing } = trimAutoUrl(rawMatched);
     const safeHref = sanitizeLinkUrl(rawCandidate);
     if (safeHref) {
       out += `<a href="${escapeAttr(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(rawCandidate)}</a>`;
       if (trailing) out += escapeHtml(trailing);
     } else {
-      out += escapeHtml(match[0]);
+      out += escapeHtml(rawMatched);
     }
-    lastIndex = match.index + match[0].length;
+    lastIndex = matchStart + rawMatched.length;
   }
 
   if (lastIndex < text.length) {
@@ -1616,8 +1621,7 @@ function looksLikeManuscriptTitle(plainText: string, hasCenterAlign: boolean, ha
   if (/[.!;,]$/.test(trimmed)) return false;
   if (/https?:\/\/|www\.|@/i.test(trimmed)) return false;
   // Reject multi-sentence paragraphs (ignore short acronyms like U.S. or Art.)
-  const sentenceBreaks = trimmed.match(/(?<=[a-z0-9]{3})\.\s+[A-Z]/g);
-  if (sentenceBreaks && sentenceBreaks.length >= 1) return false;
+  if (/[a-z0-9]{3}\.\s+[A-Z]/.test(trimmed)) return false;
   if (hasExplicitHeading || hasCenterAlign) return true;
   const words = trimmed.split(/\s+/).filter(Boolean);
   if (words.length >= 2 && words.length <= 24) {
