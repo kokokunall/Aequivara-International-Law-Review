@@ -2,7 +2,9 @@ import React from 'react';
 import {
   extractDocumentState,
   parseManuscriptNodes,
+  parseNoteInlineNodes,
   type InlineTextStyle,
+  type ManuscriptNote,
   type RichBlockNode,
   type RichInlineNode,
   type RichListItemNode,
@@ -258,6 +260,36 @@ function renderBlocks(blocks: RichBlockNode[], keyPrefix: string): React.ReactNo
   });
 }
 
+/**
+ * Pure React inline renderer for footnote & endnote content. Preserves clickable
+ * external hyperlinks, auto-linked URLs/DOIs, bold, italic, underline, sup, sub,
+ * and code with zero dangerouslySetInnerHTML.
+ */
+export function InlineNoteContent({
+  note,
+  onLinkClick,
+}: {
+  note: Pick<ManuscriptNote, 'text' | 'html'>;
+  onLinkClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  const nodes = parseNoteInlineNodes(note);
+  if (!onLinkClick) {
+    return <>{renderInlineNodes(nodes, 'note')}</>;
+  }
+  return (
+    <span
+      onClick={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('a')) {
+          onLinkClick(e as unknown as React.MouseEvent<HTMLAnchorElement>);
+        }
+      }}
+    >
+      {renderInlineNodes(nodes, 'note')}
+    </span>
+  );
+}
+
 interface FormattedManuscriptRendererProps {
   content: string;
   emptyPlaceholder?: string;
@@ -303,7 +335,7 @@ export function FormattedManuscriptRenderer({
                   {fn.number}
                 </a>
               </sup>
-              {fn.text}
+              <InlineNoteContent note={fn} />
             </p>
           ))}
         </section>
@@ -319,7 +351,7 @@ export function FormattedManuscriptRenderer({
                   {toRomanLower(en.number)}
                 </a>
               </sup>
-              {en.text}
+              <InlineNoteContent note={en} />
             </p>
           ))}
         </section>

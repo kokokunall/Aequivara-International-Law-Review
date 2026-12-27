@@ -1590,8 +1590,11 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                   <span className="font-mono text-xs font-semibold text-[#0B192C]">₹0 · Free</span>
                 </div>
                 <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
-                  100% Free publication on {BRAND.fullName} website. Platform assistance is
-                  completely optional and never required for review or publication.
+                  Free website publication (₹0) for manuscripts selected through the journal&apos;s
+                  editorial evaluation and review process. All submissions are subject to proper
+                  editorial screening and review. Only manuscripts meeting the journal&apos;s
+                  publication standards will be selected for publication. No website publication
+                  fee is charged.
                 </p>
               </label>
 

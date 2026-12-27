@@ -21,6 +21,8 @@ export interface ManuscriptNote {
   kind: NoteKind;
   number: number;
   text: string;
+  /** Sanitized inline HTML preserving hyperlinks, bold, italic, underline, etc. */
+  html?: string;
 }
 
 export interface ManuscriptDocumentState {
@@ -283,8 +285,8 @@ export function sanitizeLinkUrl(rawUrl: string): string {
   candidate = candidate.replace(/[\u0000-\u001F\u007F]+/g, '');
   if (!candidate) return '';
 
-  // Support DOI references: doi:10.1234/abcd
-  const doiMatch = candidate.match(/^doi\s*:\s*(10\.\d{4,9}\/[^\s"<>]+)$/i);
+  // Support DOI references: doi:10.1234/abcd or bare 10.1234/abcd
+  const doiMatch = candidate.match(/^(?:doi\s*:\s*)?(10\.\d{4,9}\/[^\s"<>]+)$/i);
   if (doiMatch) {
     return `https://doi.org/${doiMatch[1]}`;
   }
@@ -350,7 +352,7 @@ function trimAutoUrl(raw: string): { url: string; trailing: string } {
 }
 
 const AUTO_LINK_REGEX =
-  /(https?:\/\/[^\s<>"']+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s<>"']*|doi\s*:\s*10\.\d{4,9}\/[^\s<>"']+)/gi;
+  /(https?:\/\/[^\s<>"']+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s<>"']*|doi\s*:\s*10\.\d{4,9}\/[^\s<>"']+|(?<![\w/])10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)/gi;
 
 /**
  * Converts plain-text URLs and DOI references into safe clickable anchor HTML.
@@ -2249,6 +2251,111 @@ export function parseManuscriptNodes(content: string): RichBlockNode[] {
 }
 
 /**
+ * Sanitizes rich inline footnote / endnote HTML (preserving clickable safe links,
+ * bold, italic, underline, strikethrough, sup, sub, code, line breaks, and
+ * auto-linked URLs/DOIs). Unwraps any pasted block elements cleanly so notes stay
+ * valid inline content inside <p data-note-id="...">.
+ */
+export function sanitizeNoteHtml(rawHtmlOrText: string): string {
+  if (!rawHtmlOrText) return '';
+  const rawNodes = parseRawHtml(rawHtmlOrText);
+  const parts: string[] = [];
+
+  const collect = (nodes: RawNode[]) => {
+    for (const node of nodes) {
+      if (node.type === 'text') {
+        const piece = serializeInlineNode(node, false);
+        if (piece) parts.push(piece);
+        continue;
+      }
+      const tag = node.tag || '';
+      if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'iframe' || tag === 'object' || tag === 'embed' || tag === 'svg') {
+        continue;
+      }
+      if (BLOCK_TAGS.has(tag)) {
+        const blockInner = sanitizeNoteNodes(node.children || []).trim();
+        if (blockInner) {
+          if (parts.length > 0 && !parts[parts.length - 1].endsWith('<br />')) {
+            parts.push('<br />');
+          }
+          parts.push(blockInner);
+        }
+        continue;
+      }
+      const inline = serializeInlineNode(node, false);
+      if (inline) parts.push(inline);
+    }
+  };
+
+  const sanitizeNoteNodes = (nodes: RawNode[]): string => {
+    const local: string[] = [];
+    for (const node of nodes) {
+      if (node.type === 'text') {
+        const piece = serializeInlineNode(node, false);
+        if (piece) local.push(piece);
+        continue;
+      }
+      const tag = node.tag || '';
+      if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'iframe' || tag === 'object' || tag === 'embed' || tag === 'svg') {
+        continue;
+      }
+      if (BLOCK_TAGS.has(tag)) {
+        const inner = sanitizeNoteNodes(node.children || []).trim();
+        if (inner) {
+          if (local.length > 0 && !local[local.length - 1].endsWith('<br />')) {
+            local.push('<br />');
+          }
+          local.push(inner);
+        }
+        continue;
+      }
+      const inline = serializeInlineNode(node, false);
+      if (inline) local.push(inline);
+    }
+    return local.join('');
+  };
+
+  collect(rawNodes);
+  return parts
+    .join('')
+    .replace(/^(?:\s*<br\s*\/?>\s*)+/gi, '')
+    .replace(/(?:\s*<br\s*\/?>\s*)+$/gi, '')
+    .replace(/(?:<br\s*\/?>\s*){3,}/gi, '<br /><br />')
+    .trim();
+}
+
+/**
+ * Extracts clean plain text from footnote/endnote HTML or plain text.
+ * Used for pagination height estimation, accessibility labels, and fallback text.
+ */
+export function extractNotePlainText(htmlOrText: string): string {
+  if (!htmlOrText) return '';
+  const cleaned = sanitizeNoteHtml(htmlOrText);
+  if (!cleaned) return '';
+  const nodes = parseRawHtml(cleaned);
+  return nodes
+    .map((n) => (n.type === 'text' ? n.text || '' : getRawTextContent(n)))
+    .join('')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s*\n\s*/g, ' ')
+    .trim();
+}
+
+/**
+ * Parses a footnote or endnote into safe RichInlineNode[] (preserving hyperlinks,
+ * auto-linked URLs/DOIs, bold, italic, underline, sup, sub, and code) with zero
+ * DOM dependency. Fully backwards compatible with legacy plain-text notes.
+ */
+export function parseNoteInlineNodes(
+  note: Pick<ManuscriptNote, 'text' | 'html'>
+): RichInlineNode[] {
+  const source = note.html ? sanitizeNoteHtml(note.html) : autolinkPlainTextToHtml(note.text || '');
+  if (!source) return [];
+  return rawToInlineNodes(parseRawHtml(source));
+}
+
+/**
  * Extracts body HTML, footnotes, endnotes, and page layout configuration from
  * any saved manuscript string. Fully backwards-compatible with plain-text,
  * markdown, and legacy HTML manuscripts.
@@ -2266,7 +2373,7 @@ export function extractDocumentState(rawContent: string): ManuscriptDocumentStat
 
   const rawNodes = parseRawHtml(normalized);
   let layout: DocumentPageLayout = { ...DEFAULT_DOCUMENT_LAYOUT };
-  const rawNotesById = new Map<string, { kind: NoteKind; text: string }>();
+  const rawNotesById = new Map<string, { kind: NoteKind; text: string; html: string }>();
   const bodyChunks: string[] = [];
 
   for (const node of rawNodes) {
@@ -2287,7 +2394,10 @@ export function extractDocumentState(rawContent: string): ManuscriptDocumentStat
         if (child.type !== 'element') continue;
         const id = sanitizeNoteId(child.attrs?.['data-note-id']);
         if (!id) continue;
-        rawNotesById.set(id, { kind, text: getRawTextContent(child).trim() });
+        const serializedInline = serializeInlineChildren(child.children || [], false).trim();
+        const html = sanitizeNoteHtml(serializedInline);
+        const text = extractNotePlainText(html) || getRawTextContent(child).trim();
+        rawNotesById.set(id, { kind, text, html });
       }
       continue;
     }
@@ -2299,7 +2409,13 @@ export function extractDocumentState(rawContent: string): ManuscriptDocumentStat
   const existingFootnotes: ManuscriptNote[] = [];
   const existingEndnotes: ManuscriptNote[] = [];
   rawNotesById.forEach((entry, id) => {
-    const note: ManuscriptNote = { id, kind: entry.kind, number: 0, text: entry.text };
+    const note: ManuscriptNote = {
+      id,
+      kind: entry.kind,
+      number: 0,
+      text: entry.text,
+      ...(entry.html ? { html: entry.html } : {}),
+    };
     if (entry.kind === 'endnote') existingEndnotes.push(note);
     else existingFootnotes.push(note);
   });
@@ -2344,11 +2460,13 @@ export function renumberManuscriptNotes(
       if (!seenIds.has(id)) {
         seenIds.add(id);
         const existing = enLookup.get(id);
+        const html = existing?.html ? sanitizeNoteHtml(existing.html) : undefined;
         orderedEndnotes.push({
           id,
           kind: 'endnote',
           number: enCount,
-          text: existing?.text || '',
+          text: existing?.text || (html ? extractNotePlainText(html) : ''),
+          ...(html ? { html } : {}),
         });
       }
       return `<sup data-footnote-id="${escapeAttr(id)}" data-note-type="endnote">${numLabel}</sup>`;
@@ -2357,11 +2475,13 @@ export function renumberManuscriptNotes(
     if (!seenIds.has(id)) {
       seenIds.add(id);
       const existing = fnLookup.get(id);
+      const html = existing?.html ? sanitizeNoteHtml(existing.html) : undefined;
       orderedFootnotes.push({
         id,
         kind: 'footnote',
         number: fnCount,
-        text: existing?.text || '',
+        text: existing?.text || (html ? extractNotePlainText(html) : ''),
+        ...(html ? { html } : {}),
       });
     }
     return `<sup data-footnote-id="${escapeAttr(id)}" data-note-type="footnote">${fnCount}</sup>`;
@@ -2393,13 +2513,19 @@ export function composeDocumentHtml(state: ManuscriptDocumentState): string {
   }
   if (synced.footnotes.length > 0) {
     const items = synced.footnotes.map(
-      (n) => `<p data-note-id="${escapeAttr(n.id)}" data-note-type="footnote">${autolinkPlainTextToHtml(n.text)}</p>`
+      (n) =>
+        `<p data-note-id="${escapeAttr(n.id)}" data-note-type="footnote">${
+          n.html ? sanitizeNoteHtml(n.html) : autolinkPlainTextToHtml(n.text)
+        }</p>`
     );
     parts.push(`<section data-notes="footnotes">${items.join('')}</section>`);
   }
   if (synced.endnotes.length > 0) {
     const items = synced.endnotes.map(
-      (n) => `<p data-note-id="${escapeAttr(n.id)}" data-note-type="endnote">${autolinkPlainTextToHtml(n.text)}</p>`
+      (n) =>
+        `<p data-note-id="${escapeAttr(n.id)}" data-note-type="endnote">${
+          n.html ? sanitizeNoteHtml(n.html) : autolinkPlainTextToHtml(n.text)
+        }</p>`
     );
     parts.push(`<section data-notes="endnotes">${items.join('')}</section>`);
   }

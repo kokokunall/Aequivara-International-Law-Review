@@ -12,7 +12,7 @@ import {
   type PaginationResult,
 } from '../../lib/pagination';
 import { DashboardModal } from '../dashboard/DashboardModal';
-import { FormattedManuscriptRenderer } from './FormattedManuscriptRenderer';
+import { FormattedManuscriptRenderer, InlineNoteContent } from './FormattedManuscriptRenderer';
 
 interface PrintLayoutPreviewProps {
   open: boolean;
@@ -76,9 +76,15 @@ export function PrintLayoutPreview({
         const st = getComputedStyle(el);
         const isPageBreak = el.classList.contains('academic-manuscript-page-break');
         const isHeading = /^H[1-4]$/.test(el.tagName) || el.classList.contains('ms-h1') || el.classList.contains('ms-h2') || el.classList.contains('ms-h3') || el.classList.contains('ms-title');
-        const fnIds = Array.from(el.querySelectorAll('sup[data-footnote-id][data-note-type="footnote"]'))
-          .map((s) => s.getAttribute('data-footnote-id') || '')
-          .filter(Boolean);
+        const fnIds: string[] = [];
+        if (el.matches('sup[data-footnote-id][data-note-type="footnote"]')) {
+          const ownId = el.getAttribute('data-footnote-id') || '';
+          if (ownId) fnIds.push(ownId);
+        }
+        for (const s of Array.from(el.querySelectorAll('sup[data-footnote-id][data-note-type="footnote"]'))) {
+          const sid = s.getAttribute('data-footnote-id') || '';
+          if (sid && !fnIds.includes(sid)) fnIds.push(sid);
+        }
         return {
           index,
           kind: isPageBreak ? 'pageBreak' : isHeading ? 'heading' : 'block',
@@ -154,9 +160,6 @@ export function PrintLayoutPreview({
                 const headerStr = isFirst && docState.layout.differentFirstPage
                   ? docState.layout.firstPageHeaderText
                   : docState.layout.headerText;
-                const pageFootnotes = (pagination?.pages[pageIdx]?.footnoteIds || [])
-                  .map((id) => footnoteById.get(id))
-                  .filter((n): n is ManuscriptNote => Boolean(n));
 
                 return (
                   <div
@@ -182,25 +185,7 @@ export function PrintLayoutPreview({
                       </div>
                     )}
 
-                    {/* Bottom-of-page Footnotes */}
-                    {pageFootnotes.length > 0 && (
-                      <div
-                        className="a4-page-footnotes"
-                        style={{
-                          bottom: `${geometry.marginBottom}px`,
-                          paddingLeft: `${geometry.marginLeft}px`,
-                          paddingRight: `${geometry.marginRight}px`,
-                        }}
-                      >
-                        <div className="a4-page-footnotes-rule" />
-                        {pageFootnotes.map((fn) => (
-                          <p key={fn.id} className="m-0 mb-0.5 leading-[1.3]">
-                            <sup className="font-bold text-[#1e3a8a] mr-1">{fn.number}</sup>
-                            {fn.text}
-                          </p>
-                        ))}
-                      </div>
-                    )}
+                    {/* Footnotes rendered in z-20 overlay below so hyperlinks remain clickable */}
 
                     {/* Footer + Page Number */}
                     {(docState.layout.footerText || docState.layout.showPageNumbers) && (
@@ -248,11 +233,49 @@ export function PrintLayoutPreview({
                   {docState.endnotes.map((en) => (
                     <p key={en.id} data-role="footnotes">
                       <sup className="font-bold mr-1 italic">{toRomanLower(en.number)}</sup>
-                      {en.text}
+                      <InlineNoteContent note={en} />
                     </p>
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Interactive Footnotes Overlay (sits above document layer so hyperlinks stay clickable) */}
+            <div className="absolute inset-0 pointer-events-none z-20">
+              {Array.from({ length: pageCount }).map((_, pageIdx) => {
+                const pageFootnotes = (pagination?.pages[pageIdx]?.footnoteIds || [])
+                  .map((id) => footnoteById.get(id))
+                  .filter((n): n is ManuscriptNote => Boolean(n));
+                const pageTopPx = pageIdx * (geometry.pageHeight + geometry.gap);
+                if (pageFootnotes.length === 0) return null;
+                return (
+                  <div
+                    key={pageIdx}
+                    className="absolute left-0 right-0"
+                    style={{
+                      top: `${pageTopPx}px`,
+                      height: `${geometry.pageHeight}px`,
+                    }}
+                  >
+                    <div
+                      className="a4-page-footnotes pointer-events-auto"
+                      style={{
+                        bottom: `${geometry.marginBottom}px`,
+                        paddingLeft: `${geometry.marginLeft}px`,
+                        paddingRight: `${geometry.marginRight}px`,
+                      }}
+                    >
+                      <div className="a4-page-footnotes-rule" />
+                      {pageFootnotes.map((fn) => (
+                        <p key={fn.id} className="m-0 mb-0.5 leading-[1.3]">
+                          <sup className="font-bold text-[#1e3a8a] mr-1">{fn.number}</sup>
+                          <InlineNoteContent note={fn} />
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

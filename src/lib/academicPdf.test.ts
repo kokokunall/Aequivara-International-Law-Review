@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument, PDFName } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import {
   A4_PAGE_HEIGHT,
   A4_PAGE_WIDTH,
@@ -161,4 +161,85 @@ test('sanitizes WinAnsi punctuation and legal characters cleanly without droppin
   assert.ok(cleaned.includes('INR 500'));
   assert.ok(!cleaned.includes('“'));
   assert.ok(!cleaned.includes('₹'));
+});
+
+test('preserves custom display-text footnote hyperlinks and rich formatting as real clickable PDF URI annotations', async () => {
+  const footnoteHtml =
+    'See <em>Article 21</em> of the <strong>Constitution of India</strong>. ' +
+    'Read the full judgment at <a href="https://main.sci.gov.in/judgments" target="_blank" rel="noopener noreferrer">Supreme Court of India</a> ' +
+    'and statute at <a href="https://www.indiacode.nic.in/" target="_blank" rel="noopener noreferrer">India Code</a>.';
+
+  const content = composeDocumentHtml({
+    bodyHtml:
+      '<h1>1. CONSTITUTIONAL ANALYSIS</h1>' +
+      '<p>Right to life and personal liberty encompasses dignity.<sup data-footnote-id="fn-art21" data-note-type="footnote">1</sup> Further comparative commentary is noted.<sup data-footnote-id="en-ref1" data-note-type="endnote">i</sup></p>',
+    footnotes: [
+      {
+        id: 'fn-art21',
+        kind: 'footnote',
+        number: 1,
+        text: 'See Article 21 of the Constitution of India. Read the full judgment at Supreme Court of India and statute at India Code.',
+        html: footnoteHtml,
+      },
+    ],
+    endnotes: [
+      {
+        id: 'en-ref1',
+        kind: 'endnote',
+        number: 1,
+        text: 'Archival commentary at Oxford Journal.',
+        html: 'Archival commentary at <a href="https://doi.org/10.1093/ojls/gqaa001" target="_blank" rel="noopener noreferrer">Oxford Journal</a>.',
+      },
+    ],
+    layout: {
+      paperSize: 'A4',
+      orientation: 'portrait',
+      marginTopMm: 25.4,
+      marginBottomMm: 25.4,
+      marginLeftMm: 25.4,
+      marginRightMm: 25.4,
+      showPageNumbers: true,
+      headerText: '',
+      footerText: '',
+      differentFirstPage: true,
+      firstPageHeaderText: '',
+      defaultLineSpacing: '1.5',
+    },
+  });
+
+  const result = await generateManuscriptPdfBytes({
+    manuscriptId: 'ms-fn-links',
+    trackingId: 'AILR-FN-001',
+    slug: 'footnote-hyperlinks-test',
+    title: 'Hyperlinks in Footnotes Verification',
+    authorName: 'A. Scholar',
+    contentType: 'research_paper',
+    category: 'Constitutional Law',
+    abstract: 'Verification of clickable footnote and endnote hyperlinks in exported PDF.',
+    manuscriptContent: content,
+    publishedAt: '2026-12-26T00:00:00.000Z',
+  });
+
+  assert.equal(result.footnoteCount, 1);
+  assert.ok(result.linkCount >= 3, `Expected at least 3 clickable URI links in PDF, got ${result.linkCount}`);
+
+  const loaded = await PDFDocument.load(result.bytes);
+  const foundUris = new Set<string>();
+  for (const page of loaded.getPages()) {
+    const annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+    if (!annots) continue;
+    for (let i = 0; i < annots.size(); i++) {
+      const annot = annots.lookupMaybe(i, PDFDict);
+      if (!annot) continue;
+      const subtype = annot.get(PDFName.of('Subtype'));
+      if (subtype?.toString() !== '/Link') continue;
+      const action = annot.lookupMaybe(PDFName.of('A'), PDFDict);
+      const uriObj = action?.lookupMaybe(PDFName.of('URI'), PDFString);
+      if (uriObj) foundUris.add(uriObj.decodeText());
+    }
+  }
+  assert.ok(foundUris.has('https://main.sci.gov.in/judgments'), `Expected judgment URI in PDF annotations, found: ${[...foundUris].join(', ')}`);
+  assert.ok(foundUris.has('https://www.indiacode.nic.in/'), `Expected legislation URI in PDF annotations, found: ${[...foundUris].join(', ')}`);
+  assert.ok(foundUris.has('https://doi.org/10.1093/ojls/gqaa001'), `Expected DOI endnote URI in PDF annotations, found: ${[...foundUris].join(', ')}`);
+  assert.ok(loaded.getPageCount() >= 1);
 });

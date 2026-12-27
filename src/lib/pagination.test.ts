@@ -11,8 +11,11 @@ import {
 import {
   composeDocumentHtml,
   extractDocumentState,
+  extractNotePlainText,
+  parseNoteInlineNodes,
   renumberManuscriptNotes,
   sanitizeManuscriptHtml,
+  sanitizeNoteHtml,
 } from './manuscriptHtml';
 
 test('getPageGeometryPx computes exact A4 Portrait and Landscape pixel dimensions', () => {
@@ -143,4 +146,84 @@ test('sanitizeManuscriptHtml allows safe https image figures and rejects unsafe 
   assert.match(clean, /data-color="#1e3a8a"/);
   assert.match(clean, /data-bg="#fef08a"/);
   assert.match(clean, /<hr data-page-break="true" \/>/);
+});
+
+test('footnote hyperlinks preserve custom display text, formatting, multiple links, auto-linked DOIs/URLs, and block unsafe schemes', () => {
+  const rawNote =
+    'See <em>Article 21</em> of the <strong>Constitution of India</strong>. ' +
+    'Read the full judgment at <a href="https://main.sci.gov.in/judgments" onclick="alert(1)">Supreme Court of India</a>, ' +
+    'statutory text at www.indiacode.nic.in, DOI 10.1093/ojls/gqaa001, ' +
+    'and <a href="javascript:alert(1)">unsafe link</a>.<script>alert(2)</script>';
+
+  const clean = sanitizeNoteHtml(rawNote);
+  assert.match(clean, /<em>Article 21<\/em>/);
+  assert.match(clean, /<strong>Constitution of India<\/strong>/);
+  assert.match(
+    clean,
+    /<a href="https:\/\/main\.sci\.gov\.in\/judgments" target="_blank" rel="noopener noreferrer">Supreme Court of India<\/a>/
+  );
+  assert.match(
+    clean,
+    /<a href="https:\/\/www\.indiacode\.nic\.in\/" target="_blank" rel="noopener noreferrer">www\.indiacode\.nic\.in<\/a>/
+  );
+  assert.match(
+    clean,
+    /<a href="https:\/\/doi\.org\/10\.1093\/ojls\/gqaa001" target="_blank" rel="noopener noreferrer">10\.1093\/ojls\/gqaa001<\/a>/
+  );
+  assert.ok(!clean.includes('javascript:'));
+  assert.ok(!clean.includes('onclick'));
+  assert.ok(!clean.includes('<script'));
+  assert.ok(clean.includes('unsafe link'));
+
+  const plain = extractNotePlainText(clean);
+  assert.ok(plain.includes('See Article 21 of the Constitution of India.'));
+  assert.ok(plain.includes('Supreme Court of India'));
+
+  // Round-trip save -> extract -> renumber keeps links and sequential superscripts intact
+  const composed = composeDocumentHtml({
+    bodyHtml: '<p>Fundamental rights claim.<sup data-footnote-id="fn-1" data-note-type="footnote">1</sup></p>',
+    footnotes: [
+      { id: 'fn-1', kind: 'footnote', number: 1, text: plain, html: clean },
+    ],
+    endnotes: [
+      {
+        id: 'en-1',
+        kind: 'endnote',
+        number: 1,
+        text: 'Legacy plain text note https://example.org/statute',
+      },
+    ],
+    layout: DEFAULT_DOCUMENT_LAYOUT,
+  });
+
+  const restored = extractDocumentState(composed);
+  assert.equal(restored.footnotes.length, 1);
+  assert.equal(restored.footnotes[0].number, 1);
+  assert.match(
+    restored.footnotes[0].html || '',
+    /<a href="https:\/\/main\.sci\.gov\.in\/judgments" target="_blank" rel="noopener noreferrer">Supreme Court of India<\/a>/
+  );
+  assert.match(restored.footnotes[0].html || '', /<em>Article 21<\/em>/);
+
+  const inlineNodes = parseNoteInlineNodes(restored.footnotes[0]);
+  const linkNodes = inlineNodes.filter((n) => n.type === 'a');
+  assert.equal(linkNodes.length, 3, 'Expected 3 clickable links in the single footnote');
+
+  // Legacy plain-text note without explicit html auto-links cleanly
+  const legacyParsed = parseNoteInlineNodes({
+    text: 'Plain citation at https://example.org/case and doi:10.1000/xyz123',
+  });
+  const legacyLinks = legacyParsed.filter((n) => n.type === 'a');
+  assert.equal(legacyLinks.length, 2);
+});
+
+test('sanitizeNoteHtml unwraps pasted block elements without creating nested blocks', () => {
+  const pasted = '<div>First line</div><p>Second line <a href="https://doi.org/10.1234/test">Source</a></p>';
+  const clean = sanitizeNoteHtml(pasted);
+  assert.ok(!clean.includes('<div'));
+  assert.ok(!clean.includes('<p'));
+  assert.equal(
+    clean,
+    'First line<br />Second line <a href="https://doi.org/10.1234/test" target="_blank" rel="noopener noreferrer">Source</a>'
+  );
 });

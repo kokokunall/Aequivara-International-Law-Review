@@ -623,6 +623,30 @@
   color: #262626;
 }
 
+.a4-page-footnotes a,
+.note-rich-editor a {
+  color: #1e3a8a;
+  text-decoration: underline;
+  text-decoration-color: #93a3c7;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: color 150ms ease, text-decoration-color 150ms ease;
+}
+
+.a4-page-footnotes a:hover,
+.note-rich-editor a:hover {
+  color: #111827;
+  text-decoration-color: #111827;
+}
+
+.note-rich-editor:empty::before {
+  content: attr(data-placeholder);
+  color: #8a8f98;
+  font-style: italic;
+  pointer-events: none;
+}
+
 .a4-page-footnotes-rule {
   width: 1.8in;
   border-top: 1px solid #374151;

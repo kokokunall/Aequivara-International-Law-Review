@@ -50,11 +50,13 @@ import {
   composeDocumentHtml,
   extractDocumentState,
   extractManuscriptPlainText,
+  extractNotePlainText,
   formatPastedManuscriptContent,
   renumberManuscriptNotes,
   sanitizeColorHex,
   sanitizeLinkUrl,
   sanitizeManuscriptHtml,
+  sanitizeNoteHtml,
   type ManuscriptNote,
   type NoteKind,
   type TextAlignment,
@@ -68,6 +70,7 @@ import {
   type PaginationResult,
 } from '../../lib/pagination';
 import { DashboardModal } from '../dashboard/DashboardModal';
+import { InlineNoteContent } from './FormattedManuscriptRenderer';
 import { PageLayoutPanel } from './PageLayoutPanel';
 import { PrintLayoutPreview } from './PrintLayoutPreview';
 
@@ -194,7 +197,7 @@ function autolinkBeforeCaret(editor: HTMLElement): boolean {
   const textNode = range.startContainer as Text;
   const textBefore = textNode.data.slice(0, range.startOffset);
   const match = textBefore.match(
-    /(?:^|[\s(])((?:https?:\/\/[^\s<>"']+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s<>"']*|doi\s*:\s*10\.\d{4,9}\/[^\s<>"']+))$/i
+    /(?:^|[\s(])((?:https?:\/\/[^\s<>"']+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s<>"']*|doi\s*:\s*10\.\d{4,9}\/[^\s<>"']+|10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+))$/i
   );
   if (!match) return false;
 
@@ -363,11 +366,29 @@ export function ManuscriptEditor({
   const [imageCaptionInput, setImageCaptionInput] = useState('');
   const [imageError, setImageError] = useState('');
 
-  // Footnote / Endnote modal state
+  // Footnote / Endnote modal state (mini rich-text editor with hyperlink support)
   const [noteModalOpen, setNoteModalOpen] = useState(false);
   const [noteModalKind, setNoteModalKind] = useState<NoteKind>('footnote');
   const [noteModalEditingId, setNoteModalEditingId] = useState<string | null>(null);
-  const [noteModalText, setNoteModalText] = useState('');
+  const [noteModalInitialHtml, setNoteModalInitialHtml] = useState('');
+  const [noteError, setNoteError] = useState('');
+  const [noteActiveFormats, setNoteActiveFormats] = useState({
+    bold: false,
+    italic: false,
+    underline: false,
+  });
+  const [noteActiveLink, setNoteActiveLink] = useState<{
+    el: HTMLAnchorElement;
+    href: string;
+    text: string;
+  } | null>(null);
+  const [noteLinkBarOpen, setNoteLinkBarOpen] = useState(false);
+  const [noteLinkTextInput, setNoteLinkTextInput] = useState('');
+  const [noteLinkUrlInput, setNoteLinkUrlInput] = useState('');
+  const [noteLinkError, setNoteLinkError] = useState('');
+  const noteEditorRef = useRef<HTMLDivElement | null>(null);
+  const savedNoteRangeRef = useRef<Range | null>(null);
+  const editingNoteLinkElRef = useRef<HTMLAnchorElement | null>(null);
 
   const metrics = useMemo(() => countManuscriptMetrics(value), [value]);
   const geometry = useMemo(() => getPageGeometryPx(layout), [layout]);
@@ -434,10 +455,17 @@ export function ManuscriptEditor({
       const st = getComputedStyle(el);
       const isPageBreak = el.tagName === 'HR' && el.getAttribute('data-page-break') === 'true';
       const isHeading = el.tagName === 'H1' || el.tagName === 'H2' || el.tagName === 'H3';
-      const fnIds = Array.from(el.querySelectorAll('sup[data-footnote-id]'))
-        .filter((s) => s.getAttribute('data-note-type') !== 'endnote')
-        .map((s) => s.getAttribute('data-footnote-id') || '')
-        .filter(Boolean);
+      const fnIds: string[] = [];
+      if (el.matches('sup[data-footnote-id]') && el.getAttribute('data-note-type') !== 'endnote') {
+        const ownId = el.getAttribute('data-footnote-id') || '';
+        if (ownId) fnIds.push(ownId);
+      }
+      for (const s of Array.from(el.querySelectorAll('sup[data-footnote-id]'))) {
+        if (s.getAttribute('data-note-type') !== 'endnote') {
+          const sid = s.getAttribute('data-footnote-id') || '';
+          if (sid && !fnIds.includes(sid)) fnIds.push(sid);
+        }
+      }
 
       return {
         index,
@@ -1063,10 +1091,7 @@ export function ManuscriptEditor({
         footnotesRef.current.find((n) => n.id === noteId) ||
         endnotesRef.current.find((n) => n.id === noteId);
       if (existing) {
-        setNoteModalKind(existing.kind);
-        setNoteModalEditingId(existing.id);
-        setNoteModalText(existing.text);
-        setNoteModalOpen(true);
+        openEditNoteModal(existing);
         return;
       }
     }
@@ -1099,37 +1124,295 @@ export function ManuscriptEditor({
     }
   };
 
-  // Footnote & Endnote Controls
+  // Footnote & Endnote Controls (Rich Editor with Clickable Hyperlinks)
+  const refreshNoteToolbarState = useCallback(() => {
+    const noteEl = noteEditorRef.current;
+    if (!noteEl) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) {
+      setNoteActiveFormats({ bold: false, italic: false, underline: false });
+      setNoteActiveLink(null);
+      return;
+    }
+    const anchor = sel.anchorNode;
+    if (!anchor || !noteEl.contains(anchor)) return;
+    try {
+      setNoteActiveFormats({
+        bold: document.queryCommandState('bold'),
+        italic: document.queryCommandState('italic'),
+        underline: document.queryCommandState('underline'),
+      });
+    } catch {
+      // ignore unsupported command query in test envs
+    }
+    const linkEl = closestElement(anchor, 'a', noteEl) as HTMLAnchorElement | null;
+    if (linkEl) {
+      setNoteActiveLink({
+        el: linkEl,
+        href: linkEl.getAttribute('href') || '',
+        text: linkEl.textContent || '',
+      });
+    } else {
+      setNoteActiveLink(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!noteModalOpen) return;
+    const raf = requestAnimationFrame(() => {
+      const noteEl = noteEditorRef.current;
+      if (!noteEl) return;
+      noteEl.innerHTML = noteModalInitialHtml;
+      noteEl.focus();
+      const range = document.createRange();
+      range.selectNodeContents(noteEl);
+      range.collapse(false);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+      savedNoteRangeRef.current = range.cloneRange();
+      refreshNoteToolbarState();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [noteModalOpen, noteModalEditingId, noteModalInitialHtml, refreshNoteToolbarState]);
+
   const openNewNoteModal = (kind: NoteKind) => {
     const editor = editorRef.current;
     if (editor) savedRangeRef.current = cloneSafeRange(editor);
     setNoteModalKind(kind);
     setNoteModalEditingId(null);
-    setNoteModalText('');
+    setNoteModalInitialHtml('');
+    setNoteError('');
+    setNoteLinkBarOpen(false);
+    setNoteLinkTextInput('');
+    setNoteLinkUrlInput('');
+    setNoteLinkError('');
+    setNoteActiveLink(null);
+    setNoteActiveFormats({ bold: false, italic: false, underline: false });
+    editingNoteLinkElRef.current = null;
+    savedNoteRangeRef.current = null;
     setNoteModalOpen(true);
   };
 
   const openEditNoteModal = (note: ManuscriptNote) => {
     setNoteModalKind(note.kind);
     setNoteModalEditingId(note.id);
-    setNoteModalText(note.text);
+    setNoteModalInitialHtml(sanitizeNoteHtml(note.html || note.text));
+    setNoteError('');
+    setNoteLinkBarOpen(false);
+    setNoteLinkTextInput('');
+    setNoteLinkUrlInput('');
+    setNoteLinkError('');
+    setNoteActiveLink(null);
+    setNoteActiveFormats({ bold: false, italic: false, underline: false });
+    editingNoteLinkElRef.current = null;
+    savedNoteRangeRef.current = null;
     setNoteModalOpen(true);
+  };
+
+  const execNoteFormat = (command: 'bold' | 'italic' | 'underline') => {
+    const noteEl = noteEditorRef.current;
+    if (!noteEl) return;
+    noteEl.focus();
+    restoreRange(noteEl, savedNoteRangeRef.current);
+    document.execCommand(command, false);
+    savedNoteRangeRef.current = cloneSafeRange(noteEl);
+    refreshNoteToolbarState();
+  };
+
+  const openNoteLinkBar = (targetLinkEl?: HTMLAnchorElement | null) => {
+    const noteEl = noteEditorRef.current;
+    if (!noteEl) return;
+    setNoteLinkError('');
+    const currentRange = cloneSafeRange(noteEl);
+    savedNoteRangeRef.current = currentRange;
+
+    const existing =
+      targetLinkEl ||
+      (currentRange
+        ? (closestElement(currentRange.commonAncestorContainer, 'a', noteEl) as HTMLAnchorElement | null)
+        : null);
+
+    if (existing && noteEl.contains(existing)) {
+      editingNoteLinkElRef.current = existing;
+      setNoteLinkUrlInput(existing.getAttribute('href') || '');
+      setNoteLinkTextInput(existing.textContent || '');
+    } else {
+      editingNoteLinkElRef.current = null;
+      const selectedText = currentRange ? currentRange.toString() : '';
+      const maybeUrl = sanitizeLinkUrl(selectedText);
+      setNoteLinkTextInput(selectedText);
+      setNoteLinkUrlInput(maybeUrl || '');
+    }
+    setNoteLinkBarOpen(true);
+  };
+
+  const handleApplyNoteLink = () => {
+    const noteEl = noteEditorRef.current;
+    if (!noteEl) return;
+
+    const safeHref = sanitizeLinkUrl(noteLinkUrlInput);
+    if (!safeHref) {
+      setNoteLinkError(
+        'Enter a valid URL starting with https://, http://, www., doi:, a bare DOI (10.xxxx/...), or mailto:.'
+      );
+      return;
+    }
+
+    const displayLabel = noteLinkTextInput.trim() || noteLinkUrlInput.trim();
+    const editingEl = editingNoteLinkElRef.current;
+    if (editingEl && noteEl.contains(editingEl)) {
+      editingEl.href = safeHref;
+      editingEl.target = '_blank';
+      editingEl.rel = 'noopener noreferrer';
+      editingEl.textContent = displayLabel;
+      const nextRange = document.createRange();
+      nextRange.setStartAfter(editingEl);
+      nextRange.collapse(true);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(nextRange);
+      savedNoteRangeRef.current = nextRange.cloneRange();
+    } else {
+      noteEl.focus();
+      const range = restoreRange(noteEl, savedNoteRangeRef.current);
+      if (range) {
+        range.deleteContents();
+        const anchor = document.createElement('a');
+        anchor.href = safeHref;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        anchor.textContent = displayLabel;
+        range.insertNode(anchor);
+
+        const nextRange = document.createRange();
+        nextRange.setStartAfter(anchor);
+        nextRange.collapse(true);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(nextRange);
+        savedNoteRangeRef.current = nextRange.cloneRange();
+      }
+    }
+
+    editingNoteLinkElRef.current = null;
+    setNoteLinkBarOpen(false);
+    setNoteLinkError('');
+    setNoteError('');
+    refreshNoteToolbarState();
+  };
+
+  const handleRemoveNoteLink = (targetEl?: HTMLAnchorElement | null) => {
+    const noteEl = noteEditorRef.current;
+    const el = targetEl || editingNoteLinkElRef.current || noteActiveLink?.el;
+    if (!noteEl || !el || !noteEl.contains(el)) return;
+    const textNode = document.createTextNode(el.textContent || '');
+    el.replaceWith(textNode);
+    editingNoteLinkElRef.current = null;
+    setNoteActiveLink(null);
+    setNoteLinkBarOpen(false);
+    setNoteLinkError('');
+    const nextRange = document.createRange();
+    nextRange.setStartAfter(textNode);
+    nextRange.collapse(true);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(nextRange);
+    savedNoteRangeRef.current = nextRange.cloneRange();
+    refreshNoteToolbarState();
+  };
+
+  const handleNoteEditorPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const noteEl = noteEditorRef.current;
+    if (!noteEl) return;
+    const htmlData = e.clipboardData.getData('text/html');
+    const plainData = e.clipboardData.getData('text/plain');
+    if (!htmlData && !plainData) return;
+
+    e.preventDefault();
+    const cleanHtml = sanitizeNoteHtml(htmlData || plainData);
+    if (!cleanHtml) return;
+    const range = restoreRange(noteEl, savedNoteRangeRef.current);
+    if (range) {
+      range.deleteContents();
+      const frag = buildHtmlFragment(cleanHtml);
+      const lastNode = frag.lastChild;
+      range.insertNode(frag);
+      if (lastNode) {
+        const nextRange = document.createRange();
+        nextRange.setStartAfter(lastNode);
+        nextRange.collapse(true);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(nextRange);
+        savedNoteRangeRef.current = nextRange.cloneRange();
+      }
+    }
+    setNoteError('');
+    refreshNoteToolbarState();
+  };
+
+  const handleNoteEditorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const noteEl = noteEditorRef.current;
+    if (!noteEl) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openNoteLinkBar();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      autolinkBeforeCaret(noteEl);
+      document.execCommand('insertLineBreak', false);
+      savedNoteRangeRef.current = cloneSafeRange(noteEl);
+      refreshNoteToolbarState();
+      return;
+    }
+    if (e.key === ' ') {
+      if (autolinkBeforeCaret(noteEl)) {
+        savedNoteRangeRef.current = cloneSafeRange(noteEl);
+        refreshNoteToolbarState();
+      }
+    }
+  };
+
+  const handleNoteEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const noteEl = noteEditorRef.current;
+    if (!noteEl) return;
+    savedNoteRangeRef.current = cloneSafeRange(noteEl);
+    refreshNoteToolbarState();
+    const target = e.target as HTMLElement | null;
+    const linkEl = target?.closest('a') as HTMLAnchorElement | null;
+    if (linkEl && noteEl.contains(linkEl) && (e.ctrlKey || e.metaKey)) {
+      const safeHref = sanitizeLinkUrl(linkEl.getAttribute('href') || '');
+      if (safeHref) {
+        window.open(safeHref, '_blank', 'noopener,noreferrer');
+      }
+    }
   };
 
   const handleSaveNote = (e: React.FormEvent) => {
     e.preventDefault();
-    const text = noteModalText.trim();
-    if (!text) return;
+    const noteEl = noteEditorRef.current;
+    const rawHtml = noteEl?.innerHTML || '';
+    const cleanHtml = sanitizeNoteHtml(rawHtml);
+    const text = extractNotePlainText(cleanHtml);
+    if (!text) {
+      setNoteError('Please enter citation or reference text.');
+      noteEl?.focus();
+      return;
+    }
 
     const editor = editorRef.current;
     if (!editor) return;
 
     if (noteModalEditingId) {
       const nextFn = footnotesRef.current.map((n) =>
-        n.id === noteModalEditingId ? { ...n, text } : n
+        n.id === noteModalEditingId ? { ...n, text, html: cleanHtml } : n
       );
       const nextEn = endnotesRef.current.map((n) =>
-        n.id === noteModalEditingId ? { ...n, text } : n
+        n.id === noteModalEditingId ? { ...n, text, html: cleanHtml } : n
       );
       setNoteModalOpen(false);
       emitFullDocument({ footnotes: nextFn, endnotes: nextEn }, true);
@@ -1154,7 +1437,13 @@ export function ManuscriptEditor({
       sel?.addRange(nextRange);
     }
 
-    const newNote: ManuscriptNote = { id: newId, kind: noteModalKind, number: 0, text };
+    const newNote: ManuscriptNote = {
+      id: newId,
+      kind: noteModalKind,
+      number: 0,
+      text,
+      html: cleanHtml,
+    };
     const nextFn = noteModalKind === 'footnote' ? [...footnotesRef.current, newNote] : footnotesRef.current;
     const nextEn = noteModalKind === 'endnote' ? [...endnotesRef.current, newNote] : endnotesRef.current;
 
@@ -2102,9 +2391,6 @@ export function ManuscriptEditor({
                   const isFirst = pageIdx === 0;
                   const headerStr =
                     isFirst && layout.differentFirstPage ? layout.firstPageHeaderText : layout.headerText;
-                  const pageFootnotes = (pagination.pages[pageIdx]?.footnoteIds || [])
-                    .map((fnId) => footnoteById.get(fnId))
-                    .filter((n): n is ManuscriptNote => Boolean(n));
 
                   return (
                     <div
@@ -2142,32 +2428,6 @@ export function ManuscriptEditor({
                         className="absolute w-2.5 h-2.5 border-t border-r border-[#e5e7eb]"
                         style={{ top: `${geometry.marginTop - 10}px`, right: `${geometry.marginRight - 10}px` }}
                       />
-
-                      {/* Bottom-of-Page Footnotes Pane (interactive buttons for Edit/Remove) */}
-                      {pageFootnotes.length > 0 && (
-                        <div
-                          className="a4-page-footnotes pointer-events-auto"
-                          style={{
-                            bottom: `${geometry.marginBottom}px`,
-                            paddingLeft: `${geometry.marginLeft}px`,
-                            paddingRight: `${geometry.marginRight}px`,
-                          }}
-                        >
-                          <div className="a4-page-footnotes-rule" />
-                          {pageFootnotes.map((fn) => (
-                            <button
-                              key={fn.id}
-                              type="button"
-                              onClick={() => openEditNoteModal(fn)}
-                              title="Click to edit or remove footnote"
-                              className="w-full text-left m-0 mb-0.5 leading-[1.3] hover:bg-[#eff6ff] px-0.5 -mx-0.5 rounded-[2px] cursor-pointer block"
-                            >
-                              <sup className="font-bold text-[#1e3a8a] mr-1">{fn.number}</sup>
-                              <span>{fn.text}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
 
                       {/* Running Footer & Sequential Page Number */}
                       {(layout.footerText || layout.showPageNumbers) && (
@@ -2219,6 +2479,61 @@ export function ManuscriptEditor({
                   lineHeight: layout.defaultLineSpacing,
                 }}
               />
+
+              {/* Bottom-of-Page Interactive Footnotes Overlay (above editor layer so links are directly clickable) */}
+              <div className="absolute inset-0 pointer-events-none z-20">
+                {Array.from({ length: pageCount }).map((_, pageIdx) => {
+                  const pageFootnotes = (pagination.pages[pageIdx]?.footnoteIds || [])
+                    .map((fnId) => footnoteById.get(fnId))
+                    .filter((n): n is ManuscriptNote => Boolean(n));
+                  if (pageFootnotes.length === 0) return null;
+                  const pageTopPx = pageIdx * (geometry.pageHeight + geometry.gap);
+                  return (
+                    <div
+                      key={pageIdx}
+                      className="absolute left-0 right-0"
+                      style={{
+                        top: `${pageTopPx}px`,
+                        height: `${geometry.pageHeight}px`,
+                      }}
+                    >
+                      <div
+                        className="a4-page-footnotes pointer-events-auto"
+                        style={{
+                          bottom: `${geometry.marginBottom}px`,
+                          paddingLeft: `${geometry.marginLeft}px`,
+                          paddingRight: `${geometry.marginRight}px`,
+                        }}
+                      >
+                        <div className="a4-page-footnotes-rule" />
+                        {pageFootnotes.map((fn) => (
+                          <div
+                            key={fn.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => openEditNoteModal(fn)}
+                            onKeyDown={(e) => {
+                              if (e.target !== e.currentTarget) return;
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openEditNoteModal(fn);
+                              }
+                            }}
+                            title="Click text to edit or remove footnote · Click links to open source"
+                            className="w-full text-left m-0 mb-0.5 leading-[1.3] hover:bg-[#eff6ff] px-0.5 -mx-0.5 rounded-[2px] cursor-pointer block focus:outline-none focus:ring-1 focus:ring-[#1e3a8a]/40"
+                          >
+                            <sup className="font-bold text-[#1e3a8a] mr-1">{fn.number}</sup>
+                            <InlineNoteContent
+                              note={fn}
+                              onLinkClick={(e) => e.stopPropagation()}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Optional Endnotes Management Strip beneath pages */}
@@ -2237,17 +2552,29 @@ export function ManuscriptEditor({
                 </div>
                 <div className="space-y-1.5 font-[Times_New_Roman,Times,Georgia,serif] text-[10pt]">
                   {endnotes.map((en) => (
-                    <button
+                    <div
                       key={en.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => openEditNoteModal(en)}
-                      className="w-full text-left px-1.5 py-1 hover:bg-[#f3f4f6] cursor-pointer block"
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openEditNoteModal(en);
+                        }
+                      }}
+                      title="Click text to edit or remove endnote · Click links to open source"
+                      className="w-full text-left px-1.5 py-1 hover:bg-[#f3f4f6] cursor-pointer block focus:outline-none focus:ring-1 focus:ring-[#0B192C]/40"
                     >
                       <sup className="font-bold italic text-[#4b5563] mr-1.5">
                         {toRomanLower(en.number)}
                       </sup>
-                      <span>{en.text}</span>
-                    </button>
+                      <InlineNoteContent
+                        note={en}
+                        onLinkClick={(e) => e.stopPropagation()}
+                      />
+                    </div>
                   ))}
                 </div>
               </div>
@@ -2287,7 +2614,7 @@ export function ManuscriptEditor({
         </div>
       </div>
 
-      {/* Insert / Edit Footnote or Endnote Modal */}
+      {/* Insert / Edit Footnote or Endnote Modal (Rich Formatting + Hyperlink Toolbar) */}
       <DashboardModal
         open={noteModalOpen}
         title={
@@ -2303,25 +2630,248 @@ export function ManuscriptEditor({
         onClose={() => setNoteModalOpen(false)}
         maxWidthClass="max-w-lg"
       >
-        <form onSubmit={handleSaveNote} className="space-y-4">
+        <form onSubmit={handleSaveNote} className="space-y-3.5">
+          {noteError && (
+            <div className="p-2.5 bg-[#FEF2F2] border border-[#991B1B] text-xs text-[#991B1B]">
+              {noteError}
+            </div>
+          )}
+
           <div>
-            <label htmlFor="ms-note-text" className="block text-xs font-medium text-[#0B192C] mb-1">
+            <label htmlFor="ms-note-editor" className="block text-xs font-medium text-[#0B192C] mb-1.5">
               Citation / Reference Text *
             </label>
-            <textarea
-              id="ms-note-text"
-              required
-              autoFocus
-              rows={4}
-              value={noteModalText}
-              onChange={(e) => setNoteModalText(e.target.value)}
-              placeholder="e.g. Justice K.S. Puttaswamy v. Union of India, (2017) 10 SCC 1, para 310."
-              className="w-full px-3 py-2 text-sm border border-[#D8D0C1] bg-[#FAF8F3] focus:bg-white focus:outline-none focus:border-[#0B192C]"
-            />
-            <p className="text-[11px] text-[#5B6676] mt-1">
-              Web links and DOIs (e.g. doi:10.1093/...) are automatically made clickable.
+
+            <div className="border border-[#D8D0C1] bg-white focus-within:border-[#0B192C]">
+              {/* Footnote Mini Toolbar */}
+              <div className="flex flex-wrap items-center gap-1 px-2 py-1.5 bg-[#FAF8F3] border-b border-[#E5DFD3]">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => execNoteFormat('bold')}
+                  title="Bold (Ctrl+B)"
+                  aria-label="Bold footnote text"
+                  className={toolBtn(noteActiveFormats.bold)}
+                >
+                  <Bold size={13} />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => execNoteFormat('italic')}
+                  title="Italic (Ctrl+I)"
+                  aria-label="Italic footnote text"
+                  className={toolBtn(noteActiveFormats.italic)}
+                >
+                  <Italic size={13} />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => execNoteFormat('underline')}
+                  title="Underline (Ctrl+U)"
+                  aria-label="Underline footnote text"
+                  className={toolBtn(noteActiveFormats.underline)}
+                >
+                  <Underline size={13} />
+                </button>
+
+                <span className="w-px h-4 bg-[#D8D0C1] mx-1" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => openNoteLinkBar()}
+                  title="Insert or edit hyperlink (Ctrl+K)"
+                  aria-label={noteActiveLink ? 'Edit Link' : 'Insert Link'}
+                  className={`${toolBtn(noteLinkBarOpen || Boolean(noteActiveLink))} gap-1 px-2 text-[11px] font-medium`}
+                >
+                  <Link2 size={13} />
+                  <span>{noteActiveLink ? 'Edit Link' : 'Insert Link'}</span>
+                </button>
+
+                {noteActiveLink && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleRemoveNoteLink()}
+                    title="Remove hyperlink"
+                    aria-label="Remove Link"
+                    className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium border border-[#E5DFD3] bg-white text-[#991B1B] hover:border-[#991B1B] cursor-pointer"
+                  >
+                    <Unlink size={12} />
+                    <span>Remove Link</span>
+                  </button>
+                )}
+
+                <span className="ml-auto hidden sm:inline font-mono text-[10px] text-[#5B6676]">
+                  Ctrl+K
+                </span>
+              </div>
+
+              {/* Inline Insert / Edit Link Bar inside Footnote Editor */}
+              {noteLinkBarOpen && (
+                <div className="p-2.5 bg-[#F4F1EA] border-b border-[#D8D0C1] space-y-2">
+                  {noteLinkError && (
+                    <div className="px-2 py-1.5 bg-[#FEF2F2] border border-[#991B1B] text-[11px] text-[#991B1B]">
+                      {noteLinkError}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="ms-note-link-text" className="block text-[10px] font-medium text-[#0B192C] mb-0.5">
+                        Display Text
+                      </label>
+                      <input
+                        id="ms-note-link-text"
+                        type="text"
+                        value={noteLinkTextInput}
+                        onChange={(e) => setNoteLinkTextInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleApplyNoteLink();
+                          }
+                        }}
+                        placeholder="e.g. Supreme Court of India"
+                        className="w-full px-2 py-1 text-xs border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="ms-note-link-url" className="block text-[10px] font-medium text-[#0B192C] mb-0.5">
+                        URL *
+                      </label>
+                      <input
+                        id="ms-note-link-url"
+                        type="text"
+                        autoFocus
+                        value={noteLinkUrlInput}
+                        onChange={(e) => {
+                          setNoteLinkUrlInput(e.target.value);
+                          setNoteLinkError('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleApplyNoteLink();
+                          }
+                        }}
+                        placeholder="https://main.sci.gov.in/... or doi:10.xxxx/..."
+                        className="w-full px-2 py-1 text-xs border border-[#D8D0C1] bg-white focus:outline-none focus:border-[#0B192C]"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    {editingNoteLinkElRef.current ? (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveNoteLink()}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-[#991B1B] border border-[#E5DFD3] bg-white hover:border-[#991B1B] cursor-pointer"
+                      >
+                        <Unlink size={11} />
+                        <span>Remove Link</span>
+                      </button>
+                    ) : (
+                      <span className="text-[10px] text-[#5B6676]">Opens in a new tab</span>
+                    )}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNoteLinkBarOpen(false);
+                          setNoteLinkError('');
+                          editingNoteLinkElRef.current = null;
+                        }}
+                        className="px-2.5 py-1 text-[11px] border border-[#D8D0C1] bg-white text-[#333D4B] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleApplyNoteLink}
+                        className="px-3 py-1 text-[11px] font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
+                      >
+                        {editingNoteLinkElRef.current ? 'Update Link' : 'Apply Link'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Rich Footnote ContentEditable Area */}
+              <div
+                ref={noteEditorRef}
+                id="ms-note-editor"
+                role="textbox"
+                aria-multiline="true"
+                aria-label="Citation or reference text"
+                contentEditable
+                suppressContentEditableWarning
+                data-placeholder="e.g. See Article 21 of the Constitution of India. Read the full judgment at Supreme Court of India."
+                onInput={() => {
+                  setNoteError('');
+                  const noteEl = noteEditorRef.current;
+                  if (noteEl) savedNoteRangeRef.current = cloneSafeRange(noteEl);
+                  refreshNoteToolbarState();
+                }}
+                onPaste={handleNoteEditorPaste}
+                onKeyDown={handleNoteEditorKeyDown}
+                onKeyUp={() => {
+                  const noteEl = noteEditorRef.current;
+                  if (noteEl) savedNoteRangeRef.current = cloneSafeRange(noteEl);
+                  refreshNoteToolbarState();
+                }}
+                onMouseUp={() => {
+                  const noteEl = noteEditorRef.current;
+                  if (noteEl) savedNoteRangeRef.current = cloneSafeRange(noteEl);
+                  refreshNoteToolbarState();
+                }}
+                onClick={handleNoteEditorClick}
+                className="note-rich-editor min-h-[112px] max-h-[240px] overflow-y-auto px-3 py-2 text-[11pt] leading-[1.45] font-[Times_New_Roman,Times,Georgia,serif] text-[#1a1a1a] bg-[#FAF8F3] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            {/* Active Link Quick Actions Chip */}
+            {noteActiveLink && !noteLinkBarOpen && (
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-[#eff6ff] border border-[#bfdbfe] text-[11px]">
+                <span className="truncate max-w-[240px] text-[#1e3a8a] font-mono">
+                  {noteActiveLink.href}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={sanitizeLinkUrl(noteActiveLink.href) || undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-0.5 text-[#1e3a8a] hover:underline font-medium"
+                  >
+                    <ExternalLink size={11} />
+                    <span>Open</span>
+                  </a>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => openNoteLinkBar(noteActiveLink.el)}
+                    className="text-[#0B192C] hover:underline font-medium cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleRemoveNoteLink(noteActiveLink.el)}
+                    className="text-[#991B1B] hover:underline font-medium cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <p className="text-[11px] text-[#5B6676] mt-1.5">
+              URLs and DOIs (e.g. https://..., www., doi:10.1093/...) are auto-linked. Select text and click <strong>Insert Link</strong> to attach a custom hyperlink.
             </p>
           </div>
+
           <div className="flex items-center justify-between gap-2 pt-1">
             {noteModalEditingId ? (
               <button

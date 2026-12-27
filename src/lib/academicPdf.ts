@@ -21,6 +21,7 @@ import { BRAND, CONTENT_TYPE_LABELS, type ContentType } from './constants';
 import {
   extractDocumentState,
   parseManuscriptNodes,
+  parseNoteInlineNodes,
   sanitizeLinkUrl,
   type ManuscriptNote,
   type RichBlockNode,
@@ -620,11 +621,7 @@ export async function generateManuscriptPdfBytes(
     const labelPrefix = `${note.number}. `;
     const runs: StyledRun[] = [
       { text: labelPrefix, bold: true, sup: true },
-      ...splitPlainTextWithAutoLinks(note.text).map((seg) => ({
-        text: seg.text,
-        href: seg.href,
-        underline: Boolean(seg.href),
-      })),
+      ...flattenInlineNodes(parseNoteInlineNodes(note)),
     ];
     return layoutRunsIntoLines(runs, fonts, FOOTNOTE_SIZE, CONTENT_WIDTH - 4, CHARCOAL, 0);
   };
@@ -1403,11 +1400,7 @@ export async function generateManuscriptPdfBytes(
     for (const en of docState.endnotes) {
       const enRuns: StyledRun[] = [
         { text: `${toRomanLower(en.number)}. `, bold: true, italic: true, sup: true },
-        ...splitPlainTextWithAutoLinks(en.text).map((seg) => ({
-          text: seg.text,
-          href: seg.href,
-          underline: Boolean(seg.href),
-        })),
+        ...flattenInlineNodes(parseNoteInlineNodes(en)),
       ];
       const enLines = layoutRunsIntoLines(enRuns, fonts, FOOTNOTE_SIZE, CONTENT_WIDTH, CHARCOAL);
       drawStyledLines(enLines, {
