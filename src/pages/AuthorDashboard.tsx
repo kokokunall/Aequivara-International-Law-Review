@@ -1074,8 +1074,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
   const handlePlatformOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPlatformPayError('');
-    if (!platformPricing.selectedPackage) {
-      setPlatformPayError('Please select one of our four Platform Assistance packages.');
+    if (!platformPricing.selectionKind || !platformPricing.packageId) {
+      setPlatformPayError('Please select an individual platform service or a combined visibility package.');
       return;
     }
     if (!platformPayConsent) {
@@ -1104,7 +1104,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       fd.append('contactNumber', platformPayPhone.trim());
       fd.append('paperTitle', effectiveTitle);
       fd.append('abstract', effectiveAbstract);
-      fd.append('packageId', platformPricing.selectedPackage.id);
+      fd.append('packageId', platformPricing.packageId);
       fd.append('platforms', JSON.stringify(platformPricing.selectedPlatforms));
       fd.append('expectedAmountInr', String(platformPricing.totalAmountInr));
       fd.append('consentConfirmed', 'true');
@@ -1317,8 +1317,8 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
     e.preventDefault();
     if (!payingSub) return;
     setPayModalError('');
-    if (!modalPayPricing.selectedPackage) {
-      setPayModalError('Please select one of our four Platform Assistance packages before submitting payment.');
+    if (!modalPayPricing.selectionKind || !modalPayPricing.packageId) {
+      setPayModalError('Please select an individual platform service or a combined visibility package before submitting payment.');
       return;
     }
     setPaySaving(true);
@@ -1327,7 +1327,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
       fd.append('paymentReference', payReference);
       fd.append('paymentDate', payDate);
       fd.append('paymentMode', payMode);
-      fd.append('packageId', modalPayPricing.selectedPackage.id);
+      fd.append('packageId', modalPayPricing.packageId);
       fd.append('platforms', JSON.stringify(modalPayPricing.selectedPlatforms));
       fd.append('expectedAmountInr', String(modalPayPricing.totalAmountInr));
       if (payReceipt) fd.append('receipt', payReceipt);
@@ -1620,14 +1620,15 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                     <span>Free Website + Optional Platform Assistance</span>
                   </span>
                   <span className="font-mono text-xs font-semibold text-[#9C7932]">
-                    {platformPricing.selectedPackage
+                    {platformPricing.selectionKind
                       ? formatInr(platformPricing.totalAmountInr)
-                      : 'From ₹699'}
+                      : 'From ₹249'}
                   </span>
                 </div>
                 <p className="text-[11px] text-[#5B6676] leading-relaxed pl-5">
-                  Includes free website publication plus an optional Platform Assistance package
-                  (₹699–₹1,799). Select a package below — pricing updates automatically.
+                  Includes free website publication plus an optional individual platform service
+                  (₹249–₹599) or combined visibility package (₹499–₹1,699). Select below — pricing
+                  updates automatically.
                 </p>
               </label>
             </div>
@@ -2046,7 +2047,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               layout="stacked"
               compactHeader
               eyebrow="Optional Paid Services · Separate From Editorial Review"
-              subtitle="Choose one of our four optional Platform Assistance packages below. All displayed prices are Aequivara’s service and assistance fees."
+              subtitle="Select either an individual platform service (₹249–₹599) or a combined visibility package (₹499–₹1,699). All displayed prices represent Aequivara’s assistance charges."
               showDisclaimer
               showProceedButton={false}
               summaryFootnote="Free Website Publication remains ₹0. No charge for opening Gmail or submitting via the written editor. No hidden fees."
@@ -2084,7 +2085,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                 {title.trim() || 'Not entered yet'}
               </div>
               <div>
-                <strong className="text-[#0B192C]">Selected Assistance Package:</strong>{' '}
+                <strong className="text-[#0B192C]">Selected Assistance Option:</strong>{' '}
                 {platformPricing.packageName || 'None (Free Publication Only)'}
               </div>
               <div>
@@ -2095,10 +2096,12 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               </div>
             </div>
 
-            {platformPricing.selectedPackage && (
+            {platformPricing.selectionKind && platformPricing.packageName && (
               <div className="bg-white border border-[#E5DFD3] p-3.5 space-y-1.5">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-[#9C7932]">
-                  {platformPricing.selectedPackage.name} — Included Platforms ({platformPricing.platformCount})
+                  {platformPricing.selectionKind === 'individual'
+                    ? `Selected Service — ${platformPricing.packageName}`
+                    : `${platformPricing.packageName} — Included Services (${platformPricing.platformCount})`}
                 </div>
                 <ul className="divide-y divide-[#EFECE2]">
                   {platformPricing.selectedPlatforms.map((name) => (
@@ -2111,7 +2114,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
                   ))}
                 </ul>
                 <div className="pt-1.5 border-t border-[#D8D0C1] flex items-center justify-between font-semibold text-[#0B192C]">
-                  <span>Total Assistance Fee</span>
+                  <span>Total Assistance Charge</span>
                   <span className="font-mono tabular-nums">
                     {formatInr(platformPricing.totalAmountInr)}
                   </span>
@@ -2123,7 +2126,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               <span className="text-[11px] text-[#5B6676]">
                 No payment is charged for opening Gmail or submitting a written manuscript.
               </span>
-              {platformPricing.selectedPackage && (
+              {platformPricing.selectionKind && (
                 <button
                   type="button"
                   onClick={handleOpenPlatformPayment}
@@ -3555,7 +3558,7 @@ export function AuthorDashboard({ openSubmitImmediately = false }: { openSubmitI
               compactHeader
               showProceedButton={false}
               showDisclaimer
-              subtitle="Choose one of our four official Platform Assistance packages for this manuscript."
+              subtitle="Choose either an individual platform service or a combined visibility package for this manuscript."
             />
 
             <PaymentCheckoutPanel

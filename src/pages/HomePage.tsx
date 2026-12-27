@@ -868,13 +868,13 @@ export function HomePage() {
               Scholarly Discoverability Across 7 Platforms
             </h2>
             <p className="text-sm sm:text-base text-[#333D4B] leading-relaxed max-w-2xl">
-              After completing your manuscript, authors may optionally choose from four Platform
-              Assistance packages (₹699–₹1,799) covering <strong>SSRN</strong>,{' '}
-              <strong>Google Scholar Discoverability Assistance</strong>, <strong>Zenodo</strong>,{' '}
-              <strong>Academia.edu</strong>, <strong>Scribd</strong>, and{' '}
-              <strong>Figshare</strong>—with{' '}
-              <strong>Crossref – Publisher-Level DOI Registration</strong> coming soon. Strictly
-              separate from editorial peer review.
+              After completing your manuscript, authors may optionally choose either an individual
+              platform service (₹249–₹599) or a combined visibility package (₹499–₹1,699) covering{' '}
+              <strong>SSRN</strong>, <strong>Academia.edu</strong>, <strong>Scribd</strong>,{' '}
+              <strong>Zenodo</strong>, <strong>Figshare</strong>, and{' '}
+              <strong>Google Scholar Discoverability Guidance</strong>—with{' '}
+              <strong>Crossref DOI Registration Assistance</strong> (publisher-level service) coming
+              soon. Strictly separate from editorial peer review.
             </p>
           </div>
           <div className="lg:col-span-4 lg:text-right space-y-2">
@@ -884,7 +884,7 @@ export function HomePage() {
               className="inline-flex items-center gap-2.5 px-6 py-3.5 text-xs sm:text-sm font-semibold tracking-wide bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] editorial-transition cursor-pointer"
             >
               <BookOpen size={16} />
-              <span>Explore Packages</span>
+              <span>Explore Services &amp; Packages</span>
               <ArrowRight size={15} />
             </button>
             <p className="text-xs text-[#5B6676]">

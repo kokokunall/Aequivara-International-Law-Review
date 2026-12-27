@@ -54,20 +54,24 @@ export function PaymentCheckoutPanel({
           <div className="font-semibold text-[#0B192C]">
             {resolved.packageName
               ? `${resolved.packageName} = ₹${amountInr.toLocaleString('en-IN')}`
-              : 'Select a package'}
+              : 'Select a service or package'}
           </div>
           <div className="text-[#5B6676]">
-            {effectiveCount > 0
-              ? `${effectiveCount} included platform${effectiveCount === 1 ? '' : 's'} · service & assistance fee`
-              : 'Optional service & assistance fee'}
+            {resolved.selectionKind === 'individual'
+              ? 'Individual service · assistance charge'
+              : effectiveCount > 0
+                ? `${effectiveCount} included services · assistance charge`
+                : 'Optional assistance charge'}
           </div>
         </div>
       </div>
 
-      {resolved.selectedPackage && (
+      {resolved.packageName && (
         <div className="bg-white border border-[#E5DFD3] p-4 space-y-2 text-xs">
           <div className="text-[11px] font-mono uppercase tracking-wider text-[#9C7932]">
-            {resolved.selectedPackage.name} — Included Platforms ({resolved.platformCount})
+            {resolved.selectionKind === 'individual'
+              ? `Selected Service — ${resolved.packageName}`
+              : `${resolved.packageName} — Included Services (${resolved.platformCount})`}
           </div>
           <ul className="divide-y divide-[#EFECE2]">
             {resolved.selectedPlatforms.map((name) => (
@@ -80,7 +84,11 @@ export function PaymentCheckoutPanel({
             ))}
           </ul>
           <div className="pt-2 border-t border-[#D8D0C1] flex items-center justify-between font-semibold text-[#0B192C]">
-            <span>Total Package Service Fee</span>
+            <span>
+              {resolved.selectionKind === 'individual'
+                ? 'Total Service Assistance Charge'
+                : 'Total Package Assistance Charge'}
+            </span>
             <span className="font-mono text-sm tabular-nums">
               ₹{amountInr.toLocaleString('en-IN')}
             </span>
@@ -156,8 +164,8 @@ export function PaymentCheckoutPanel({
               <span>Bank Transfer (IMPS / NEFT / RTGS) &amp; Confirmation Steps</span>
             </div>
             <p className="leading-relaxed text-[#333D4B]">
-              {resolved.selectedPackage
-                ? `Complete ₹${amountInr.toLocaleString('en-IN')} (${resolved.selectedPackage.name}) via the UPI QR code, direct UPI ID (${BRAND.upiId}), or IMPS/NEFT bank transfer. After paying, enter your 12-digit UTR / UPI Reference Number and upload your screenshot below.`
+              {resolved.packageName
+                ? `Complete ₹${amountInr.toLocaleString('en-IN')} (${resolved.packageName}) via the UPI QR code, direct UPI ID (${BRAND.upiId}), or IMPS/NEFT bank transfer. After paying, enter your 12-digit UTR / UPI Reference Number and upload your screenshot below.`
                 : paymentInstructions ||
                   `Complete ₹${amountInr.toLocaleString('en-IN')} via the UPI QR code, direct UPI ID (${BRAND.upiId}), or IMPS/NEFT bank transfer. After paying, enter your 12-digit UTR / UPI Reference Number and upload your screenshot below.`}
             </p>

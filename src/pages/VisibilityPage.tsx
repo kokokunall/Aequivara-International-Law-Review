@@ -16,6 +16,7 @@ import {
   LEGAL_CATEGORIES,
   PLATFORM_ASSISTANCE_CATALOG,
   PLATFORM_ASSISTANCE_PACKAGES,
+  PLATFORM_INDIVIDUAL_SERVICES,
   VISIBILITY_DISCLAIMER_POINTS,
   type LegalCategory,
   type PlatformPackageId,
@@ -125,8 +126,12 @@ export function VisibilityPage() {
     []
   );
 
-  const minPackagePrice = useMemo(
-    () => Math.min(...PLATFORM_ASSISTANCE_PACKAGES.map((pkg) => pkg.priceInr)),
+  const minServicePrice = useMemo(
+    () =>
+      Math.min(
+        ...PLATFORM_INDIVIDUAL_SERVICES.map((svc) => svc.priceInr),
+        ...PLATFORM_ASSISTANCE_PACKAGES.map((pkg) => pkg.priceInr)
+      ),
     []
   );
 
@@ -142,9 +147,9 @@ export function VisibilityPage() {
 
   useEffect(() => {
     applySeoMetadata({
-      title: 'Platform Assistance Packages — Aequivara International Law Review',
+      title: 'Platform Assistance & Research Visibility — Aequivara International Law Review',
       description:
-        'Explore our four optional Platform Assistance packages (₹699–₹1,799) covering SSRN, Google Scholar Discoverability Assistance, Zenodo, Academia.edu, Scribd, and Figshare, plus Crossref – Publisher-Level DOI Registration (Coming Soon).',
+        'Optional individual platform services (₹249–₹599) and combined visibility packages (₹499–₹1,699) covering SSRN, Academia.edu, Scribd, Zenodo, Figshare, and Google Scholar Discoverability Guidance, plus Crossref DOI Registration Assistance (Coming Soon, publisher-level service).',
       path: '/visibility-assistance',
     });
   }, []);
@@ -169,8 +174,10 @@ export function VisibilityPage() {
   const handleProceedToFinalStep = (e?: React.FormEvent | React.MouseEvent) => {
     e?.preventDefault();
     setError('');
-    if (!pricing.selectedPackage) {
-      setError('Please select one of our four Platform Assistance packages above before proceeding.');
+    if (!pricing.selectionKind || !pricing.packageId) {
+      setError(
+        'Please select either an individual platform service or a combined visibility package above before proceeding.'
+      );
       scrollToPlatforms();
       return;
     }
@@ -249,8 +256,8 @@ export function VisibilityPage() {
       setError('You must confirm author consent and copyright compliance before submitting.');
       return;
     }
-    if (!pricing.selectedPackage) {
-      setError('Select a Platform Assistance package before submitting.');
+    if (!pricing.selectionKind || !pricing.packageId) {
+      setError('Select an individual service or a combined visibility package before submitting.');
       return;
     }
 
@@ -287,7 +294,7 @@ export function VisibilityPage() {
       fd.append('contactNumber', contactNumber);
       fd.append('paperTitle', paperTitle);
       fd.append('abstract', abstract);
-      fd.append('packageId', pricing.selectedPackage.id);
+      fd.append('packageId', pricing.packageId);
       fd.append('platforms', JSON.stringify(pricing.selectedPlatforms));
       fd.append('expectedAmountInr', String(pricing.totalAmountInr));
       fd.append('consentConfirmed', 'true');
@@ -352,9 +359,10 @@ export function VisibilityPage() {
               Expand Your Research Visibility
             </h1>
             <p className="text-base sm:text-lg text-[#E2E8F0] max-w-3xl leading-relaxed">
-              Choose one of four clear assistance packages covering our six active academic
-              platforms—plus upcoming Crossref publisher-level DOI registration. Website
-              publication on {BRAND.fullName} itself remains 100% free (₹0).
+              Choose either an individual platform service (₹249–₹599) or one of four combined
+              visibility packages (₹499–₹1,699) across our six active platforms—plus upcoming
+              Crossref DOI Registration Assistance (publisher-level service). Website publication on{' '}
+              {BRAND.fullName} remains 100% free (₹0).
             </p>
             <div className="pt-2 flex flex-wrap items-center gap-4">
               <button
@@ -362,7 +370,7 @@ export function VisibilityPage() {
                 onClick={scrollToPlatforms}
                 className="px-6 py-3.5 text-sm font-semibold tracking-wide bg-[#C8A45D] text-[#0B192C] hover:bg-[#D7B877] transition-colors cursor-pointer"
               >
-                Choose Your Package
+                Choose Service or Package
               </button>
               <span className="text-xs text-[#CBD5E1]">
                 Strictly optional · Separate from {BRAND.abbreviation} peer review
@@ -372,15 +380,14 @@ export function VisibilityPage() {
 
           <div className="lg:col-span-4 bg-[#07111F] border border-[#C8A45D]/50 p-6 space-y-3">
             <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#C8A45D]">
-              Service &amp; Assistance Packages
+              Individual Services &amp; Packages
             </p>
             <div className="flex items-baseline gap-2 font-serif text-5xl font-semibold text-[#FAF8F3] tabular-nums">
-              <span>From {formatInr(minPackagePrice)}</span>
+              <span>From {formatInr(minServicePrice)}</span>
             </div>
             <p className="text-xs text-[#CBD5E1] leading-relaxed">
-              {PLATFORM_ASSISTANCE_PACKAGES.length} packages covering {activeCatalogCount} active
-              platforms ({PLATFORM_ASSISTANCE_CATALOG.length} listed, with Crossref Coming Soon).
-              Current selection:{' '}
+              {activeCatalogCount} individual services · {PLATFORM_ASSISTANCE_PACKAGES.length}{' '}
+              combined packages · Crossref Coming Soon (publisher-level). Current selection:{' '}
               <strong className="text-[#E8D9B5]">
                 {pricing.packageName
                   ? `${pricing.packageName} (${formatInr(pricing.totalAmountInr)})`
@@ -591,19 +598,19 @@ export function VisibilityPage() {
                 </div>
               )}
 
-              {/* Compact Selected Package Summary Bar */}
+              {/* Compact Selected Service / Package Summary Bar */}
               <div className="p-4 sm:p-5 bg-[#FAF8F3] border border-[#E5DFD3] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1 min-w-0">
                   <div className="text-xs font-mono uppercase tracking-wider text-[#9C7932]">
-                    {pricing.packageName || 'No Package Selected'} · Total Payable:{' '}
+                    {pricing.packageName || 'No Service or Package Selected'} · Total Payable:{' '}
                     <span className="font-semibold text-[#0B192C] tabular-nums">
                       {formatInr(pricing.totalAmountInr)}
                     </span>
                   </div>
-                  {!pricing.selectedPackage ? (
+                  {!pricing.selectionKind ? (
                     <p className="text-xs text-[#5B6676]">
-                      No package selected yet. Please choose one of the four official packages above
-                      before continuing to payment.
+                      No option selected yet. Please choose either an individual platform service or
+                      a combined visibility package above before continuing to payment.
                     </p>
                   ) : (
                     <p className="text-xs text-[#333D4B] leading-relaxed">
@@ -616,7 +623,7 @@ export function VisibilityPage() {
                   onClick={scrollToPlatforms}
                   className="px-3.5 py-2 text-xs font-medium border border-[#0B192C]/30 text-[#0B192C] bg-white hover:border-[#0B192C] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Change Package
+                  Change Selection
                 </button>
               </div>
 
@@ -866,10 +873,10 @@ export function VisibilityPage() {
                   permission for assisted submission where applicable, understand that{' '}
                   <strong>{formatInr(pricing.totalAmountInr)}</strong>{' '}
                   {pricing.packageName ? `(${pricing.packageName})` : ''} represents{' '}
-                  {BRAND.shortName}’s optional service and assistance fee (not official or mandatory
-                  third-party platform fees), and acknowledge that repository submission is not
-                  peer-reviewed journal publication and Google Scholar indexing or acceptance cannot
-                  be guaranteed.
+                  {BRAND.shortName}’s assistance charge (not official or mandatory third-party
+                  platform fees), will follow each platform’s policies, and acknowledge that
+                  repository submission is not peer-reviewed journal publication and publication,
+                  acceptance, indexing, or Google Scholar listing cannot be guaranteed.
                 </span>
               </label>
 

@@ -906,13 +906,13 @@ app.post(
       !contactNumber?.trim() ||
       !paperTitle?.trim() ||
       !abstract?.trim() ||
-      !pricing.selectedPackage ||
+      !pricing.selectionKind ||
       !validConsent ||
       !paymentReference?.trim()
     ) {
       res.status(400).json({
         error:
-          'Please complete all required fields, select one of our four official Platform Assistance packages, confirm author consent, and provide your payment confirmation reference.',
+          'Please complete all required fields, select an individual platform service or a combined visibility package, confirm author consent, and provide your payment confirmation reference.',
       });
       return;
     }
@@ -976,6 +976,9 @@ app.post(
 
     const includedSummary = pricing.selectedPlatforms.join(', ');
 
+    const selectionLabel =
+      pricing.selectionKind === 'individual' ? 'Selected Service' : 'Selected Package';
+
     const emailLines = [
       `Dear ${authorName.trim()},`,
       `We have received your optional Platform Assistance request for ${pricing.packageName} (₹${pricing.totalAmountInr}) from ${BRAND.publisher}.`,
@@ -983,11 +986,11 @@ app.post(
       ...(cleanManuscriptId ? [`Manuscript Tracking ID: ${cleanManuscriptId}`] : []),
       `Research Paper Title: ${paperTitle.trim()}`,
       `Submission Mode: ${cleanManuscriptContent && !paperFile ? 'Manuscript Written (Direct Editor)' : paperFile ? 'Uploaded Document' : 'Standard Request'}`,
-      `Selected Package: ${pricing.packageName}`,
-      `Included Platforms (${pricing.platformCount}): ${includedSummary}`,
-      `Total Package Service Fee: ₹${pricing.totalAmountInr}`,
+      `${selectionLabel}: ${pricing.packageName}`,
+      `Included Services (${pricing.platformCount}): ${includedSummary}`,
+      `Total Assistance Charge: ₹${pricing.totalAmountInr}`,
       `Payment Reference Provided: ${paymentReference.trim()}`,
-      "All displayed prices represent Aequivara's optional service and assistance fees, not official or mandatory third-party platform fees. Repository submission does not mean peer-reviewed journal publication. External platforms may apply their own eligibility, screening, moderation, and copyright rules, and publication, acceptance, indexing, and visibility are not guaranteed. Google Scholar assistance is guidance, not guaranteed indexing. Crossref – Publisher-Level DOI Registration is Coming Soon and is not included in any paid package.",
+      "All displayed prices represent Aequivara's assistance charges, not official or mandatory third-party platform fees. Repository submission does not mean peer-reviewed journal publication. All submissions must follow the respective platform's policies, and publication, acceptance, indexing, or Google Scholar listing are not guaranteed. Google Scholar Discoverability Guidance is guidance only, not guaranteed indexing. Crossref DOI Registration Assistance is a publisher-level service (not an individual author upload service), listed strictly as Coming Soon and not included in any paid package.",
     ];
 
     await sendJournalEmail({
@@ -2525,9 +2528,10 @@ app.post(
         res.status(400).json({ error: pricing.error });
         return;
       }
-      if (!pricing.selectedPackage) {
+      if (!pricing.selectionKind) {
         res.status(400).json({
-          error: 'Please select one of our four official Platform Assistance packages before confirming payment.',
+          error:
+            'Please select an individual platform service or a combined visibility package before confirming payment.',
         });
         return;
       }

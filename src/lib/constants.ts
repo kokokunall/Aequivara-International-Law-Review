@@ -46,14 +46,37 @@ export interface PlatformAssistanceItem extends AcademicPlatformItem {
   comingSoonLabel?: string;
 }
 
-export type PlatformPackageId =
+export type PlatformIndividualServiceId =
+  | 'service-ssrn'
+  | 'service-academia'
+  | 'service-scribd'
+  | 'service-zenodo'
+  | 'service-figshare'
+  | 'service-google-scholar';
+
+export type CombinedPackageId =
   | 'academic-sharing'
   | 'research-repository'
-  | 'legal-research-submission'
+  | 'research-submission'
   | 'complete-research-visibility';
 
+export type PlatformPackageId = PlatformIndividualServiceId | CombinedPackageId;
+
+export interface PlatformIndividualService {
+  id: PlatformIndividualServiceId;
+  platformName: string;
+  name: string;
+  priceInr: number;
+  sublabel: string;
+  description: string;
+  url: string;
+  accentHex: string;
+  bgTint: string;
+  disclaimerNote?: string;
+}
+
 export interface PlatformAssistancePackage {
-  id: PlatformPackageId;
+  id: CombinedPackageId;
   code: string;
   name: string;
   priceInr: number;
@@ -64,21 +87,98 @@ export interface PlatformAssistancePackage {
 }
 
 export const GOOGLE_SCHOLAR_ASSISTANCE = {
-  title: 'Google Scholar Discoverability Assistance',
+  title: 'Google Scholar Discoverability Guidance',
   intro: 'Google Scholar is not a direct paper-upload or paid indexing service.',
   points: [
-    'Checking whether the paper and website meet Google Scholar inclusion guidelines.',
-    'Preparing appropriate metadata and publication information.',
-    'Guiding the author on discoverability and indexing eligibility.',
+    'Reviewing whether your paper and publication page meet Google Scholar inclusion guidelines.',
+    'Preparing accurate bibliographic metadata and publication information.',
+    'Providing practical discoverability guidance aligned with Google Scholar’s technical criteria.',
   ],
   disclaimer:
-    'Google Scholar indexing is automated and controlled by Google. Aequivara never guarantees Google Scholar indexing or promises manual listing.',
+    'This service is strictly discoverability guidance — not guaranteed indexing. Google Scholar indexing is automated and controlled entirely by Google, and Aequivara never guarantees Google Scholar listing or inclusion.',
 } as const;
+
+export const PLATFORM_INDIVIDUAL_SERVICES: PlatformIndividualService[] = [
+  {
+    id: 'service-ssrn',
+    platformName: 'SSRN',
+    name: 'SSRN Submission Assistance',
+    priceInr: 599,
+    sublabel: 'Social Science Research Network',
+    description:
+      'Author profile completion, abstract and citation formatting, and guided SSRN repository submission assistance.',
+    url: 'https://www.ssrn.com/',
+    accentHex: '#124191',
+    bgTint: '#F3F6FB',
+  },
+  {
+    id: 'service-academia',
+    platformName: 'Academia.edu',
+    name: 'Academia.edu Upload Assistance',
+    priceInr: 299,
+    sublabel: 'Scholarly Network',
+    description:
+      'Profile setup, metadata formatting (title, abstract, keywords), and guided paper upload assistance.',
+    url: 'https://www.academia.edu/',
+    accentHex: '#222222',
+    bgTint: '#F7F7F5',
+  },
+  {
+    id: 'service-scribd',
+    platformName: 'Scribd',
+    name: 'Scribd Upload Assistance',
+    priceInr: 249,
+    sublabel: 'Digital Document Library',
+    description:
+      'Document formatting, searchable metadata tagging, and guided upload assistance.',
+    url: 'https://www.scribd.com/',
+    accentHex: '#1E7B85',
+    bgTint: '#F2F9FA',
+  },
+  {
+    id: 'service-zenodo',
+    platformName: 'Zenodo',
+    name: 'Zenodo Repository Assistance',
+    priceInr: 399,
+    sublabel: 'Open Research Repository',
+    description:
+      'Open-access repository deposit guidance, structured bibliographic metadata, and citation record setup.',
+    url: 'https://zenodo.org/',
+    accentHex: '#024788',
+    bgTint: '#F2F7FC',
+  },
+  {
+    id: 'service-figshare',
+    platformName: 'Figshare',
+    name: 'Figshare Repository Assistance',
+    priceInr: 399,
+    sublabel: 'Open Research Repository',
+    description:
+      'Research repository metadata structuring, citation preparation, and guided deposit assistance.',
+    url: 'https://figshare.com/',
+    accentHex: '#B61D4C',
+    bgTint: '#FCF3F6',
+  },
+  {
+    id: 'service-google-scholar',
+    platformName: 'Google Scholar',
+    name: 'Google Scholar Discoverability Guidance',
+    priceInr: 249,
+    sublabel: 'Discoverability Guidance Only',
+    description:
+      'Eligibility checks, metadata preparation, and discoverability guidance — not direct paper upload or guaranteed indexing.',
+    disclaimerNote: 'Discoverability guidance only — Google Scholar indexing is never guaranteed.',
+    url: 'https://scholar.google.com/',
+    accentHex: '#1A73E8',
+    bgTint: '#F4F8FE',
+  },
+];
 
 export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
   {
     id: 1,
     name: 'SSRN',
+    displayName: 'SSRN Submission Assistance',
     wordmark: 'SSRN',
     sublabel: 'Social Science Research Network',
     description:
@@ -90,13 +190,13 @@ export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
   {
     id: 2,
     name: 'Google Scholar',
-    displayName: 'Google Scholar Discoverability Assistance',
+    displayName: 'Google Scholar Discoverability Guidance',
     wordmark: 'Google Scholar',
     sublabel: 'Discoverability & Eligibility Guidance',
     description:
-      'Not a direct upload or paid indexing service. Covers checking inclusion guidelines, preparing metadata and publication details, and guiding discoverability eligibility.',
+      'Not a direct upload or paid indexing service. Covers checking inclusion guidelines, preparing metadata and publication details, and discoverability guidance.',
     disclaimerNote:
-      'Never guarantees Google Scholar indexing or promises manual listing.',
+      'Discoverability guidance only — never guarantees Google Scholar indexing or manual listing.',
     accentHex: '#1A73E8',
     bgTint: '#F4F8FE',
     url: 'https://scholar.google.com/',
@@ -104,6 +204,7 @@ export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
   {
     id: 3,
     name: 'Zenodo',
+    displayName: 'Zenodo Repository Assistance',
     wordmark: 'zenodo',
     sublabel: 'Open Research Repository',
     description:
@@ -115,6 +216,7 @@ export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
   {
     id: 4,
     name: 'Academia.edu',
+    displayName: 'Academia.edu Upload Assistance',
     wordmark: 'ACADEMIA',
     sublabel: 'Scholarly Network',
     description:
@@ -127,6 +229,7 @@ export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
   {
     id: 5,
     name: 'Scribd',
+    displayName: 'Scribd Upload Assistance',
     wordmark: 'SCRIBD',
     sublabel: 'Digital Document Library',
     description:
@@ -139,6 +242,7 @@ export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
   {
     id: 6,
     name: 'Figshare',
+    displayName: 'Figshare Repository Assistance',
     wordmark: 'figshare',
     sublabel: 'Open Research Repository',
     description:
@@ -150,13 +254,13 @@ export const PLATFORM_ASSISTANCE_CATALOG: PlatformAssistanceItem[] = [
   {
     id: 7,
     name: 'Crossref',
-    displayName: 'Crossref – Publisher-Level DOI Registration',
+    displayName: 'Crossref DOI Registration Assistance',
     wordmark: 'Crossref',
-    sublabel: 'Publisher-Level DOI Registration',
+    sublabel: 'Publisher-Level Service',
     description:
-      'Publisher-level DOI registration and scholarly metadata services. This service will be enabled only after Aequivara obtains Crossref membership and completes its DOI registration setup.',
+      'Crossref DOI Registration Assistance is a publisher-level service, not an individual author upload service. It will be enabled only after Aequivara obtains Crossref membership and completes its DOI registration setup.',
     disclaimerNote:
-      'Not included in any paid package. No price is assigned yet. Aequivara is not currently a Crossref member.',
+      'Publisher-level service — not an individual author upload service. Not included in any paid package and no price is assigned yet. Aequivara is not currently a Crossref member.',
     comingSoon: true,
     comingSoonLabel: 'Coming Soon',
     accentHex: '#3EB1C8',
@@ -170,47 +274,47 @@ export const PLATFORM_ASSISTANCE_PACKAGES: PlatformAssistancePackage[] = [
     id: 'academic-sharing',
     code: 'Package 1',
     name: 'Academic Sharing Package',
-    priceInr: 699,
+    priceInr: 499,
     description:
-      'Profile preparation, metadata formatting, and guided sharing assistance on Academia.edu and Scribd.',
+      'Profile preparation, metadata formatting, and guided upload assistance on Academia.edu and Scribd.',
     platforms: ['Academia.edu', 'Scribd'],
   },
   {
     id: 'research-repository',
     code: 'Package 2',
     name: 'Research Repository Package',
-    priceInr: 999,
+    priceInr: 699,
     description:
       'Structured bibliographic metadata and guided deposit assistance across open research repositories Zenodo and Figshare.',
     platforms: ['Zenodo', 'Figshare'],
   },
   {
-    id: 'legal-research-submission',
+    id: 'research-submission',
     code: 'Package 3',
-    name: 'Legal Research Submission Package',
-    priceInr: 1299,
+    name: 'Research Submission Package',
+    priceInr: 1099,
     description:
-      'Guided submission and repository preparation tailored for legal scholarship across SSRN, Zenodo, and Figshare.',
+      'Guided submission and repository preparation across SSRN, Zenodo, and Figshare.',
     platforms: ['SSRN', 'Zenodo', 'Figshare'],
   },
   {
     id: 'complete-research-visibility',
     code: 'Package 4',
     name: 'Complete Research Visibility Package',
-    priceInr: 1799,
+    priceInr: 1699,
     description:
-      'Complete assistance across all six active platforms, including Google Scholar Discoverability Assistance.',
+      'All six active services bundled together, including Google Scholar Discoverability Guidance.',
     platforms: [
       'SSRN',
-      'Google Scholar Discoverability Assistance',
-      'Zenodo',
       'Academia.edu',
       'Scribd',
+      'Zenodo',
       'Figshare',
+      'Google Scholar Discoverability Guidance',
     ],
     recommended: true,
     googleScholarNote:
-      'Google Scholar Discoverability Assistance is guidance on guidelines, metadata, and eligibility — not direct upload or guaranteed indexing.',
+      'Google Scholar Discoverability Guidance covers eligibility guidelines and metadata — not direct upload or guaranteed indexing.',
   },
 ];
 
@@ -327,17 +431,17 @@ export const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
 };
 
 export const VISIBILITY_DISCLAIMER_POINTS = [
-  'All displayed prices are Aequivara’s optional service and assistance fees, not official or mandatory third-party platform fees. There are no hidden fees.',
+  'All displayed prices represent Aequivara’s assistance charges — not official or mandatory third-party platform fees. There are no hidden fees.',
   'Repository submission does not mean peer-reviewed journal publication.',
-  'External platforms may apply their own eligibility, screening, moderation, and copyright rules.',
-  'Publication, acceptance, indexing, and visibility are not guaranteed.',
+  'All submissions must follow the respective platform’s policies, eligibility rules, screening, moderation, and copyright requirements.',
+  'Publication, acceptance, indexing, and Google Scholar listing are not guaranteed.',
   'Authors must provide accurate details and grant permission before their papers are submitted on their behalf.',
-  'Google Scholar assistance is guidance on guidelines, metadata, and discoverability eligibility — never guaranteed indexing or manual listing.',
-  'Crossref – Publisher-Level DOI Registration is listed strictly as Coming Soon and is not included in any paid package; Aequivara is not currently a Crossref member.',
+  'Google Scholar Discoverability Guidance is strictly guidance on guidelines, metadata, and eligibility — not guaranteed indexing or manual listing.',
+  'Crossref DOI Registration Assistance is a publisher-level service (not an individual author upload service), listed strictly as Coming Soon and not included in any paid package.',
 ] as const;
 
 export const VISIBILITY_DISCLAIMER =
-  "All displayed prices represent Aequivara's service and assistance fees, not official or mandatory third-party platform fees. Repository submission does not mean peer-reviewed journal publication. External platforms may apply their own eligibility, screening, moderation, and copyright rules, and publication, acceptance, indexing, and visibility are not guaranteed. Authors must provide accurate details and grant permission before their papers are submitted on their behalf. Google Scholar assistance is guidance, not guaranteed indexing. Crossref – Publisher-Level DOI Registration is Coming Soon and is not included in any paid package; Aequivara is not currently a Crossref member.";
+  "All displayed prices represent Aequivara's assistance charges, not official or mandatory third-party platform fees. Repository submission does not mean peer-reviewed journal publication. All submissions must follow the respective platform's policies, and publication, acceptance, indexing, or Google Scholar listing are not guaranteed. Authors must provide accurate details and grant permission before their papers are submitted on their behalf. Google Scholar Discoverability Guidance is guidance only, not guaranteed indexing. Crossref DOI Registration Assistance is a publisher-level service (not an individual author upload service), listed strictly as Coming Soon and not included in any paid package.";
 
 export const DEFAULT_NOTIFICATION_PREFS = {
   new_registration: false,

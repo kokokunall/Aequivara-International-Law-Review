@@ -112,7 +112,7 @@ const STATIC_FALLBACK_BOOTSTRAP: PublicBootstrapData = {
     callForPapersSummary:
       'Aequivara International Law Review invites original, unpublished research papers, case commentaries, legislative analyses, and legal articles from scholars, practitioners, and students of law across all fifteen core domains of legal research.',
     paymentInstructions:
-      'Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional Platform Assistance packages (Academic Sharing ₹699, Research Repository ₹999, Legal Research Submission ₹1,299, or Complete Research Visibility ₹1,799), scan the official UPI QR Code, pay directly to UPI ID kunalgameing20050830@oksbi, or transfer via Bank IMPS/NEFT and submit your UTR payment reference.',
+      'Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional Platform Assistance, choose an individual service (SSRN ₹599, Academia.edu ₹299, Scribd ₹249, Zenodo ₹399, Figshare ₹399, Google Scholar Discoverability Guidance ₹249) or a combined package (Academic Sharing ₹499, Research Repository ₹699, Research Submission ₹1,099, Complete Research Visibility ₹1,699). Scan the official UPI QR Code, pay directly to UPI ID kunalgameing20050830@oksbi, or transfer via Bank IMPS/NEFT and submit your UTR payment reference.',
   },
   issues: [
     {

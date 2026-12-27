@@ -312,7 +312,7 @@ function seedInitialDefaults(): void {
     call_for_papers_summary:
       'Aequivara International Law Review invites original, unpublished research papers, case commentaries, legislative analyses, and legal articles from scholars, practitioners, and students of law across all fifteen core domains of legal research.',
     payment_instructions:
-      `Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional Platform Assistance packages (Academic Sharing ₹699, Research Repository ₹999, Legal Research Submission ₹1,299, or Complete Research Visibility ₹1,799), pay directly by scanning the UPI QR code, tapping "Pay via UPI App" (UPI ID: kunalgameing20050830@oksbi), or via Bank Transfer (IMPS/NEFT — email ${resolvedEditorialEmail} for bank account/IFSC if needed), then enter your UTR / Transaction Reference below.`,
+      `Website publication on Aequivara International Law Review is 100% FREE (₹0). For optional Platform Assistance, choose an individual service (SSRN ₹599, Academia.edu ₹299, Scribd ₹249, Zenodo ₹399, Figshare ₹399, Google Scholar Discoverability Guidance ₹249) or a combined package (Academic Sharing ₹499, Research Repository ₹699, Research Submission ₹1,099, Complete Research Visibility ₹1,699). Pay directly by scanning the UPI QR code, tapping "Pay via UPI App" (UPI ID: kunalgameing20050830@oksbi), or via Bank Transfer (IMPS/NEFT — email ${resolvedEditorialEmail} for bank account/IFSC if needed), then enter your UTR / Transaction Reference below.`,
     notification_prefs_json: JSON.stringify(DEFAULT_NOTIFICATION_PREFS),
   };
 
@@ -339,7 +339,7 @@ function seedInitialDefaults(): void {
   ).run(defaultSettings.call_for_papers_summary);
 
   db.prepare(
-    `UPDATE site_settings SET value = ? WHERE key = 'payment_instructions' AND (value LIKE '%for the optional ₹399 External Platform Visibility Assistance service%' OR value LIKE '%₹399 per every 7%' OR value LIKE '%JurisNova Law Review%' OR LOWER(value) LIKE '%kunal2005singhh@gmail.com%')`
+    `UPDATE site_settings SET value = ? WHERE key = 'payment_instructions' AND (value LIKE '%for the optional ₹399 External Platform Visibility Assistance service%' OR value LIKE '%₹399 per every 7%' OR value LIKE '%JurisNova Law Review%' OR LOWER(value) LIKE '%kunal2005singhh@gmail.com%' OR value LIKE '%Academic Sharing ₹699%' OR value LIKE '%Complete Research Visibility ₹1,799%')`
   ).run(defaultSettings.payment_instructions);
 
   // Sync notification preferences so only editorial applications & manuscript submissions notify Founder

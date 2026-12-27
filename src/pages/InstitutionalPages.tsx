@@ -687,7 +687,8 @@ export function AuthorGuidelinesPage() {
           <p className="text-sm">
             Website publication on {BRAND.fullName} is <strong>100% Free (₹0)</strong> for accepted
             Research Papers, Legal Articles, and Daily Legal Blogs. Authors may optionally choose
-            one of our four Platform Assistance packages (₹699–₹1,799) separately.
+            either an individual platform service (₹249–₹599) or a combined visibility package
+            (₹499–₹1,699) separately.
           </p>
         </section>
 
@@ -780,8 +781,8 @@ export function PolicyDocumentPage({
           body: `Submitting, peer-reviewing, and publishing accepted Research Papers, Legal Articles, and Daily Legal Blogs directly on the ${BRAND.fullName} (${BRAND.abbreviation}) website is 100% FREE (₹0). Every published work receives an official article webpage, professionally formatted Journal PDF, academic citations, and a publication certificate at zero fee.`,
         },
         {
-          heading: '2. Optional Platform Assistance Packages (₹699 – ₹1,799)',
-          body: `While website publication is free, external platform preparation and repository assistance is an optional paid service provided by ${BRAND.publisher} through four packages: Academic Sharing Package (₹699 — Academia.edu, Scribd), Research Repository Package (₹999 — Zenodo, Figshare), Legal Research Submission Package (₹1,299 — SSRN, Zenodo, Figshare), and Complete Research Visibility Package (₹1,799, Recommended — SSRN, Google Scholar Discoverability Assistance, Zenodo, Academia.edu, Scribd, Figshare). Crossref – Publisher-Level DOI Registration is listed separately as Coming Soon and is not included in any paid package. All prices are Aequivara's service and assistance fees, not official or mandatory platform fees. Authors can pay directly via UPI QR Code, UPI App (${BRAND.upiId}), or Bank Transfer (IMPS/NEFT) and submit their UTR/payment proof for verification.`,
+          heading: '2. Optional Platform Assistance Services & Packages (₹249 – ₹1,699)',
+          body: `While website publication is free, external platform assistance is an optional paid service provided by ${BRAND.publisher}. Individual Platform Services: SSRN Submission Assistance (₹599), Academia.edu Upload Assistance (₹299), Scribd Upload Assistance (₹249), Zenodo Repository Assistance (₹399), Figshare Repository Assistance (₹399), and Google Scholar Discoverability Guidance (₹249 — guidance only, not guaranteed indexing). Combined Visibility Packages: Academic Sharing Package (₹499 — Academia.edu + Scribd), Research Repository Package (₹699 — Zenodo + Figshare), Research Submission Package (₹1,099 — SSRN + Zenodo + Figshare), and Complete Research Visibility Package (₹1,699, Recommended — all six services). Crossref DOI Registration Assistance is a publisher-level service (not an individual author upload service) listed strictly as Coming Soon and is not included in any paid package. All prices represent Aequivara's assistance charges, not official platform fees, and do not guarantee publication, acceptance, indexing, or Google Scholar listing. Authors can pay directly via UPI QR Code, UPI App (${BRAND.upiId}), or Bank Transfer (IMPS/NEFT) and submit their UTR/payment proof for verification.`,
         },
         {
           heading: '3. Strict Editorial Independence — No Payment for Acceptance',
@@ -900,7 +901,7 @@ export function PolicyDocumentPage({
               onClick={() => navigate('/visibility-assistance')}
               className="px-5 py-2.5 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] cursor-pointer"
             >
-              View Optional Platform Assistance Packages (From ₹699)
+              View Platform Assistance Services &amp; Packages (From ₹249)
             </button>
           </div>
         )}
