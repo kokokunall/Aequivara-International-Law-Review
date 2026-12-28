@@ -195,7 +195,16 @@ export function BlogsPage() {
                     </span>
                   </div>
                   <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0B192C] leading-[1.15] group-hover:text-[#8C6D2E] transition-colors">
-                    {featured.title}
+                    <a
+                      href={buildBlogPublicPath(featured.slug)}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        navigate(buildBlogPublicPath(featured.slug));
+                      }}
+                    >
+                      {featured.title}
+                    </a>
                   </h2>
                   {featured.subtitle && (
                     <p className="font-serif italic text-lg text-[#526071]">{featured.subtitle}</p>
@@ -250,7 +259,16 @@ export function BlogsPage() {
                           <span>{post.readingTimeMinutes} min read</span>
                         </div>
                         <h3 className="font-serif text-xl font-semibold text-[#0B192C] leading-snug group-hover:text-[#8C6D2E] transition-colors">
-                          {post.title}
+                          <a
+                            href={buildBlogPublicPath(post.slug)}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              navigate(buildBlogPublicPath(post.slug));
+                            }}
+                          >
+                            {post.title}
+                          </a>
                         </h3>
                         <p className="text-xs text-[#333D4B] leading-relaxed line-clamp-3">
                           {post.intro}

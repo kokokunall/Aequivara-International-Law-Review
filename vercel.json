@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/article-meta.js": {
+      "includeFiles": "dist/index.html"
+    }
+  },
   "headers": [
     {
       "source": "/sitemap.xml",
@@ -55,6 +60,102 @@
     {
       "source": "/legal-news/:slug",
       "destination": "/api/article-meta?type=news&slug=:slug"
+    },
+    {
+      "source": "/current-issue",
+      "destination": "/current-issue/index.html"
+    },
+    {
+      "source": "/research",
+      "destination": "/research/index.html"
+    },
+    {
+      "source": "/archive",
+      "destination": "/archive/index.html"
+    },
+    {
+      "source": "/articles",
+      "destination": "/articles/index.html"
+    },
+    {
+      "source": "/daily-blogs",
+      "destination": "/daily-blogs/index.html"
+    },
+    {
+      "source": "/legal-news",
+      "destination": "/legal-news/index.html"
+    },
+    {
+      "source": "/previous-issues",
+      "destination": "/previous-issues/index.html"
+    },
+    {
+      "source": "/about",
+      "destination": "/about/index.html"
+    },
+    {
+      "source": "/aims-and-scope",
+      "destination": "/aims-and-scope/index.html"
+    },
+    {
+      "source": "/editorial-board",
+      "destination": "/editorial-board/index.html"
+    },
+    {
+      "source": "/author-guidelines",
+      "destination": "/author-guidelines/index.html"
+    },
+    {
+      "source": "/apply-editor",
+      "destination": "/apply-editor/index.html"
+    },
+    {
+      "source": "/visibility-assistance",
+      "destination": "/visibility-assistance/index.html"
+    },
+    {
+      "source": "/publication-charges",
+      "destination": "/publication-charges/index.html"
+    },
+    {
+      "source": "/founder",
+      "destination": "/founder/index.html"
+    },
+    {
+      "source": "/contact",
+      "destination": "/contact/index.html"
+    },
+    {
+      "source": "/internships",
+      "destination": "/internships/index.html"
+    },
+    {
+      "source": "/peer-review-policy",
+      "destination": "/peer-review-policy/index.html"
+    },
+    {
+      "source": "/publication-ethics",
+      "destination": "/publication-ethics/index.html"
+    },
+    {
+      "source": "/plagiarism-policy",
+      "destination": "/plagiarism-policy/index.html"
+    },
+    {
+      "source": "/copyright-policy",
+      "destination": "/copyright-policy/index.html"
+    },
+    {
+      "source": "/retraction-policy",
+      "destination": "/retraction-policy/index.html"
+    },
+    {
+      "source": "/privacy-policy",
+      "destination": "/privacy-policy/index.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/terms/index.html"
     },
     {
       "source": "/((?!api/|sitemap\\.xml$|robots\\.txt$|google98c0fae0398c66e4\\.html$|assets/|.*\\.(?:png|jpe?g|svg|ico|webp|gif|woff2?|ttf|eot|css|js|mjs|json|txt|xml|pdf)$).*)",

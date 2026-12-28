@@ -76,13 +76,16 @@ export function HomePage() {
                   <span>Submit Your Research</span>
                   <ArrowRight size={16} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => navigate('/current-issue')}
+                <a
+                  href="/current-issue"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/current-issue');
+                  }}
                   className="inline-flex items-center gap-2.5 px-6 py-3.5 text-xs sm:text-sm font-semibold tracking-wide border border-[#E8D9B5]/55 text-[#FAF8F3] hover:bg-white/10 editorial-transition whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>Explore Current Issue</span>
-                </button>
+                </a>
               </div>
 
               <div className="pt-4 border-t border-white/15 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-6 gap-y-1.5 text-xs text-[#CBD5E1]">
@@ -103,14 +106,17 @@ export function HomePage() {
                     <span className="font-mono uppercase tracking-wider text-[#94A3B8]">
                       Current Edition · Open Submissions
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => navigate('/current-issue')}
+                    <a
+                      href="/current-issue"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('/current-issue');
+                      }}
                       className="inline-flex items-center gap-1.5 font-medium text-[#E8D9B5] hover:text-[#FAF8F3] underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <span>Open Issue</span>
                       <ArrowRight size={13} />
-                    </button>
+                    </a>
                   </div>
                 </div>
               )}
@@ -160,13 +166,16 @@ export function HomePage() {
                 From Submission to Open-Access Publication
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('/author-guidelines')}
+            <a
+              href="/author-guidelines"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/author-guidelines');
+              }}
               className="text-xs font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] whitespace-nowrap shrink-0 cursor-pointer"
             >
               Author &amp; Formatting Manual →
-            </button>
+            </a>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E4DDD0] pt-8">
@@ -201,13 +210,16 @@ export function HomePage() {
                 Every submission is anonymized and reviewed by the editorial board for doctrinal
                 rigor, originality, and OSCOLA or Bluebook citation precision.
               </p>
-              <button
-                type="button"
-                onClick={() => navigate('/peer-review-policy')}
+              <a
+                href="/peer-review-policy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/peer-review-policy');
+                }}
                 className="text-xs font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
               >
                 Peer Review Policy
-              </button>
+              </a>
             </div>
 
             <div className="pt-6 md:pt-0 md:pl-8 space-y-2.5">
@@ -221,13 +233,16 @@ export function HomePage() {
                 Accepted works publish free on {BRAND.fullName} with a permanent citable page,
                 typeset PDF edition, and official publication certificate.
               </p>
-              <button
-                type="button"
-                onClick={() => navigate('/publication-charges')}
+              <a
+                href="/publication-charges"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/publication-charges');
+                }}
                 className="text-xs font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
               >
                 Publication Fee Policy
-              </button>
+              </a>
             </div>
           </div>
         </div>
@@ -247,20 +262,26 @@ export function HomePage() {
             </h2>
           </div>
           <div className="flex items-center gap-6 text-sm font-medium">
-            <button
-              type="button"
-              onClick={() => navigate('/archive')}
+            <a
+              href="/archive"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/archive');
+              }}
               className="text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] whitespace-nowrap shrink-0 cursor-pointer"
             >
               Research Archive
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/articles')}
+            </a>
+            <a
+              href="/articles"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/articles');
+              }}
               className="text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] whitespace-nowrap shrink-0 cursor-pointer"
             >
               Daily Legal Blogs
-            </button>
+            </a>
           </div>
         </div>
 
@@ -305,14 +326,17 @@ export function HomePage() {
                 </div>
 
                 <div className="pt-4 flex flex-wrap items-center gap-5 text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/research/${encodeURIComponent(leadFeature.slug)}`)}
+                  <a
+                    href={`/research/${encodeURIComponent(leadFeature.slug)}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate(`/research/${encodeURIComponent(leadFeature.slug)}`);
+                    }}
                     className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] editorial-transition cursor-pointer"
                   >
                     <span>Read Full Paper</span>
                     <ArrowRight size={14} />
-                  </button>
+                  </a>
                   {!bootstrap?.isStaticFallback && leadFeature.source !== 'firestore' && (
                     <a
                       href={`/api/public/papers/${encodeURIComponent(leadFeature.slug)}/formatted-pdf`}
@@ -397,13 +421,16 @@ export function HomePage() {
                 <h3 className="font-serif text-2xl font-semibold text-[#0B192C]">
                   Daily Legal News, Blogs &amp; Editorial Notes
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => navigate('/articles')}
+                <a
+                  href="/articles"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/articles');
+                  }}
                   className="text-xs font-medium text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   View All Dispatches
-                </button>
+                </a>
               </div>
 
               <div className="divide-y divide-[#E4DDD0]">
@@ -469,13 +496,16 @@ export function HomePage() {
                 >
                   Submit Manuscript
                 </button>
-                <button
-                  type="button"
-                  onClick={() => navigate('/author-guidelines')}
-                  className="w-full py-2.5 px-4 text-xs font-medium border border-[#E8D9B5]/35 text-[#FAF8F3] hover:bg-white/10 editorial-transition cursor-pointer"
+                <a
+                  href="/author-guidelines"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/author-guidelines');
+                  }}
+                  className="block text-center w-full py-2.5 px-4 text-xs font-medium border border-[#E8D9B5]/35 text-[#FAF8F3] hover:bg-white/10 editorial-transition cursor-pointer"
                 >
                   Writing &amp; Formatting Manual
-                </button>
+                </a>
               </div>
             </div>
 
@@ -514,13 +544,16 @@ export function HomePage() {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate('/publication-charges')}
+              <a
+                href="/publication-charges"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/publication-charges');
+                }}
                 className="text-xs font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
               >
                 Read Publication Fee Policy →
-              </button>
+              </a>
             </div>
 
             {/* Quick Links for Authors & Contributors */}
@@ -614,27 +647,36 @@ export function HomePage() {
             </div>
 
             <div className="pt-2 flex flex-wrap gap-6 text-sm font-medium">
-              <button
-                type="button"
-                onClick={() => navigate('/about')}
+              <a
+                href="/about"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/about');
+                }}
                 className="text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
               >
                 Read About Aequivara
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/aims-and-scope')}
+              </a>
+              <a
+                href="/aims-and-scope"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/aims-and-scope');
+                }}
                 className="text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
               >
                 Aims &amp; Scope
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/peer-review-policy')}
+              </a>
+              <a
+                href="/peer-review-policy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/peer-review-policy');
+                }}
                 className="text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
               >
                 Double-Blind Peer Review Policy
-              </button>
+              </a>
             </div>
           </div>
         </div>
@@ -658,10 +700,13 @@ export function HomePage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-0 divide-y divide-[#E4DDD0] border-b border-[#E4DDD0]">
           {LEGAL_CATEGORIES.map((category, idx) => (
-            <button
+            <a
               key={category}
-              type="button"
-              onClick={() => navigate(`/archive?category=${encodeURIComponent(category)}`)}
+              href={`/archive?category=${encodeURIComponent(category)}`}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate(`/archive?category=${encodeURIComponent(category)}`);
+              }}
               className="py-4 flex items-center justify-between text-left group cursor-pointer hover:bg-white px-2.5 editorial-transition"
             >
               <span className="flex items-baseline gap-3">
@@ -676,7 +721,7 @@ export function HomePage() {
                 size={15}
                 className="text-[#9C7932] opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 editorial-transition shrink-0"
               />
-            </button>
+            </a>
           ))}
         </div>
       </section>
@@ -723,13 +768,16 @@ export function HomePage() {
                     ))}
                 </div>
                 <div className="pt-1 flex flex-wrap items-center gap-5">
-                  <button
-                    type="button"
-                    onClick={() => navigate('/founder')}
+                  <a
+                    href="/founder"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate('/founder');
+                    }}
                     className="text-sm font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
                   >
                     Read Full Founder &amp; Publisher Profile →
-                  </button>
+                  </a>
                 </div>
               </div>
             </div>
@@ -752,39 +800,48 @@ export function HomePage() {
               Active Appointed Editors &amp; Reviewers: {editorialBoard.length} (Applications open)
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-              <button
-                type="button"
-                onClick={() => navigate('/editorial-board')}
-                className="p-4 border border-[#E4DDD0] bg-[#FBF9F5] hover:border-[#0B192C] text-left editorial-transition cursor-pointer"
+              <a
+                href="/editorial-board"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/editorial-board');
+                }}
+                className="block p-4 border border-[#E4DDD0] bg-[#FBF9F5] hover:border-[#0B192C] text-left editorial-transition cursor-pointer"
               >
                 <Scale size={18} className="text-[#9C7932] mb-2" />
                 <div className="font-serif text-base font-semibold text-[#0B192C]">
                   Editorial Board
                 </div>
                 <div className="text-xs text-[#5B6676] mt-1">Leadership &amp; governance</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/apply-editor')}
-                className="p-4 border border-[#E4DDD0] bg-[#FBF9F5] hover:border-[#0B192C] text-left editorial-transition cursor-pointer"
+              </a>
+              <a
+                href="/apply-editor"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/apply-editor');
+                }}
+                className="block p-4 border border-[#E4DDD0] bg-[#FBF9F5] hover:border-[#0B192C] text-left editorial-transition cursor-pointer"
               >
                 <FileText size={18} className="text-[#9C7932] mb-2" />
                 <div className="font-serif text-base font-semibold text-[#0B192C]">
                   Join the Board
                 </div>
                 <div className="text-xs text-[#5B6676] mt-1">Apply for editorial role</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/publication-ethics')}
-                className="p-4 border border-[#E4DDD0] bg-[#FBF9F5] hover:border-[#0B192C] text-left editorial-transition cursor-pointer"
+              </a>
+              <a
+                href="/publication-ethics"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/publication-ethics');
+                }}
+                className="block p-4 border border-[#E4DDD0] bg-[#FBF9F5] hover:border-[#0B192C] text-left editorial-transition cursor-pointer"
               >
                 <ShieldCheck size={18} className="text-[#9C7932] mb-2" />
                 <div className="font-serif text-base font-semibold text-[#0B192C]">
                   Publication Ethics
                 </div>
                 <div className="text-xs text-[#5B6676] mt-1">Standards &amp; integrity</div>
-              </button>
+              </a>
             </div>
           </div>
         </div>
@@ -801,13 +858,16 @@ export function HomePage() {
                   Appointed Editors &amp; Editorial Team
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate('/editorial-board')}
+              <a
+                href="/editorial-board"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/editorial-board');
+                }}
                 className="text-xs font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Full Editorial Board Directory →
-              </button>
+              </a>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -878,15 +938,18 @@ export function HomePage() {
             </p>
           </div>
           <div className="lg:col-span-4 lg:text-right space-y-2">
-            <button
-              type="button"
-              onClick={() => navigate('/visibility-assistance')}
+            <a
+              href="/visibility-assistance"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/visibility-assistance');
+              }}
               className="inline-flex items-center gap-2.5 px-6 py-3.5 text-xs sm:text-sm font-semibold tracking-wide bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] editorial-transition cursor-pointer"
             >
               <BookOpen size={16} />
               <span>Explore Services &amp; Packages</span>
               <ArrowRight size={15} />
-            </button>
+            </a>
             <p className="text-xs text-[#5B6676]">
               Details, eligibility notices &amp; optional request workflow
             </p>

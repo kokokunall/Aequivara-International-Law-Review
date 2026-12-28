@@ -15,9 +15,8 @@ const FALLBACK_HTML = `<!doctype html>
     <link rel="apple-touch-icon" href="/aequivara-logo-256.png" />
     <title>Aequivara International Law Review (AILR)</title>
   </head>
-  <body>
+  <body style="margin:0;background-color:#FAF8F3;color:#161B24;">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>`;
 

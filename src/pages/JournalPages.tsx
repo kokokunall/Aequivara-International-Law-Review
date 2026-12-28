@@ -151,13 +151,16 @@ export function CurrentIssuePage() {
                         <strong className="text-[#0B192C]">{paper.author_name}</strong>
                         {paper.co_authors.length > 0 ? `, ${paper.co_authors.join(', ')}` : ''}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => navigate(buildResearchPublicPath(paper.slug))}
+                      <a
+                        href={buildResearchPublicPath(paper.slug)}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate(buildResearchPublicPath(paper.slug));
+                        }}
                         className="font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
                       >
                         Read Full Paper &amp; Download PDF
-                      </button>
+                      </a>
                     </div>
                   </article>
                 ))}
@@ -212,13 +215,16 @@ export function PreviousIssuesPage() {
               <h2 className="font-serif text-xl font-semibold text-[#0B192C]">
                 Vol. {issue.volume}, Issue {issue.issue_number}: {issue.title}
               </h2>
-              <button
-                type="button"
-                onClick={() => navigate(`/archive?issue=${issue.id}`)}
+              <a
+                href={`/archive?issue=${issue.id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(`/archive?issue=${issue.id}`);
+                }}
                 className="text-sm font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
               >
                 Explore Issue Contents
-              </button>
+              </a>
             </div>
           </div>
         ))}
@@ -692,13 +698,16 @@ export function ArchivePage({ onlyArticles = false }: { onlyArticles?: boolean }
                   {paper.co_authors.length > 0 ? `, ${paper.co_authors.join(', ')}` : ''}
                   {paper.author_affiliation ? ` — ${paper.author_affiliation}` : ''}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => navigate(buildResearchPublicPath(paper.slug))}
+                <a
+                  href={buildResearchPublicPath(paper.slug)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate(buildResearchPublicPath(paper.slug));
+                  }}
                   className="font-semibold text-[#0B192C] underline underline-offset-4 hover:text-[#9C7932] cursor-pointer"
                 >
                   Read Paper &amp; PDF
-                </button>
+                </a>
               </div>
             </article>
           ))}

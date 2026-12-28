@@ -127,13 +127,16 @@ export function ResearchPage() {
           <span>
             SHOWING {filtered.length} PUBLISHED MANUSCRIPT{filtered.length === 1 ? '' : 'S'}
           </span>
-          <button
-            type="button"
-            onClick={() => navigate('/archive')}
+          <a
+            href="/archive"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('/archive');
+            }}
             className="text-[#0B192C] hover:text-[#9C7932] underline underline-offset-4 cursor-pointer"
           >
             Browse Full Volume Archive
-          </button>
+          </a>
         </div>
 
         {/* Scholarly Journal Listing */}
@@ -155,13 +158,16 @@ export function ResearchPage() {
               >
                 Submit a Research Manuscript
               </button>
-              <button
-                type="button"
-                onClick={() => navigate('/author-guidelines')}
+              <a
+                href="/author-guidelines"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/author-guidelines');
+                }}
                 className="px-5 py-2.5 text-xs font-semibold border border-[#0B192C] text-[#0B192C] hover:bg-[#FAF8F3] cursor-pointer"
               >
                 Read Author Guidelines
-              </button>
+              </a>
             </div>
           </div>
         ) : (
@@ -209,13 +215,16 @@ export function ResearchPage() {
                   )}
 
                   <div className="flex flex-wrap items-center gap-4 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/research/${encodeURIComponent(paper.slug)}`)}
-                      className="px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
+                    <a
+                      href={`/research/${encodeURIComponent(paper.slug)}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(`/research/${encodeURIComponent(paper.slug)}`);
+                      }}
+                      className="inline-block px-4 py-2 text-xs font-semibold bg-[#0B192C] text-[#FAF8F3] hover:bg-[#132845] cursor-pointer"
                     >
                       Read Full Paper &amp; Citations
-                    </button>
+                    </a>
                     {paper.document_download_url && (
                       <a
                         href={paper.document_download_url}

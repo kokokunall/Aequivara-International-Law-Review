@@ -190,7 +190,16 @@ export function LegalNewsPage() {
                     </span>
                   </div>
                   <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[#111827] leading-[1.15] group-hover:text-[#991B1B] transition-colors">
-                    {leadStory.headline}
+                    <a
+                      href={buildNewsPublicPath(leadStory.slug)}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        navigate(buildNewsPublicPath(leadStory.slug));
+                      }}
+                    >
+                      {leadStory.headline}
+                    </a>
                   </h2>
                   <p className="text-sm sm:text-base text-[#374151] leading-relaxed">
                     {leadStory.summary}
@@ -230,7 +239,16 @@ export function LegalNewsPage() {
                             {formatPublicationDate(item.originalPublicationDate || item.publishedAt)}
                           </div>
                           <h3 className="font-serif text-xl font-semibold text-[#111827] leading-snug">
-                            {item.headline}
+                            <a
+                              href={buildNewsPublicPath(item.slug)}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                navigate(buildNewsPublicPath(item.slug));
+                              }}
+                            >
+                              {item.headline}
+                            </a>
                           </h3>
                           <p className="text-xs text-[#4B5563] line-clamp-2">{item.summary}</p>
                         </div>
@@ -253,11 +271,14 @@ export function LegalNewsPage() {
                 </div>
                 <div className="divide-y divide-[#E5E7EB]">
                   {filtered.slice(0, 6).map((item) => (
-                    <button
+                    <a
                       key={item.id}
-                      type="button"
-                      onClick={() => navigate(buildNewsPublicPath(item.slug))}
-                      className="w-full text-left py-3 space-y-1 hover:bg-[#F9FAFB] transition-colors cursor-pointer"
+                      href={buildNewsPublicPath(item.slug)}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(buildNewsPublicPath(item.slug));
+                      }}
+                      className="block w-full text-left py-3 space-y-1 hover:bg-[#F9FAFB] transition-colors cursor-pointer"
                     >
                       <div className="text-[10px] font-mono text-[#6B7280]">
                         {formatPublicationDate(item.originalPublicationDate || item.publishedAt)} ·{' '}
@@ -266,7 +287,7 @@ export function LegalNewsPage() {
                       <div className="font-serif text-base font-semibold text-[#111827] leading-snug">
                         {item.headline}
                       </div>
-                    </button>
+                    </a>
                   ))}
                 </div>
               </div>
@@ -549,11 +570,14 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
               ) : (
                 <div className="divide-y divide-[#E5E7EB]">
                   {related.map((story) => (
-                    <button
+                    <a
                       key={story.id}
-                      type="button"
-                      onClick={() => navigate(buildNewsPublicPath(story.slug))}
-                      className="w-full text-left py-3 space-y-1 cursor-pointer hover:bg-[#F9FAFB]"
+                      href={buildNewsPublicPath(story.slug)}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(buildNewsPublicPath(story.slug));
+                      }}
+                      className="block w-full text-left py-3 space-y-1 cursor-pointer hover:bg-[#F9FAFB]"
                     >
                       <div className="text-[10px] font-mono text-[#991B1B]">
                         {story.category} ·{' '}
@@ -562,7 +586,7 @@ export function LegalNewsDetailPage({ slug }: { slug: string }) {
                       <div className="font-serif text-base font-semibold text-[#111827] leading-snug">
                         {story.headline}
                       </div>
-                    </button>
+                    </a>
                   ))}
                 </div>
               )}

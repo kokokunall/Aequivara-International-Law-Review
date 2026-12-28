@@ -104,14 +104,17 @@ export function applySeoMetadata(config: SeoConfig): void {
     if (config.scholarMeta.pdfUrl) addCitation('citation_pdf_url', config.scholarMeta.pdfUrl);
   }
 
-  // Dynamic JSON-LD block
-  const existingLd = document.head.querySelector('script[data-ailr-ld="true"]');
-  if (existingLd) existingLd.remove();
+  // Dynamic JSON-LD block (replace any stale static/previous JSON-LD when supplying a page-specific graph)
   if (config.jsonLd) {
+    document.head
+      .querySelectorAll('script[type="application/ld+json"]')
+      .forEach((n) => n.remove());
     const script = document.createElement('script');
     script.type = 'application/ld+json';
     script.setAttribute('data-ailr-ld', 'true');
     script.textContent = JSON.stringify(config.jsonLd);
     document.head.appendChild(script);
+  } else {
+    document.head.querySelectorAll('script[data-ailr-ld="true"]').forEach((n) => n.remove());
   }
 }

@@ -3942,7 +3942,7 @@ async function startServer() {
     if (fs.existsSync(assetsDir)) {
       app.use('/assets', express.static(assetsDir, { fallthrough: false }));
     }
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { redirect: false }));
     app.get(['/research/:slug', '/daily-blogs/:slug', '/legal-news/:slug'], async (req, res) => {
       const type = req.path.startsWith('/research/')
         ? 'research'
@@ -3970,7 +3970,15 @@ async function startServer() {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.status(article ? 200 : 404).send(html);
     });
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
+      const cleanReqPath = req.path.replace(/^\/+|\/+$/g, '');
+      if (cleanReqPath && !cleanReqPath.includes('..') && !cleanReqPath.includes('.')) {
+        const prerendered = path.join(distDir, cleanReqPath, 'index.html');
+        if (fs.existsSync(prerendered)) {
+          res.sendFile(prerendered);
+          return;
+        }
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
