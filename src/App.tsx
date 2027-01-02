@@ -1,4 +1,5 @@
 import React from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Layout } from './components/Layout';
 import { HomePage } from './pages/HomePage';
@@ -245,6 +246,7 @@ export default function App() {
         <Layout>
           <IsolatedRouterView />
         </Layout>
+        <Analytics />
       </AppProvider>
     </AppErrorBoundary>
   );
